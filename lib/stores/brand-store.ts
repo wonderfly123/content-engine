@@ -7,13 +7,39 @@ export interface Brand {
   id: string;
   name: string;
   slug: string;
+  /** Chats on for this brand. Missing (an older saved brand) counts as on; the server enforces it either way. */
+  chatsEnabled?: boolean;
+  /** The caller's role in this brand's workspace. Only hides controls; the server enforces it either way. */
+  role?: "owner" | "staff";
 }
+
+/** Whether Chats is on for a brand (null while none is chosen: on, so nothing flickers away). */
+export const brandHasChats = (brand: Brand | null | undefined): boolean => brand?.chatsEnabled !== false;
+
+/** Chats on or off for the active brand, for hiding every way in. */
+export const useChatsEnabled = (): boolean => useBrandStore((s) => brandHasChats(s.active));
+
+/** Chats on or off for one brand by id (a brand not in the list counts as on; the server enforces it either way). */
+export const useChatsEnabledFor = (brandId: string | null | undefined): boolean =>
+  useBrandStore((s) => brandHasChats(s.brands.find((b) => b.id === brandId) ?? (s.active?.id === brandId ? s.active : null)));
+
+/** Whether the caller owns this brand's workspace (owner-only controls are hidden otherwise; the server enforces them). */
+export const useIsBrandOwner = (brandId: string | null | undefined): boolean =>
+  useBrandStore((s) => (s.brands.find((b) => b.id === brandId) ?? (s.active?.id === brandId ? s.active : null))?.role === "owner");
+
+/** Whether the caller owns their own workspace: adding brands and People are theirs. */
+export const useIsWorkspaceOwner = (): boolean => useBrandStore((s) => s.workspaceRole === "owner");
 
 interface BrandState {
   active: Brand | null;
   brands: Brand[];
+  /** The caller's role in their own (home) workspace; null until the list loads. Not saved. */
+  workspaceRole: "owner" | "staff" | null;
+  /** True once the brand list has come back (or failed), so pages can tell "still loading" from "no brand". Not saved. */
+  loaded: boolean;
   setActive: (brand: Brand | null) => void;
-  setBrands: (brands: Brand[]) => void;
+  setBrands: (brands: Brand[], workspaceRole?: "owner" | "staff" | null) => void;
+  markLoaded: () => void;
 }
 
 /** Brand opened by default when nothing is selected yet. */
@@ -25,8 +51,11 @@ export const useBrandStore = create<BrandState>()(
       // No brand until the caller's real list loads (see BrandSwitcher).
       active: null,
       brands: [],
+      workspaceRole: null,
+      loaded: false,
       setActive: (active) => set({ active }),
-      setBrands: (brands) => set({ brands }),
+      setBrands: (brands, workspaceRole = null) => set({ brands, workspaceRole, loaded: true }),
+      markLoaded: () => set({ loaded: true }),
     }),
     {
       name: "ce.brand",

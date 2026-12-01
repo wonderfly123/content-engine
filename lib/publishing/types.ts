@@ -39,7 +39,7 @@ export interface ChannelConnection {
 export interface Asset {
   id?: string;
   brand_id: string;
-  kind: 'video' | 'image' | 'audio' | 'graphic';
+  kind: 'video' | 'image' | 'audio' | 'graphic' | 'logo';
   storage_url: string;
   thumbnail_url?: string | null;
   mime_type?: string;

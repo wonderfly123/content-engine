@@ -6,6 +6,7 @@
  * fetch it, then creates asset -> brief -> draft -> post (queued).
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -25,9 +26,14 @@ export interface ScheduleCutInput {
   /** Seconds into the video of the frame the reviewer confirmed as the cover. */
   coverAt: number;
   title?: string;
+  /** The review job and cut this video is (lib/reels/store.ts): gives the finished video a stable id and its source clips. */
+  job?: string;
+  cutId?: string;
 }
 
 export interface ScheduledCut {
+  /** Resolves when the finished video's AI tagging (queued after it was filed) has finished; a script waits on it, a request need not. */
+  tagging?: Promise<void>;
   postId: string;
   brandName: string;
   title: string;
@@ -85,9 +91,19 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   const hostedThumb = await put(`reels/${stem}.jpg`, readFileSync(thumb), { access: "public", addRandomSuffix: true, contentType: "image/jpeg" });
   const hostedCover = await put(`reels/${stem}-cover.jpg`, readFileSync(cover), { access: "public", addRandomSuffix: true, contentType: "image/jpeg" });
 
-  const [asset] = await db.insert(schema.assets).values({
+  // The finished video joins the library (section finished_edits, with the event and tags of its clips). A failure
+  // there falls back to a plain asset, so scheduling is never held up.
+  const { fileFinishedVideoSafe } = await import("@/lib/assets/finished");
+  const { localCutKey, sourceFilesOfCut } = await import("./finished-sources");
+  const sources = input.job && input.cutId ? await sourceFilesOfCut(input.job, input.cutId) : { names: [], clipCount: 0 };
+  const filed = await fileFinishedVideoSafe({
+    brandId: brand.id, workspaceId: brand.workspaceId, origin: "local", title, storageUrl: hosted.url, thumbnailUrl: hostedThumb.url,
+    key: input.job && input.cutId ? localCutKey(input.job, input.cutId) : `local:file:${createHash("sha1").update(video).digest("hex").slice(0, 16)}`,
+    durationSec, width, height, sizeBytes: size, jobId: input.job, cutId: input.cutId, sourceFileNames: sources.names, clipCount: sources.clipCount,
+  });
+  const [asset] = filed ? [{ id: filed.assetId }] : await db.insert(schema.assets).values({
     brandId: brand.id, kind: "video", label: title, tags: ["finished-cut"], storageUrl: hosted.url, thumbnailUrl: hostedThumb.url,
-    durationSec, width, height, mimeType: "video/mp4", sizeBytes: size, source: "uploaded", notes: `from ${video}`,
+    durationSec, width, height, mimeType: "video/mp4", sizeBytes: size, source: "uploaded", section: "finished_edits", notes: `from ${video}`,
   }).returning({ id: schema.assets.id });
   const [brief] = await db.insert(schema.briefs).values({
     brandId: brand.id, channel: "instagram", format: "reel", title, status: "approved",
@@ -99,7 +115,7 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   }).returning({ id: schema.drafts.id });
   const [coverAsset] = await db.insert(schema.assets).values({
     brandId: brand.id, kind: "image", label: `${title} cover`, tags: ["reel-cover"], storageUrl: hostedCover.url, thumbnailUrl: hostedThumb.url,
-    width, height, mimeType: "image/jpeg", sizeBytes: statSync(cover).size, source: "uploaded", notes: `frame at ${at}s of ${video}`,
+    width, height, mimeType: "image/jpeg", sizeBytes: statSync(cover).size, source: "uploaded", section: "finished_edits", notes: `frame at ${at}s of ${video}`,
   }).returning({ id: schema.assets.id });
   await db.insert(schema.draftAssets).values([
     { draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" },
@@ -109,5 +125,7 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
     draftId: draft.id, brandId: brand.id, channel: "instagram", status: "queued", scheduledFor: when,
   }).returning({ id: schema.posts.id });
 
-  return { postId: post.id, brandName: brand.name, title, when };
+  // Tag the new finished video like any library video (this machine has ffmpeg); after the post is made, and never able to stop it.
+  const { queueFinishedTagging } = await import("@/lib/assets/finished-tagging");
+  return { postId: post.id, brandName: brand.name, title, when, tagging: queueFinishedTagging(filed) };
 }

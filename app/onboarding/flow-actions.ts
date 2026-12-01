@@ -4,13 +4,13 @@
  * Server actions for the brand-voice onboarding flow (lib/onboarding/flow.ts).
  *
  * Each one validates its input with zod and checks the caller's access before touching anything:
- * `startOnboarding` creates in the caller's own workspace (tryWorkspace); the rest name a brand and
+ * `startOnboarding` creates in the caller's own workspace, as its owner (tryOwner); the rest name a brand and
  * go through tryBrand, so another workspace's brand answers "Brand not found", like a missing one.
  */
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq, like, ne } from "drizzle-orm";
-import { tryBrand, tryWorkspace } from "@/lib/auth/workspace";
+import { tryBrand, tryOwner } from "@/lib/auth/workspace";
 import { listCredentials } from "@/lib/credentials/store";
 import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
@@ -58,8 +58,9 @@ async function saveFullName(fullName: string): Promise<void> {
 export async function startOnboarding(input: WelcomeInput): Promise<FlowResult> {
   const parsed = welcomeSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error.issues));
-  const workspace = await tryWorkspace();
-  if (!workspace) return fail("You are not a member of a workspace.");
+  // A new brand is made in the caller's own workspace, by its owner only.
+  const workspace = await tryOwner();
+  if (!workspace) return fail("Only the workspace owner can add a brand.");
 
   if (parsed.data.fullName) await saveFullName(parsed.data.fullName);
 
@@ -116,6 +117,7 @@ export async function saveReview(brandId: string, input: ReviewInput): Promise<F
     .from(brands)
     .where(eq(brands.id, access.brandId));
   if (!brand) return fail("Brand not found");
+  if (access.role !== "owner" && parsed.data.name !== brand.name) return fail("Only the workspace owner can rename a brand.");
 
   const d = parsed.data;
   const persona: Persona = { ...brand.personaJson, mission: d.whatTheyDo, audienceSummary: d.whoItsFor };
@@ -154,6 +156,8 @@ export async function saveReview(brandId: string, input: ReviewInput): Promise<F
 export async function finishSetup(brandId: string): Promise<FlowResult> {
   const access = await tryBrand(brandId);
   if (!access) return fail("Brand not found");
+  // Putting a brand live is the workspace owner's.
+  if (access.role !== "owner") return fail("Only the workspace owner can change this.");
   const [brand] = await db.select({ status: brands.status, description: brands.description }).from(brands).where(eq(brands.id, access.brandId));
   if (!brand) return fail("Brand not found");
   if (!brand.description.trim()) return fail("Finish the earlier steps first.");

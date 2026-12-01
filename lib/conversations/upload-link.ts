@@ -10,7 +10,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
-import { AccessError, listMemberships } from "@/lib/auth/workspace";
+import { requireChats } from "@/lib/auth/chats";
+import { AccessError, listMemberships, membershipReachesRecord } from "@/lib/auth/workspace";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
 
@@ -76,7 +77,7 @@ export const watchLinkPath = (conversationId: string, now?: number) => `/w/${cre
 
 /**
  * The thread a valid token opens, as if its starter were acting: the token must verify, the thread
- * must exist, and its starter must still be an active member of its workspace. Throws AccessError
+ * must exist, and its starter must still be an active member of its workspace who reaches its brand. Throws AccessError
  * (404 for anything unknown, 403 for an expired link).
  */
 export async function requireUploadLink(
@@ -87,8 +88,11 @@ export async function requireUploadLink(
   if (!check.ok) throw new AccessError(check.reason === "expired" ? 403 : 404, check.reason === "expired" ? "This link has expired." : "Not found.");
   const [conversation] = await db.select().from(schema.conversations).where(eq(schema.conversations.id, check.conversationId)).limit(1);
   if (!conversation) throw new AccessError(404, "Not found.");
+  await requireChats(conversation);
   const membership = (await listMemberships(conversation.startedBy)).find((m) => m.workspaceId === conversation.workspaceId);
   if (!membership) throw new AccessError(404, "Not found.");
+  // The starter must still reach the thread's brand (their brand list may have changed since).
+  if (!membershipReachesRecord(membership, { brandId: conversation.brandId, madeBy: conversation.startedBy }, conversation.startedBy)) throw new AccessError(404, "Not found.");
   const [brand] = conversation.brandId
     ? await db.select({ name: schema.brands.name }).from(schema.brands).where(eq(schema.brands.id, conversation.brandId)).limit(1)
     : [];

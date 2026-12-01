@@ -4,6 +4,8 @@
  * step (approve or ask for changes; then when it posts; then unschedule until it's live).
  */
 import type { Metadata } from "next";
+import { CHATS_DISABLED } from "@/lib/auth/chats";
+import { CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { AccessError } from "@/lib/auth/workspace";
 import { requireWatchLink } from "@/lib/conversations/upload-link";
 import { currentCut } from "@/lib/editor/approval";
@@ -29,6 +31,7 @@ export default async function WatchPage({ params }: { params: Promise<{ token: s
     access = await requireWatchLink(token);
   } catch (err) {
     if (!(err instanceof AccessError)) throw err;
+    if (err.message === CHATS_DISABLED) return <Message title={CHATS_OFF_MESSAGE} body="Ask the person who runs the brand." />;
     return err.status === 403 ? <Message title="This link has expired" body="Text the number again for a fresh one." /> : <Message title="Link not found" body="Check you opened the whole link from the text." />;
   }
   const current = await currentCut(access.conversation.id);

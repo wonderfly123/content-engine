@@ -1,8 +1,9 @@
 /**
  * The caller's connections, shaped for the Connections card. Holds statuses only, never a key.
- * Returns null when the caller has no workspace.
+ * Returns null when the caller has no workspace of their own to run (no workspace, or staff only):
+ * the workspace's keys are the owner's business.
  */
-import { tryWorkspace } from "@/lib/auth/workspace";
+import { tryOwner } from "@/lib/auth/workspace";
 import { listCredentials, PROVIDER_INFO } from "./store";
 
 export interface ConnectionView {
@@ -23,7 +24,7 @@ export interface ConnectionView {
 }
 
 export async function connectionsForCaller(): Promise<ConnectionView | null> {
-  const access = await tryWorkspace();
+  const access = await tryOwner();
   if (!access) return null;
   const items = (await listCredentials(access.workspaceId)).map((c) => ({
     provider: c.provider,

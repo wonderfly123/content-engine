@@ -244,6 +244,17 @@ export async function headObject(key: string): Promise<ObjectHead | null> {
   }
 }
 
+/**
+ * An object's bytes as a stream (never read into memory whole), with its size when R2 says it. For work that goes through
+ * a file once, such as fingerprinting (scripts/fingerprint-assets.ts). A missing object throws StorageRequestError (404).
+ */
+export async function getObjectStream(key: string): Promise<{ body: ReadableStream<Uint8Array>; size: number | null }> {
+  const res = await send("get", "GET", key);
+  if (!res.body) throw new StorageRequestError("get", res.status, "NoBody");
+  const size = Number(res.headers.get("content-length"));
+  return { body: res.body, size: Number.isFinite(size) ? size : null };
+}
+
 export async function deleteObject(key: string): Promise<void> {
   await send("delete", "DELETE", key);
 }

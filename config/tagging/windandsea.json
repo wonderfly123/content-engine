@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "brand": "windandsea",
+  "groups": {
+    "product": ["coconut", "pumpkin"],
+    "look": ["branded", "plain", "display"],
+    "people": ["staff", "guest", "client team"],
+    "action": ["opening and prep", "handing to guest", "guest reaction", "setup and behind the scenes", "talking to camera"],
+    "place": ["booth", "bar", "pool", "beach", "store"]
+  },
+  "meanings": {
+    "coconut": "A coconut served as a drink is visible.",
+    "pumpkin": "A pumpkin used as a cup or drink vessel is visible.",
+    "branded": "The product being served has a logo or artwork visibly printed, stamped or attached on it.",
+    "plain": "The product being served is visible with no logo on it.",
+    "display": "A stack, pyramid or arranged table of the product is the main subject of the shot.",
+    "staff": "Windandsea crew are clearly visible, working the booth or serving.",
+    "guest": "Event attendees are clearly visible. Not staff and not the client's own team.",
+    "client team": "The client's own people posing or featured as hosts, usually in matching shirts or badges.",
+    "opening and prep": "Someone is actively cutting, drilling, opening, stamping or filling the product in the shot.",
+    "handing to guest": "The moment a drink passes from staff to a guest.",
+    "guest reaction": "A guest sipping, cheering, smiling at or posing with their drink.",
+    "setup and behind the scenes": "The crew before or after service: unloading, building or packing up the booth, or candid crew moments away from guests. Never for a normal shot of the booth, the product or staff serving.",
+    "talking to camera": "One person faces the lens and speaks to it: a testimonial, greeting or explanation. Not people chatting with each other, and not someone just posing.",
+    "booth": "The Windandsea booth, cart or serving station is visible.",
+    "bar": "Shot at or behind a bar counter.",
+    "pool": "A swimming pool is visible.",
+    "beach": "Sand or shoreline is visible.",
+    "store": "Inside or directly outside a retail shop."
+  }
+}

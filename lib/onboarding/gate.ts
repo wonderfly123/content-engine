@@ -2,8 +2,8 @@
  * Sends a signed-in user who has no brand yet into onboarding (see `needsOnboarding` for the rule).
  * Fails open: any error, no session, or no workspace means no redirect, so nobody is ever trapped.
  */
-import { and, eq } from "drizzle-orm";
-import { listMemberships, requireUser } from "@/lib/auth/workspace";
+import { inArray } from "drizzle-orm";
+import { listMemberships, requireUser, visibleBrandIds } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
 import { needsOnboarding } from "./flow";
 
@@ -12,15 +12,13 @@ export async function onboardingRedirect(): Promise<string | null> {
     const user = await requireUser();
     if (user.role === "admin") return null;
     const memberships = await listMemberships(user.userId);
-    const rows = memberships.length
-      ? await db
-          .select({ status: schema.brands.status, settingsJson: schema.brands.settingsJson })
-          .from(schema.brands)
-          .innerJoin(schema.workspaceMembers, eq(schema.workspaceMembers.workspaceId, schema.brands.workspaceId))
-          .innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.brands.workspaceId))
-          .where(and(eq(schema.workspaceMembers.userId, user.userId), eq(schema.workspaces.status, "active")))
+    // Only the brands they may see (a staff member's brand list), across every workspace they belong to.
+    const ids = memberships.length ? await visibleBrandIds(user.userId) : [];
+    const rows = ids.length
+      ? await db.select({ status: schema.brands.status, settingsJson: schema.brands.settingsJson }).from(schema.brands).where(inArray(schema.brands.id, ids))
       : [];
-    return needsOnboarding({ isPlatformAdmin: false, hasWorkspace: memberships.length > 0, brands: rows }) ? "/onboarding" : null;
+    // Only someone who owns a workspace can add a brand; staff are never sent to onboarding.
+    return needsOnboarding({ isPlatformAdmin: false, hasWorkspace: memberships.some((m) => m.role === "owner"), brands: rows }) ? "/onboarding" : null;
   } catch {
     return null;
   }

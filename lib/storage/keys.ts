@@ -6,6 +6,8 @@
  *   ws/<workspaceId>/conv/<conversationId>/raw/<uuid>.mp4                         (the optimizer's output)
  *   ws/<workspaceId>/conv/<conversationId>/preview/<jobId>/<sanitised filename>   (the editor's output for one job)
  *
+ *   ws/<workspaceId>/library/<assetId>-<sanitised filename>                        (a bulk-imported library original)
+ *
  * `incoming` is a key area only, not a media kind: an uploaded clip is a `raw` clip wherever its
  * bytes sit, and the optimizer moves it from incoming/ to raw/ (lib/media/optimize.ts).
  *
@@ -117,3 +119,14 @@ export function isJobPreviewKey(key: unknown, input: { workspaceId: string; conv
   const m = KEY.exec(key);
   return Boolean(m && m[4] && key.startsWith(buildPreviewPrefix(input)));
 }
+
+/** A bulk-imported library original: `ws/<workspaceId>/library/<assetId>-<sanitised filename>` (its frames use lib/media/describe.ts frameKey). */
+export function buildLibraryKey({ workspaceId, assetId, filename }: { workspaceId: string; assetId: string; filename: string }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["asset", assetId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  return `ws/${workspaceId.toLowerCase()}/library/${assetId.toLowerCase()}-${sanitiseFilename(filename)}`;
+}
+
+/** Where an asset's contact sheet (the tagging picture, up to 1280px) and thumbnail live: ws/<workspace>/frames/<asset>-sheet.jpg. */
+export const frameKey = (workspaceId: string, assetId: string, which: "sheet" | "thumb") => `ws/${workspaceId.toLowerCase()}/frames/${assetId.toLowerCase()}-${which}.jpg`;

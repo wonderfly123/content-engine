@@ -12,11 +12,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { getTableColumns, getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
-import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
-import type { RouteRequest } from "./separation/attacks";
+import { callRoute } from "./separation/call";
 import { ACTION_ATTACKS, ROUTE_ATTACKS } from "./separation/index";
 import { seedEditorJob, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
 
@@ -87,27 +86,6 @@ async function victimRows(): Promise<Record<string, string[]>> {
 
 function leaks(text: string): string[] {
   return victimStrings(victim).filter((needle) => text.includes(needle));
-}
-
-async function callRoute(route: string, method: string, request: RouteRequest): Promise<Response> {
-  const mod = (await import(/* @vite-ignore */ path.join(ROOT, route))) as Record<string, (req: NextRequest, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>>;
-  const params = request.params ?? {};
-  const pathname = route
-    .replace(/^app/, "")
-    .replace(/\/route\.ts$/, "")
-    .replace(/\[(\w+)\]/g, (_, key: string) => encodeURIComponent(params[key] ?? "missing"));
-  const url = new URL(`http://localhost${pathname}`);
-  for (const [k, v] of Object.entries(request.query ?? {})) url.searchParams.set(k, v);
-  const init: { method: string; body?: BodyInit; headers?: Record<string, string> } = { method };
-  if (request.form) {
-    const form = new FormData();
-    for (const [k, v] of Object.entries(request.form)) form.set(k, v);
-    init.body = form;
-  } else if (request.body !== undefined) {
-    init.body = JSON.stringify(request.body);
-    init.headers = { "content-type": "application/json" };
-  }
-  return mod[method](new NextRequest(url, init), { params: Promise.resolve(params) });
 }
 
 beforeEach(async () => {

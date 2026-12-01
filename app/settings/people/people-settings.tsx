@@ -1,0 +1,164 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { BrandAccessDialog, type BrandChoice } from "./brand-access-dialog";
+
+interface Member {
+  userId: string;
+  email: string | null;
+  role: "owner" | "staff";
+  brandIds: string[] | null;
+  createdAt: string;
+  you: boolean;
+}
+
+interface Loaded {
+  members: Member[];
+  brands: BrandChoice[];
+}
+
+const KEY = ["workspace-members"];
+
+async function send(url: string, method: string, body?: unknown): Promise<unknown> {
+  const res = await fetch(url, {
+    method,
+    cache: "no-store",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+  return json;
+}
+
+const memberUrl = (userId: string) => `/api/workspace/members/${encodeURIComponent(userId)}`;
+const nameOf = (m: Member) => m.email ?? `Person ${m.userId.slice(0, 8)}`;
+const added = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+type Open = { kind: "add" } | { kind: "edit"; member: Member } | { kind: "remove"; member: Member } | null;
+
+/** Settings > People (owner only): who is in the workspace and which brands each person sees. */
+export function PeopleSettings() {
+  const qc = useQueryClient();
+  const { data, isLoading, isError } = useQuery({ queryKey: KEY, queryFn: () => send("/api/workspace/members", "GET") as Promise<Loaded> });
+  const [open, setOpen] = useState<Open>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const close = () => {
+    setOpen(null);
+    setError(null);
+  };
+  const done = (message: string) => {
+    void qc.invalidateQueries({ queryKey: KEY });
+    toast.success(message);
+    close();
+  };
+  const add = useMutation({
+    mutationFn: (input: { email: string; brandIds: string[] | null }) => send("/api/workspace/members", "POST", { ...input, role: "staff" }),
+    onSuccess: () => done("Added"),
+    onError: (e) => setError((e as Error).message),
+  });
+  const edit = useMutation({
+    mutationFn: (input: { userId: string; brandIds: string[] | null }) => send(memberUrl(input.userId), "PATCH", { brandIds: input.brandIds }),
+    onSuccess: () => done("Saved"),
+    onError: (e) => setError((e as Error).message),
+  });
+  const remove = useMutation({
+    mutationFn: (userId: string) => send(memberUrl(userId), "DELETE"),
+    onSuccess: () => done("Removed"),
+    onError: (e) => setError((e as Error).message),
+  });
+
+  const brandNames = new Map((data?.brands ?? []).map((b) => [b.id, b.name]));
+  const brandsOf = (m: Member) => (m.brandIds === null ? "All brands" : m.brandIds.map((id) => brandNames.get(id) ?? "A removed brand").join(", "));
+
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+        <div className="space-y-1.5">
+          <CardTitle>People</CardTitle>
+          <CardDescription>Staff only see the brands you give them.</CardDescription>
+        </div>
+        <Button size="sm" onClick={() => setOpen({ kind: "add" })} disabled={!data}>
+          Add person
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {isError && <p className="text-sm text-muted-foreground">Couldn&apos;t load people. Try again in a moment.</p>}
+        {data && (
+          <ul className="divide-y">
+            {data.members.map((m) => (
+              <li key={m.userId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="truncate text-sm font-medium">
+                    {nameOf(m)}
+                    {m.you && <span className="font-normal text-muted-foreground"> (you)</span>}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {m.role === "owner" ? "Owner" : "Staff"} · {brandsOf(m)} · Added {added(m.createdAt)}
+                  </p>
+                </div>
+                {m.role === "staff" && (
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "edit", member: m })}>
+                      Brands
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "remove", member: m })}>
+                      Remove
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+
+      {open?.kind === "add" && data && (
+        <BrandAccessDialog mode="add" brands={data.brands} initial={[]} busy={add.isPending} error={error} onClose={close} onSave={(input) => add.mutate(input)} />
+      )}
+      {open?.kind === "edit" && data && (
+        <BrandAccessDialog
+          mode="edit"
+          who={nameOf(open.member)}
+          brands={data.brands}
+          initial={open.member.brandIds}
+          busy={edit.isPending}
+          error={error}
+          onClose={close}
+          onSave={({ brandIds }) => edit.mutate({ userId: open.member.userId, brandIds })}
+        />
+      )}
+      {open?.kind === "remove" && (
+        <Dialog open onOpenChange={(o) => !o && !remove.isPending && close()}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Remove {nameOf(open.member)}?</DialogTitle>
+              <DialogDescription>They lose access to this workspace&apos;s brands straight away. What they made stays.</DialogDescription>
+            </DialogHeader>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <DialogFooter>
+              <Button variant="outline" disabled={remove.isPending} onClick={close}>
+                Cancel
+              </Button>
+              <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(open.member.userId)}>
+                {remove.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />}
+                Remove
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </Card>
+  );
+}

@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_ITEM_CHARS, MAX_LIST_ITEMS, type PickValue, type StyleField } from "@/lib/editor/style-schema";
@@ -83,16 +84,7 @@ export function FieldInput({ field, value, onChange, id }: { field: StyleField; 
   switch (field.kind) {
     case "select":
       return (
-        <select
-          id={id}
-          value={value as string}
-          onChange={(e) => onChange(e.target.value)}
-          className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          {field.options.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
+<OptionSelect id={id} className="w-full" value={value as string} onChange={onChange} options={field.options.map((o) => ({ value: o.value, label: o.label }))} />
       );
     case "pills": {
       const on = value as string[];

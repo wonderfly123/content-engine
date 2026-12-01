@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { BriefRow } from "./brief-card";
@@ -103,12 +104,7 @@ export function BriefForm({ brief, onSave, onCancel }: BriefFormProps) {
         </div>
         <div className="space-y-2">
           <Label htmlFor="brief-target">Target publish date</Label>
-          <Input
-            id="brief-target"
-            type="date"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          />
+          <DatePicker id="brief-target" value={target || null} onChange={(v) => setTarget(v ?? "")} />
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-2">

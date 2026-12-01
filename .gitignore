@@ -49,3 +49,6 @@ yarn-error.log*
 .vscode/
 *.swp
 __pycache__/
+
+# folder importer: file fingerprints, so repeated runs do not re-read the whole folder
+/.import-cache/

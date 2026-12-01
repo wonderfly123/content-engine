@@ -1,4 +1,4 @@
-import { Film, Image as ImageIcon, Music, Shapes } from "lucide-react";
+import { Film, Image as ImageIcon, Music, Shapes, Stamp } from "lucide-react";
 import type { AssetKind } from "@/lib/db/enums";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +15,9 @@ export function KindIcon({ kind, className }: Props) {
         ? ImageIcon
         : kind === "audio"
           ? Music
-          : Shapes;
+          : kind === "logo"
+            ? Stamp
+            : Shapes;
   return <Icon className={cn("h-4 w-4", className)} aria-hidden />;
 }
 
@@ -24,4 +26,5 @@ export const KIND_LABEL: Record<AssetKind, string> = {
   image: "Image",
   audio: "Audio",
   graphic: "Graphic",
+  logo: "Logo",
 };

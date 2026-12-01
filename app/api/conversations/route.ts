@@ -5,6 +5,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { requireChats } from "@/lib/auth/chats";
 import { guard, requireBrand } from "@/lib/auth/workspace";
 import { CAMPAIGN_OPENER, createCampaign } from "@/lib/campaigns/chat";
 import { handleInbound } from "@/lib/conversations/handle";
@@ -20,7 +21,8 @@ const createSchema = z.object({ brandId: z.string(), kind: z.enum(conversationKi
 
 export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
   const access = await requireBrand(req.nextUrl.searchParams.get("brandId"));
-  const threads = await listThreads(access.workspaceId, access.brandId, access.user.userId);
+  await requireChats(access);
+  const threads = await listThreads(access.workspaceId, access.brandId, access.user.userId, 100, access.brandIds !== null);
   const ours = salesmsgConfig()?.phoneNumber;
   return NextResponse.json({
     threads,
@@ -33,6 +35,7 @@ export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const raw = (await req.json().catch(() => null)) as { brandId?: unknown } | null;
   const access = await requireBrand(raw?.brandId);
+  await requireChats(access);
   const parsed = createSchema.safeParse(raw);
   if (!parsed.success) return NextResponse.json({ error: "Say reel, story or campaign." }, { status: 400 });
   if (parsed.data.kind === "campaign") {

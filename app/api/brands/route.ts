@@ -1,10 +1,12 @@
 /**
  * /api/brands
- *   GET  → list brands (id, name, slug, status) — drives sidebar switcher
- *          and onboarding entry "Continue setup" list.
- *   POST → create a draft brand from { websiteUrl?, description? }.
+ *   GET  → list brands (id, name, slug, status, chatsEnabled, role) — drives sidebar switcher
+ *          and onboarding entry "Continue setup" list — plus `role`, the caller's role in their
+ *          home workspace (the UI hides owner-only controls with it; the server enforces them).
+ *   POST → create a draft brand from { websiteUrl?, description? } (workspace owner only).
  *
- * Brand isolation: lists only the caller's brands; creates in the caller's workspace.
+ * Brand isolation: lists only the brands the caller may see (a staff member's brand list, across
+ * every workspace they belong to); creates in the caller's own workspace.
  * Per-brand reads MUST go through /api/brands/[id].
  */
 
@@ -13,27 +15,38 @@ import { desc, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { brands, events } from "@/lib/db/schema";
 import { createBrandSchema } from "@/lib/onboarding/types";
-import { guard, listBrandIds, requireWorkspace } from "@/lib/auth/workspace";
+import { guard, listBrandIds, listMemberships, requireOwner, requireUser } from "@/lib/auth/workspace";
+import { chatsEnabled } from "@/lib/brands/chats";
 
 export const runtime = "nodejs";
 
 export const GET = guard(async () => {
+  const user = await requireUser();
+  const memberships = await listMemberships(user.userId);
+  const roleIn = new Map(memberships.map((m) => [m.workspaceId, m.role]));
+  const role = memberships[0]?.role ?? null;
   const brandIds = await listBrandIds();
-  if (brandIds.length === 0) return NextResponse.json({ brands: [] });
+  if (brandIds.length === 0) return NextResponse.json({ brands: [], role });
   try {
     const rows = await db
       .select({
+        workspaceId: brands.workspaceId,
         id: brands.id,
         name: brands.name,
         slug: brands.slug,
         status: brands.status,
         createdAt: brands.createdAt,
         updatedAt: brands.updatedAt,
+        settings: brands.settingsJson,
       })
       .from(brands)
       .where(inArray(brands.id, brandIds))
       .orderBy(desc(brands.updatedAt));
-    return NextResponse.json({ brands: rows });
+    // Only the Chats switch leaves with the list, never the rest of the settings.
+    return NextResponse.json({
+      brands: rows.map(({ settings, workspaceId, ...row }) => ({ ...row, chatsEnabled: chatsEnabled(settings), role: roleIn.get(workspaceId) ?? "staff" })),
+      role,
+    });
   } catch (err) {
     return NextResponse.json(
       { error: "Failed to list brands", detail: (err as Error).message },
@@ -43,7 +56,7 @@ export const GET = guard(async () => {
 });
 
 export const POST = guard(async (req: Request) => {
-  const { workspaceId } = await requireWorkspace();
+  const { workspaceId } = await requireOwner();
 
   let body: unknown;
   try {

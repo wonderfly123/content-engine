@@ -4,11 +4,13 @@
  * links. The stored row keeps r2:// (publishing resolves it again when it posts).
  */
 import { R2_URI_PREFIX, resolveStorageUrl } from "@/lib/storage/r2";
+import { withoutVector } from "./columns";
 
 const VIEW_SECONDS = 6 * 60 * 60;
 
 const viewUrl = (url: string | null): string | null => (url && url.startsWith(R2_URI_PREFIX) ? resolveStorageUrl(url, VIEW_SECONDS) : url);
 
 export function viewable<T extends { storageUrl: string; thumbnailUrl: string | null }>(row: T): T {
-  return { ...row, storageUrl: viewUrl(row.storageUrl) ?? row.storageUrl, thumbnailUrl: viewUrl(row.thumbnailUrl) };
+  // The search vector is internal: whatever row comes in, it never goes out.
+  return { ...withoutVector(row), storageUrl: viewUrl(row.storageUrl) ?? row.storageUrl, thumbnailUrl: viewUrl(row.thumbnailUrl) } as unknown as T;
 }

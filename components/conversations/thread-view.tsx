@@ -16,6 +16,7 @@ import type { Clip } from "./clip-list";
 import { UploadProgress } from "./clip-uploader";
 import { EditingBubble, EditorAvatar, EditorCuts, type EditorJobView } from "./editor-cuts";
 import { CampaignPlan, campaignKey } from "./campaign-plan";
+import { ChatsOffNotice } from "./chats-off";
 import { SchedulePanel } from "./schedule-panel";
 import { kindLabel, type Channel, type Kind } from "./shared";
 import { useClipUploads } from "./use-clip-uploads";
@@ -60,6 +61,7 @@ const CLIP_STATUS: Record<Clip["status"], string> = { ready: "", processing: "Op
 async function fetchThread(id: string): Promise<ThreadData> {
   const res = await fetch(`/api/conversations/${id}`, { cache: "no-store" });
   if (res.status === 404) throw new Error("not_found");
+  if (res.status === 403 && ((await res.json().catch(() => ({}))) as { error?: string }).error === "chats_disabled") throw new Error("chats_disabled");
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -225,6 +227,7 @@ export function ThreadView({
   // Full page: fill the pane beside the conversations column.
   const height = compact ? "h-[calc(100dvh-7.5rem)]" : "h-full w-full";
   if (isLoading) return <Skeleton className={cn("w-full rounded-xl", compact ? height : "h-[calc(100dvh-7rem)]")} />;
+  if ((error as Error | null)?.message === "chats_disabled") return <ChatsOffNotice />;
   if (error || !data) {
     return (
       <div className="space-y-4">

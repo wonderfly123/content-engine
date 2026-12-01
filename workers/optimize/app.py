@@ -11,7 +11,7 @@ answers 202 straight away and spawns `optimize`, which:
 
 POST <frames endpoint>  (same Authorization)
   { jobId, assetId, sourceUrl, sheetUrl, thumbUrl, callbackUrl }
-answers 202 and spawns `frames`: six frames spread through the clip, tiled 3x2 into one contact
+answers 202 and spawns `frames`: six frames spread through the clip (twelve, tiled 4x3, when it is longer than 20 seconds), tiled 3x2 into one contact
 sheet (what the AI looks at to describe the clip) plus a thumbnail from the middle, both read
 straight from the source with ranged requests (no full download) and PUT to their presigned links;
 then POSTs { jobId, assetId, ok, durationSec, error? }, signed the same way.
@@ -143,6 +143,8 @@ def _put_jpeg(url: str, path: str) -> None:
 
 
 # Every frame letterboxed into the same vertical box, so horizontal clips tile cleanly too.
+# Twelve frames are smaller, so the 4x3 sheet stays inside the model's picture size.
+FRAME_BOX_LONG = "scale=270:480:force_original_aspect_ratio=decrease,pad=270:480:(ow-iw)/2:(oh-ih)/2:black"
 FRAME_BOX = "scale=360:640:force_original_aspect_ratio=decrease,pad=360:640:(ow-iw)/2:(oh-ih)/2:black"
 
 
@@ -155,11 +157,15 @@ def frames(job: Dict[str, str]) -> None:
             duration = float((info.get("format") or {}).get("duration") or 0)
             if duration <= 0:
                 raise JobError("The clip has no length.")
-            times = [duration * (i + 0.5) / FRAME_COUNT for i in range(FRAME_COUNT)]
+            # Same rule as lib/assets/sheet.ts sheetShape: over 20 whole seconds, twelve frames in 4x3.
+            long_clip = int(duration + 0.5) > 20
+            count, tile = (12, "tile=4x3") if long_clip else (FRAME_COUNT, "tile=3x2")
+            box = FRAME_BOX_LONG if long_clip else FRAME_BOX
+            times = [duration * (i + 0.5) / count for i in range(count)]
             for i, t in enumerate(times):
-                _ffmpeg(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", job["sourceUrl"], "-frames:v", "1", "-vf", FRAME_BOX, "-q:v", "4", os.path.join(tmp, f"f{i}.jpg")], 120)
+                _ffmpeg(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", job["sourceUrl"], "-frames:v", "1", "-vf", box, "-q:v", "4", os.path.join(tmp, f"f{i}.jpg")], 120)
             sheet, thumb = os.path.join(tmp, "sheet.jpg"), os.path.join(tmp, "thumb.jpg")
-            _ffmpeg(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(tmp, "f%d.jpg"), "-vf", "tile=3x2", "-frames:v", "1", "-q:v", "4", sheet], 60)
+            _ffmpeg(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(tmp, "f%d.jpg"), "-vf", tile, "-frames:v", "1", "-q:v", "4", sheet], 60)
             _ffmpeg(["ffmpeg", "-v", "error", "-y", "-ss", f"{duration / 2:.3f}", "-i", job["sourceUrl"], "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", thumb], 120)
             _put_jpeg(job["sheetUrl"], sheet)
             _put_jpeg(job["thumbUrl"], thumb)

@@ -6,7 +6,7 @@ import type { ValidationError, ValidationResult, AssetMetadata } from "./types";
 export const MAX_REEL_BYTES = 100 * 1024 * 1024; // 100 MB
 export const MAX_REEL_DURATION_SEC = 90;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
-export const MAX_LOOSE_BYTES = 50 * 1024 * 1024; // 50 MB (audio/graphic)
+export const MAX_LOOSE_BYTES = 50 * 1024 * 1024; // 50 MB (audio/graphic/logo)
 
 // Aspect ratio tolerance: ±2%
 export const RATIO_TOLERANCE = 0.02;
@@ -41,6 +41,7 @@ export type AssetPurpose =
   | "image"
   | "audio"
   | "graphic"
+  | "logo"
   | "video";
 
 export interface ValidateInput {
@@ -71,7 +72,7 @@ export function validateAsset(input: ValidateInput): ValidationResult {
   };
 
   // --- Loose validation: audio / graphic ---
-  if (kind === "audio" || kind === "graphic") {
+  if (kind === "audio" || kind === "graphic" || kind === "logo") {
     if (probed.sizeBytes > MAX_LOOSE_BYTES) {
       return {
         ok: false,
@@ -225,7 +226,7 @@ export function validateAsset(input: ValidateInput): ValidationResult {
     ok: false,
     error: err(
       "kind_unsupported",
-      "video|image|audio|graphic",
+      "video|image|audio|graphic|logo",
       kind,
       `Unsupported asset kind: ${kind}`,
     ),

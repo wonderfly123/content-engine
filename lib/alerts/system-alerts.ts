@@ -7,6 +7,7 @@
  *   3. posts.status='failed' AND publish_attempts >= 3
  *   4. editor_jobs.status='failed' in the last few days (the worker's own reason)
  *   5. media_objects with an optimize_error in the last few days (kept at full size)
+ *   6. library assets filed in the last few days whose AI tagging failed (describe_status = 'failed'; no table needed)
  *
  * Returns one normalised `SystemAlert` shape per row regardless of source so
  * the UI can render a single list and dispatch actions by `kind`.
@@ -20,7 +21,7 @@ import type { Channel } from "@/lib/db/enums";
 
 export type DbOrTx = typeof defaultDb;
 
-export type SystemAlertKind = "job_failed" | "channel_disconnected" | "post_failed" | "edit_failed" | "clip_not_shrunk";
+export type SystemAlertKind = "job_failed" | "channel_disconnected" | "post_failed" | "edit_failed" | "clip_not_shrunk" | "tagging_failed";
 
 /** Failed edits and clips that could not be shrunk stay on the list this long. */
 const PIPELINE_ALERT_DAYS = 3;
@@ -234,6 +235,22 @@ export async function listSystemAlerts(
         entityId: String(r.conversationId ?? r.id),
         at: r.updatedAt ?? new Date(),
       });
+    }
+  }
+
+  // ---- 6. Library uploads that could not be tagged ----------------------------
+  {
+    const conds = [eq(schema.assets.describeStatus, "failed"), eq(schema.assets.archived, false), gte(schema.assets.createdAt, since)];
+    if (scopedBrand) conds.push(eq(schema.assets.brandId, scopedBrand));
+    if (brandIds) conds.push(inArray(schema.assets.brandId, brandIds));
+    const rows = await db
+      .select({ id: schema.assets.id, brandId: schema.assets.brandId, label: schema.assets.label, error: schema.assets.describeError, createdAt: schema.assets.createdAt })
+      .from(schema.assets)
+      .where(and(...conds))
+      .orderBy(desc(schema.assets.createdAt))
+      .limit(limit);
+    for (const r of rows) {
+      out.push({ id: `tagging_failed:${r.id}`, kind: "tagging_failed", brandId: r.brandId, title: "An upload was not tagged", detail: `${r.label || "An asset"}: ${r.error ?? "No reason was recorded."}`, entityId: r.id, at: r.createdAt });
     }
   }
 

@@ -61,6 +61,11 @@ export async function saveProfile(
 
   const access = await tryBrand(idParse.data);
   if (!access) return { ok: false, error: "Brand not found" };
+  if (access.role !== "owner") {
+    // Renaming a brand (or changing its link) is the workspace owner's.
+    const [current] = await db.select({ name: brands.name, slug: brands.slug }).from(brands).where(eq(brands.id, access.brandId));
+    if (!current || current.name !== parsed.data.name || current.slug !== parsed.data.slug) return { ok: false, error: "Only the workspace owner can rename a brand." };
+  }
 
   // Slug must remain unique inside the workspace. Surface a friendly error
   // instead of leaking the raw constraint violation. Other workspaces' slugs

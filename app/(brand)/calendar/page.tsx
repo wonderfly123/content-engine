@@ -14,6 +14,7 @@ import { getOptimalTimes, type OptimalSlot } from "@/lib/calendar/optimal-times"
 
 export default function CalendarPage() {
   const brand = useBrandStore((s) => s.active);
+  const brandsLoaded = useBrandStore((s) => s.loaded);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -128,7 +129,9 @@ export default function CalendarPage() {
         onDateChange={(d) => updateParams({ date: d })}
       />
 
-      {!brand ? (
+      {!brand && !brandsLoaded ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : !brand ? (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">No active brand</CardTitle>

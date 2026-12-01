@@ -85,7 +85,7 @@ function brandIdOf(clientPayload: unknown): unknown {
 }
 
 function allowedContentTypesFor(
-  kind: "video" | "image" | "audio" | "graphic",
+  kind: "video" | "image" | "audio" | "graphic" | "logo",
   hinted: string,
 ): string[] {
   switch (kind) {
@@ -96,7 +96,8 @@ function allowedContentTypesFor(
     case "audio":
       return ["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm"];
     case "graphic":
-      // graphic is loose — accept the hint plus common formats
+    case "logo":
+      // graphic and logo are loose — accept the hint plus common formats
       return Array.from(
         new Set([
           hinted,

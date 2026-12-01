@@ -12,6 +12,8 @@ vi.mock("@/lib/auth/workspace", () => ({
     return state.user;
   },
   listMemberships: async () => state.memberships,
+  // The brands the caller may see; the db mock below returns their rows.
+  visibleBrandIds: async () => (state.brands.length ? ["b1"] : []),
 }));
 vi.mock("@/lib/db", () => {
   const chain = {
@@ -21,7 +23,7 @@ vi.mock("@/lib/db", () => {
   };
   return { db: { select: () => chain }, schema: { brands: {}, workspaceMembers: {}, workspaces: {} } };
 });
-vi.mock("drizzle-orm", () => ({ and: () => undefined, eq: () => undefined }));
+vi.mock("drizzle-orm", () => ({ and: () => undefined, eq: () => undefined, inArray: () => undefined }));
 
 import { onboardingRedirect } from "../gate";
 
@@ -38,6 +40,11 @@ describe("onboardingRedirect (the app layout's check)", () => {
 
   it("does not redirect a user who has a brand", async () => {
     state.brands = [{ status: "active", settingsJson: {} }];
+    expect(await onboardingRedirect()).toBeNull();
+  });
+
+  it("never sends staff (no workspace of their own) to onboarding", async () => {
+    state.memberships = [{ workspaceId: "w1", role: "staff", brandIds: ["b1"] }];
     expect(await onboardingRedirect()).toBeNull();
   });
 

@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   date,
@@ -12,6 +14,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 import {
   assetExternalSourceEnum,
@@ -42,6 +45,7 @@ import type {
   AdRaw,
   AdSetRaw,
   AnalyticsRaw,
+  AssetAiMeta,
   BrandSettings,
   CarouselSlide,
   ChannelConnectionMeta,
@@ -98,6 +102,11 @@ export const workspaceMembers = pgTable(
     /** Supabase auth user id (auth.users.id; the foreign key lives in the database). */
     userId: uuid("user_id").notNull(),
     role: workspaceRoleEnum().notNull().default("owner"),
+    /**
+     * The brands of this workspace the member may reach; null means every brand. Owners are always
+     * null. Enforced in lib/auth/workspace.ts (People in Settings sets it).
+     */
+    brandIds: uuid("brand_ids").array(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -359,6 +368,33 @@ export const drafts = pgTable(
   (t) => [uniqueIndex("drafts_brief_unique").on(t.briefId)],
 );
 
+/** An event the brand's footage was shot at. Its name and month live here and nowhere else (assets join to it). */
+export const assetEvents = pgTable(
+  "asset_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    brandId: uuid("brand_id")
+      .notNull()
+      .references(() => brands.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    /** The day, when the footage was shot within a few days of it. */
+    eventDate: date("event_date", { mode: "string" }),
+    /** "YYYY-MM": the most common month of the footage's capture dates, else from the folder name. */
+    month: text(),
+    client: text(),
+    /** wedding, corporate, brand_activation, festival, conference, private_party or other (lib/assets/vocab.ts). */
+    eventType: text("event_type"),
+    /** public, needs_client_ok or internal_only; null = not set. Humans set it. */
+    usageRights: text("usage_rights"),
+    notes: text(),
+    /** Fields a person has edited; the importer and the AI never overwrite these. */
+    editedFields: text("edited_fields").array().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("asset_events_brand_name_unique").on(t.brandId, sql`lower(${t.name})`)],
+);
+
 export const assets = pgTable("assets", {
   id: uuid().primaryKey().defaultRandom(),
   brandId: uuid("brand_id")
@@ -391,9 +427,46 @@ export const assets = pgTable("assets", {
   /** The frames job in flight; the worker's callback must name it. */
   describeJobId: text("describe_job_id"),
   describeError: text("describe_error"),
+  /** The event it was shot at (asset_events): the one source of its name and month. Null for in-app uploads. */
+  eventId: uuid("event_id").references((): AnyPgColumn => assetEvents.id, { onDelete: "set null" }),
+  /** vertical, horizontal or square, from width and height (rotation applied). */
+  orientation: text("orientation"),
+  /** When it was shot: wall-clock time as given by the manifest or EXIF, stored as if UTC (no zone shift invented). */
+  capturedAt: timestamp("captured_at", { withTimezone: true }),
+  /** iphone, pro_camera or unknown. */
+  captureSource: text("capture_source"),
+  /** events, finished_edits or brand_kit. */
+  section: text("section").notNull().default("events"),
+  /** A person's star: when they picked it. Separate from the AI's score; re-tagging never touches it. */
+  pickedAt: timestamp("picked_at", { withTimezone: true }),
+  /** The AI's verdict on using it: usable_marketing, usable_internal, not_usable or needs_review. */
+  usabilityStatus: text("usability_status"),
+  /** The AI's quality rating, 1 (poor) to 5 (best). */
+  usabilityScore: integer("usability_score"),
+  /** Bulk import: the file's path inside the folder that was imported; one asset per brand and path. */
+  sourcePath: text("source_path"),
+  /** When the AI last tagged it. */
+  taggedAt: timestamp("tagged_at", { withTimezone: true }),
+  /** Everything else the AI said, plus model, tokens and cost (lib/assets/tagging.ts AssetAiMeta). */
+  aiJson: jsonb("ai_json").$type<AssetAiMeta>(),
+  /** Meaning of the asset's text (lib/assets/embed.ts), 512 numbers from Voyage voyage-3-lite. Never sent to the browser (lib/assets/columns.ts). drizzle/0017. */
+  embedding: vector("embedding", { dimensions: 512 }),
+  /** Hash of the text that was embedded; a different hash means the vector is stale. */
+  embeddedTextHash: text("embedded_text_hash"),
+  /**
+   * MD5 of the stored file's bytes, lowercase hex (lib/assets/md5.ts). Set for files we hold the bytes of (folder import,
+   * browser upload); null for finished videos filed from a cut and Instagram posts. Only a duplicate hint and the
+   * "deleted, do not bring back" memory, never a security control. drizzle/0018.
+   */
+  contentMd5: text("content_md5"),
 }, (t) => [
   uniqueIndex("assets_media_object_unique").on(t.mediaObjectId),
   uniqueIndex("assets_describe_job_unique").on(t.describeJobId),
+  uniqueIndex("assets_brand_source_path_unique").on(t.brandId, t.sourcePath),
+  index("assets_brand_event_idx").on(t.brandId, t.eventId),
+  index("assets_brand_captured_idx").on(t.brandId, t.capturedAt),
+  index("assets_tags_gin_idx").using("gin", t.tags),
+  index("assets_brand_content_md5_idx").on(t.brandId, t.contentMd5).where(sql`${t.contentMd5} is not null`),
 ]);
 
 export const draftAssets = pgTable(

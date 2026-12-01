@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "brand": "windandsea",
+  "eventFolderPattern": "^(\\d{4})-(0[1-9]|1[0-2])\\s+(.+)$",
+  "manifestFileName": "manifest.csv",
+  "containers": [
+    { "folder": "iPhone Camera Roll", "captureSource": "iphone" }
+  ],
+  "defaultCaptureSource": "unknown",
+  "exifMakes": {
+    "iphone": ["Apple"],
+    "pro_camera": ["Canon", "Sony", "Nikon", "Fujifilm", "Panasonic", "Blackmagic", "RED", "Leica", "Olympus", "Hasselblad", "Arri"]
+  },
+  "aliases": [
+    { "canonical": "2026-02 lululemon x Verve - YET", "aliases": ["2026-02 Yet. Lululemon Event"] },
+    { "canonical": "2026-02 Tarte - Trippin with Tarte", "aliases": ["2026-02 UTC Tarte Event"] },
+    { "canonical": "2026-05 Bloomingdale's - Activation", "aliases": ["2026-05 bloomingdales event (makeup date)"] }
+  ],
+  "kinds": [
+    { "kind": "logo", "folderKeywords": ["logo", "logos"], "fileKeywords": ["logo"], "extensions": ["png", "svg", "jpg", "jpeg", "webp"] },
+    { "kind": "logo", "folderKeywords": ["brand assets"], "fileKeywords": [], "extensions": ["svg", "png"] },
+    { "kind": "graphic", "folderKeywords": ["business card", "business cards", "deck", "brand kit"], "fileKeywords": [], "extensions": ["png", "jpg", "jpeg", "svg"] }
+  ],
+  "sections": [
+    { "section": "brand_kit", "keywords": ["brand assets", "brand kit", "logo", "logos", "business card", "business cards", "deck", "lut"] },
+    { "section": "finished_edits", "keywords": ["edits", "final cut", "finals", "final edit", "reels"] }
+  ]
+}

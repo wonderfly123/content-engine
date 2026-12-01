@@ -1,0 +1,161 @@
+/**
+ * Pure helpers for the Organic social page: the light metrics row and the content pipeline board.
+ * Everything here is built from data Content Engine already loads (the topline analytics route, the reel
+ * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
+ */
+import type { ToplineMetrics } from "@/components/analytics/topline-cards";
+import type { ReelCutView } from "@/lib/reels/store";
+
+export interface PipelineCard {
+  id: string;
+  title: string;
+  detail: string;
+  /** The existing page that item lives on. */
+  href: string;
+  tone?: "default" | "warning" | "danger";
+}
+
+export interface PipelineColumn {
+  key: "review" | "final" | "scheduled" | "published";
+  label: string;
+  hint: string;
+  /** The existing page the column header links to. */
+  href: string;
+  cards: PipelineCard[];
+  /** False when the data behind the column could not be read (for example reels on a machine without the review files). */
+  available: boolean;
+}
+
+/** A post row as /api/posts returns it. */
+export interface PipelinePost {
+  id: string;
+  draftId: string;
+  channel: string;
+  format: string;
+  status: "queued" | "publishing" | "published" | "failed";
+  scheduledFor: string;
+  publishedAt?: string | null;
+  caption?: string | null;
+}
+
+export interface Metric {
+  label: string;
+  value: string;
+  note?: string;
+}
+
+const signed = (n: number) => `${n > 0 ? "+" : ""}${n.toLocaleString()}`;
+const rate = (n: number) => (n >= 10 ? n.toFixed(0) : n.toFixed(1));
+
+/**
+ * The topline numbers that have real data behind them (last 30 days). A number the account cannot report
+ * (null) is left out rather than shown as zero. Returns an empty list when there is nothing to show.
+ */
+export function lightMetrics(t: ToplineMetrics | null | undefined): Metric[] {
+  if (!t) return [];
+  const out: Metric[] = [];
+  const f = t.followers;
+  if (f.total != null) out.push({ label: "Followers", value: f.total.toLocaleString() });
+  if (f.net != null) {
+    out.push({
+      label: "Net new followers",
+      value: signed(f.net),
+      note: f.gained != null && f.lost != null ? `${f.gained.toLocaleString()} gained · ${f.lost.toLocaleString()} lost` : undefined,
+    });
+  }
+  if (t.postsPublished > 0 || t.views > 0) out.push({ label: "Views", value: t.views.toLocaleString() });
+  if (t.postsPublished > 0) out.push({ label: "Posts published", value: t.postsPublished.toLocaleString() });
+  if (t.sharesPer1kViews != null) out.push({ label: "Shares per 1K views", value: rate(t.sharesPer1kViews) });
+  if (t.savesPer1kViews != null) out.push({ label: "Saves per 1K views", value: rate(t.savesPer1kViews) });
+  if (t.stayedPast3sPct != null) out.push({ label: "Stayed past 3 sec", value: `${t.stayedPast3sPct.toFixed(0)}%` });
+  return out;
+}
+
+const shortCaption = (caption: string | null | undefined, fallback: string) => {
+  const line = (caption ?? "").trim().split("\n")[0] ?? "";
+  if (!line) return fallback;
+  return line.length > 60 ? `${line.slice(0, 57)}...` : line;
+};
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+const channelName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
+
+function cutCard(cut: ReelCutView, href: string): PipelineCard {
+  const withEditor = cut.stage === "editing";
+  return {
+    id: `${cut.job}/${cut.id}`,
+    title: cut.title,
+    detail: `${cut.job} · ${cut.seconds}s${withEditor ? " · with the editor" : ""}`,
+    href,
+  };
+}
+
+/** Reels waiting in "Review and edit" and "Final review" (the data behind /instagram/cuts and /instagram/final). */
+export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
+  const available = cuts !== null;
+  const all = cuts ?? [];
+  const byJob = (a: ReelCutView, b: ReelCutView) => a.job.localeCompare(b.job);
+  return [
+    {
+      key: "review",
+      label: "Review and edit",
+      hint: "Reels waiting on you",
+      href: "/instagram/cuts",
+      available,
+      cards: all.filter((c) => c.stage === "cut_review" || c.stage === "voiceover").sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
+    },
+    {
+      key: "final",
+      label: "Final review",
+      hint: "Finished videos to approve",
+      href: "/instagram/final",
+      available,
+      cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).map((c) => cutCard(c, "/instagram/final")),
+    },
+  ];
+}
+
+/** Scheduled (queued, publishing, failed) and Published posts (the data behind /calendar). */
+export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
+  const available = posts !== null;
+  const all = posts ?? [];
+  const byTime = (a: PipelinePost, b: PipelinePost) => Date.parse(a.scheduledFor) - Date.parse(b.scheduledFor);
+  const scheduled = all.filter((p) => p.status !== "published").sort(byTime);
+  const published = all.filter((p) => p.status === "published").sort((a, b) => -byTime(a, b));
+  return [
+    {
+      key: "scheduled",
+      label: "Scheduled",
+      hint: "Queued on the calendar",
+      href: "/calendar",
+      available,
+      cards: scheduled.map((p) => ({
+        id: p.id,
+        title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
+        detail: `${channelName(p.channel)} · ${when(p.scheduledFor)}${p.status === "failed" ? " · failed" : p.status === "publishing" ? " · publishing" : ""}`,
+        href: `/drafts/${p.draftId}`,
+        tone: p.status === "failed" ? "danger" : "default",
+      })),
+    },
+    {
+      key: "published",
+      label: "Published",
+      hint: "Last 30 days",
+      href: "/calendar",
+      available,
+      cards: published.map((p) => ({
+        id: p.id,
+        title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
+        detail: `${channelName(p.channel)} · ${when(p.publishedAt ?? p.scheduledFor)}`,
+        href: `/analytics/post/${p.id}`,
+      })),
+    },
+  ];
+}
+
+/** The four columns in pipeline order. `cuts` or `posts` is null when that source could not be read. */
+export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null): PipelineColumn[] {
+  return [...reelColumns(cuts), ...postColumns(posts)];
+}

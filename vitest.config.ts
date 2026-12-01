@@ -9,6 +9,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // No test may spawn a real ffmpeg for library tagging.
+    env: { TAGGING_FFMPEG: '0', ALERT_EMAIL_TO: '', SMTP_HOST: '' },
     include: [
       'lib/**/__tests__/**/*.test.ts',
       'app/**/__tests__/**/*.test.ts',

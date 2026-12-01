@@ -55,6 +55,8 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
       mode,
       coverAt,
       title: `${job} · ${cut.title}`,
+      job,
+      cutId: id,
     });
     const updated = await updateCut(job, id, (c) => {
       c.stage = "scheduled";

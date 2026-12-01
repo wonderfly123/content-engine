@@ -213,13 +213,15 @@ export interface ThreadSummary {
 
 /**
  * Threads for one brand, newest first, plus the workspace's threads that have no brand yet
- * (so a thread waiting on "Which brand?" does not disappear).
+ * (so a thread waiting on "Which brand?" does not disappear). A viewer limited to some brands
+ * (`onlyOwnUnbranded`) sees only the brandless threads they started.
  */
-export async function listThreads(workspaceId: string, brandId: string, viewerId: string, limit = 100): Promise<ThreadSummary[]> {
+export async function listThreads(workspaceId: string, brandId: string, viewerId: string, limit = 100, onlyOwnUnbranded = false): Promise<ThreadSummary[]> {
+  const unbranded = onlyOwnUnbranded ? and(isNull(conversations.brandId), eq(conversations.startedBy, viewerId)) : isNull(conversations.brandId);
   const rows = await db
     .select()
     .from(conversations)
-    .where(and(eq(conversations.workspaceId, workspaceId), or(eq(conversations.brandId, brandId), isNull(conversations.brandId))))
+    .where(and(eq(conversations.workspaceId, workspaceId), or(eq(conversations.brandId, brandId), unbranded)))
     .orderBy(desc(conversations.createdAt))
     .limit(limit);
   if (rows.length === 0) return [];

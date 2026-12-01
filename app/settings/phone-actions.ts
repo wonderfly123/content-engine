@@ -6,7 +6,9 @@
  */
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { brandChatsEnabled } from "@/lib/auth/chats";
 import { tryBrand, tryWorkspace } from "@/lib/auth/workspace";
+import { CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { confirmCode, removePhone as removeMemberPhone, startVerification, turnOffForBrand, turnOnForBrand, type PhoneResult } from "@/lib/conversations/phones";
 import { isTextingConfigured } from "@/lib/conversations/texting";
 
@@ -40,6 +42,8 @@ export async function confirmPhone(input: { code: string; brandId: string }): Pr
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Enter the 6-digit code." };
   const brand = await tryBrand(input.brandId);
   if (!brand) return { ok: false, error: "Pick one of your brands first." };
+  // Texting the editor is part of Chats: it cannot be turned on for a brand that has Chats off.
+  if (!(await brandChatsEnabled(brand.brandId))) return { ok: false, error: CHATS_OFF_MESSAGE };
   const result = await confirmCode(brand.user.userId, parsed.data.code, new Date(), {}, brand.brandId);
   revalidatePath("/settings");
   return result;
@@ -49,6 +53,7 @@ export async function confirmPhone(input: { code: string; brandId: string }): Pr
 export async function setBrandTexting(input: { brandId: string; on: boolean }): Promise<PhoneResult> {
   const brand = await tryBrand(input.brandId);
   if (!brand) return { ok: false, error: "Pick one of your brands first." };
+  if (input.on && !(await brandChatsEnabled(brand.brandId))) return { ok: false, error: CHATS_OFF_MESSAGE };
   const result = input.on ? await turnOnForBrand(brand.user.userId, brand.brandId) : await turnOffForBrand(brand.user.userId, brand.brandId);
   revalidatePath("/settings");
   return result;

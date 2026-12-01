@@ -1,14 +1,13 @@
 "use client";
 
 import {
-  BadgeCheck,
   Calendar,
   ChevronLeft,
   ChevronRight,
-  Clapperboard,
   FolderOpen,
   LayoutDashboard,
-  MessagesSquare,
+  Megaphone,
+  Share2,
   TrendingUp,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -22,20 +21,18 @@ import { BrandSwitcher } from "./brand-switcher";
 import { NavLink } from "./nav-link";
 import { UserMenu, useCurrentUser } from "./user-menu";
 
+// Mirrors the Content section of the marketing agent: its sub-tabs are top-level items here.
 const mainLinks = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
+  { href: "/paid", icon: Megaphone, label: "Paid" },
+  { href: "/organic", icon: Share2, label: "Organic social" },
   { href: "/calendar", icon: Calendar, label: "Calendar" },
-  { href: "/chats", icon: MessagesSquare, label: "Chats" },
-];
-
-// Review Pipeline: each group is one pipeline, its links are the stages in order.
-const instagramStages = [
-  { href: "/instagram/cuts", icon: Clapperboard, label: "Review and edit" },
-  { href: "/instagram/final", icon: BadgeCheck, label: "Final review" },
+  { href: "/assets", icon: FolderOpen, label: "Assets" },
 ];
 
 const analyticsLinks = [
   { href: "/analytics", icon: TrendingUp, label: "Organic" },
+  { href: "/analytics/paid", icon: Megaphone, label: "Paid (coming soon)", disabled: true },
 ];
 
 function SectionLabel({ collapsed, children }: { collapsed: boolean; children: string }) {
@@ -48,29 +45,6 @@ function SectionLabel({ collapsed, children }: { collapsed: boolean; children: s
       )}
       {collapsed && <Separator />}
     </div>
-  );
-}
-
-function StageGroup({
-  collapsed,
-  label,
-  links,
-}: {
-  collapsed: boolean;
-  label: string;
-  links: typeof instagramStages;
-}) {
-  return (
-    <>
-      {!collapsed && (
-        <span className="px-3 pt-2 text-xs text-muted-foreground">{label}</span>
-      )}
-      <div className={cn("flex flex-col gap-1", !collapsed && "ml-3 border-l pl-1")}>
-        {links.map((l) => (
-          <NavLink key={l.href} {...l} collapsed={collapsed} />
-        ))}
-      </div>
-    </>
   );
 }
 
@@ -123,17 +97,11 @@ export function Sidebar() {
               <NavLink key={l.href} {...l} collapsed={collapsed} />
             ))}
 
-            <SectionLabel collapsed={collapsed}>Review Pipeline</SectionLabel>
-            <StageGroup collapsed={collapsed} label="Instagram Reels" links={instagramStages} />
-
             <SectionLabel collapsed={collapsed}>Analytics</SectionLabel>
             {analyticsLinks.map((l) => (
               <NavLink key={l.href} {...l} collapsed={collapsed} />
             ))}
 
-            <Separator className="my-2" />
-
-            <NavLink href="/assets" icon={FolderOpen} label="Assets" collapsed={collapsed} />
           </nav>
         </ScrollArea>
 

@@ -28,7 +28,8 @@ const dbMock = {
               orderBy() {
                 const result = nextSelectResult;
                 dbCalls.push({ op: "select-assets", result });
-                return Promise.resolve(result);
+                // The page of rows: .orderBy().limit().offset()
+                return { limit: () => ({ offset: () => Promise.resolve(result) }) };
               },
               // resolve directly for non-orderBy queries
               then(
@@ -129,6 +130,12 @@ vi.mock("@/lib/auth/workspace", () => {
   };
 });
 
+// The listing's SQL is covered against a real database in lib/assets/__tests__/list.test.ts.
+vi.mock("@/lib/assets/list", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/assets/list")>("@/lib/assets/list");
+  return { queryObject: actual.queryObject, listPage: async () => nextSelectResult, countAssets: async () => 1, facetCounts: async () => ({ kinds: [], events: [], usability: [], tags: [] }) };
+});
+
 // Mock probe and thumbnail to avoid filesystem + network.
 const probeUrlMock = vi.fn();
 vi.mock("@/lib/assets/probe", () => ({
@@ -186,7 +193,8 @@ describe("GET /api/assets", () => {
       makeRequest(`http://localhost/api/assets?brandId=${BRAND_ID}`),
     );
     expect(res.status).toBe(200);
-    const json = (await res.json()) as { assets: Array<{ usageCount: number }> };
+    const json = (await res.json()) as { assets: Array<{ usageCount: number }>; total: number; limit: number; offset: number; hasMore: boolean };
+    expect(json).toMatchObject({ total: 1, limit: 200, offset: 0, hasMore: false });
     expect(json.assets).toHaveLength(1);
     expect(json.assets[0].usageCount).toBe(2);
   });

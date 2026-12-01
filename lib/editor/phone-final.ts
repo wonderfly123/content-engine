@@ -15,6 +15,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
+import { fileApprovedCut } from "@/lib/editor/finished";
 import { latestFinishedJob } from "@/lib/editor/jobs";
 import { edlEntrySchema, type EditorCut, type EditorManifest } from "@/lib/editor/manifest";
 import { scheduledPostFor } from "@/lib/editor/schedule";
@@ -129,6 +130,9 @@ export async function completePhoneFinal(req: NextRequest, access: ConversationA
       await tx.update(editorJobs).set({ manifest: next, updatedAt: new Date() }).where(eq(editorJobs.id, t.job.id));
       return id!;
     });
+    // An approved cut is already a finished video in the library: point it at the phone's file.
+    const [now] = await db.select().from(editorJobs).where(eq(editorJobs.id, t.job.id)).limit(1);
+    if (now?.status === "approved") await fileApprovedCut(now, t.cut.id);
     return NextResponse.json({ previewId: mediaId, seconds });
   });
 }

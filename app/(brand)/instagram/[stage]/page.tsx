@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Maximize2 } from "lucide-react";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useChatsEnabled } from "@/lib/stores/brand-store";
+import { ChatsOffNotice } from "@/components/conversations/chats-off";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +44,7 @@ export default function InstagramPipelinePage() {
   const stageKey: StageKey = params.stage in STAGES ? (params.stage as StageKey) : "cuts";
   const stage = STAGES[stageKey];
   const brand = useBrandStore((s) => s.active);
+  const chatsOn = useChatsEnabled();
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["reels"] });
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -54,7 +56,7 @@ export default function InstagramPipelinePage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return ((await res.json()) as { cuts: ReelCutView[] }).cuts;
     },
-    enabled: Boolean(brand?.slug),
+    enabled: Boolean(brand?.slug) && chatsOn,
     refetchInterval: 15_000,
   });
 
@@ -67,6 +69,8 @@ export default function InstagramPipelinePage() {
   const openCut = cuts.find((c) => keyOf(c) === openKey) ?? null;
   // One section per job (project), never per video length.
   const jobs = [...new Set(cuts.map((c) => c.job))].sort((x, y) => x.localeCompare(y));
+
+  if (!chatsOn) return <ChatsOffNotice />;
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">

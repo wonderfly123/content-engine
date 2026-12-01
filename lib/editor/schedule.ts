@@ -18,6 +18,7 @@ import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
 import { REEL_MODES, type ReelMode } from "@/lib/reels/schedule";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
+import { fileApprovedCut } from "./finished";
 import type { EditorCut } from "./manifest";
 
 const { assets, briefs, channelConnections, conversations, draftAssets, drafts, editorJobs, posts } = schema;
@@ -124,8 +125,10 @@ export async function scheduleEditorCut(input: ScheduleEditorCutInput): Promise<
     trialReel: format === "story" || mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual",
   };
 
+  // The cut's finished-video asset (filed at approval; made now if that did not happen). Falls back to a plain asset.
+  const filed = await fileApprovedCut(job, cut.id, { brandId: brand.id, title });
   return db.transaction(async (tx) => {
-    const [asset] = await tx
+    const [asset] = filed ? [{ id: filed.assetId }] : await tx
       .insert(assets)
       .values({
         brandId: brand.id,
