@@ -196,6 +196,9 @@ export const routes: RouteAttack[] = [
   },
   // For the victim this stops at 503 (Supabase can't be asked in tests): past the owner and brand checks, nothing written.
   { route: "app/api/workspace/members/route.ts", method: "POST", name: "add someone to their brand", build: (victim) => ({ body: { email: "new.person@example.test", role: "staff", brandIds: [victim.brandId] } }) },
+  // Someone else's invitation: cancelling or resending it answers 404 for the attacker and leaves the row alone.
+  { route: "app/api/workspace/members/invites/[id]/route.ts", method: "DELETE", name: "cancel their invitation", build: (victim) => ({ params: { id: victim.inviteId! } }) },
+  { route: "app/api/workspace/members/invites/[id]/resend/route.ts", method: "POST", name: "resend their invitation", build: (victim) => ({ params: { id: victim.inviteId! } }) },
   // For the victim, restricting themself (the owner) answers 400; null (every brand) is a valid no-op.
   { route: "app/api/workspace/members/[userId]/route.ts", method: "PATCH", name: "their owner's brands", build: (victim) => ({ params: { userId: victim.user.userId }, body: { brandIds: null } }) },
   {

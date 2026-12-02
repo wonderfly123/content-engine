@@ -17,7 +17,7 @@ import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
 import { callRoute } from "./separation/call";
 import { ACTION_ATTACKS, ROUTE_ATTACKS } from "./separation/index";
-import { seedEditorJob, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
+import { seedEditorJob, seedInvite, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
 
 const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
@@ -99,6 +99,8 @@ beforeEach(async () => {
   victim = await seedWorkspace(db, "VICTIMDATA", "00000000-0000-4000-8000-00000000000b");
   await seedEditorJob(db, attacker, "Attacker");
   await seedEditorJob(db, victim, "VICTIMDATA");
+  await seedInvite(db, attacker);
+  await seedInvite(db, victim);
 });
 
 describe("coverage", () => {
@@ -121,6 +123,8 @@ describe("coverage", () => {
       // through requireConversation (lib/conversations/access.ts); messages reach it through their
       // conversation; a member's phone belongs to the user, not to any workspace.
       "conversations", "conversation_messages", "member_phones",
+      // An invitation belongs to the workspace that sent it (Settings > People, requireOwner), and names no brand until accepted.
+      "workspace_invites",
       // Media objects on R2 reach their workspace directly too (a clip can arrive before the thread
       // has a brand): by id through requireMedia (lib/media/access.ts), inside a thread through
       // requireConversation plus requireConversationMedia; their keys start with the workspace.

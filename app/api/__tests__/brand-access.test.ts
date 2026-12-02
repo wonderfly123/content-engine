@@ -195,6 +195,8 @@ describe("what the partner can and cannot do (staff only)", () => {
       ["app/api/brands/route.ts", "POST", { body: { description: "A new brand" } }],
       ["app/api/workspace/members/route.ts", "GET", {}],
       ["app/api/workspace/members/[userId]/route.ts", "DELETE", { params: { userId: victim.user.userId } }],
+      ["app/api/workspace/members/invites/[id]/route.ts", "DELETE", { params: { id: "11111111-1111-4111-8111-111111111111" } }],
+      ["app/api/workspace/members/invites/[id]/resend/route.ts", "POST", { params: { id: "11111111-1111-4111-8111-111111111111" } }],
     ];
     for (const [route, method, request] of attempts) {
       const res = await callRoute(route, method, request);

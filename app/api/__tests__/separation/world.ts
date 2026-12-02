@@ -50,6 +50,8 @@ export interface Seeded {
   editorMessageId?: string;
   /** The member's confirmed mobile number (texts from it land in this workspace). */
   phone: string;
+  /** Set by `seedInvite`: an open invitation of the workspace (Settings > People), sent long ago. */
+  inviteId?: string;
   /** A pending editor-style suggestion for the brand (section "opener"). */
   styleSuggestionId: string;
   /** A track in the brand's music library (Settings > Music), titled "<label> track". */
@@ -290,4 +292,14 @@ export async function seedRestrictedStaff(db: TestDb, owner: Seeded, userId: str
     .returning();
   await db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId, role: "staff", brandIds: [allowed.id] });
   return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active" } };
+}
+
+/** An open invitation of `s`'s workspace for an address that has no account, sent long ago (so resending is allowed). Sets `inviteId`. */
+export async function seedInvite(db: TestDb, s: Seeded): Promise<string> {
+  const [invite] = await db
+    .insert(schema.workspaceInvites)
+    .values({ workspaceId: s.workspaceId, email: `${s.slug}-invitee@example.test`, brandIds: [s.brandId], invitedBy: s.user.userId, createdAt: new Date("2026-01-01T00:00:00Z"), lastSentAt: new Date("2026-01-01T00:00:00Z") })
+    .returning({ id: schema.workspaceInvites.id });
+  s.inviteId = invite.id;
+  return invite.id;
 }
