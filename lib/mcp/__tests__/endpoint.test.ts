@@ -11,6 +11,7 @@ vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 
 import { withMcpBearer } from "../auth";
 import { handleMcpRequest } from "../server";
+import { allTools } from "../tools";
 
 const TOKEN = "Bearer aaa.bbb.ccc";
 const call = (body: unknown, headers: Record<string, string> = {}) =>
@@ -43,7 +44,7 @@ describe("sign-in", () => {
 });
 
 describe("the MCP conversation", () => {
-  it("initializes and lists exactly the two core tools, with read-only hints", async () => {
+  it("initializes and lists the core and feature tools, hinting read-only exactly for the read ones", async () => {
     state.access = active;
     const init = await endpoint(
       call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } }, { authorization: TOKEN }),
@@ -54,7 +55,10 @@ describe("the MCP conversation", () => {
     const list = await endpoint(call({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { authorization: TOKEN, "mcp-protocol-version": "2025-06-18" }));
     expect(list.status).toBe(200);
     const { result } = await list.json();
-    expect(result.tools.map((t: { name: string }) => t.name).sort()).toEqual(["list_brands", "whoami"]);
-    for (const tool of result.tools) expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    const names = result.tools.map((t: { name: string }) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["list_brands", "whoami", "search_assets", "approve_brief", "get_analytics_summary"]));
+    const writes = new Set(allTools.filter((t) => t.mode === "write").map((t) => t.name));
+    for (const tool of result.tools) expect(tool.annotations).toMatchObject({ readOnlyHint: !writes.has(tool.name), destructiveHint: false });
+    for (const name of ["list_brands", "whoami"]) expect(result.tools.find((t: { name: string }) => t.name === name).annotations.readOnlyHint).toBe(true);
   });
 });
