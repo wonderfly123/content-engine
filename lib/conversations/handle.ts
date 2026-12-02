@@ -18,6 +18,7 @@ import { CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ConversationKind, MessageChannel } from "@/lib/db/enums";
+import { EXTERNAL_NOTE_REPLY, isNoteForExternalCut } from "@/lib/editor/external-notes";
 import { ASK_WHEN, currentCut, scheduleCurrentCut, UNDO_WORDS, unscheduleCurrentCut } from "@/lib/editor/approval";
 import type { ConversationAccess } from "./access";
 import { approvePendingPreview, handOffToEditor, type EditorHandoff } from "./editor";
@@ -252,8 +253,13 @@ export async function handleInbound(input: InboundInput): Promise<InboundResult>
 
   let editor: EditorHandoff | undefined;
   let reply: string | null;
-  if (decision.type === "message") editor = await handOffToEditor(thread.id, inboundId, input.origin);
-  if (decision.type === "approve") {
+  // Approve and schedule were decided above, so only a plain note reaches here. On a cut uploaded from
+  // someone's computer (and no clips of the thread's own) it is saved for them, not sent to the cloud editor.
+  const noteForExternal = decision.type === "message" && (await isNoteForExternalCut(thread.id));
+  if (decision.type === "message" && !noteForExternal) editor = await handOffToEditor(thread.id, inboundId, input.origin);
+  if (noteForExternal) {
+    reply = EXTERNAL_NOTE_REPLY;
+  } else if (decision.type === "approve") {
     const approval = await approvePendingPreview(thread.id);
     reply = approval.approved ? (input.channel === "sms" ? `Approved. ${ASK_WHEN}` : "Approved. Pick when it posts below the cut.") : NOTHING_TO_APPROVE;
   } else {

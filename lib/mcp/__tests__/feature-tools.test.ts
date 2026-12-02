@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { ToolDefinition } from "../registry";
 import { allTools } from "../tools";
+import { adsTools } from "../tools/ads";
 import { analyticsTools, filtersFrom } from "../tools/analytics";
 import { assetTools } from "../tools/assets";
 import { brandTools, DESCRIPTION_MAX, VOICE_MAX } from "../tools/brand";
@@ -29,13 +30,24 @@ describe("feature tool policies", () => {
   it("analytics: read only", () => {
     expect(policy(analyticsTools)).toEqual({ get_analytics_summary: "analytics/read/brand", list_post_performance: "analytics/read/brand", get_post_analytics: "analytics/read/brand" });
   });
+  it("ads: read only", () => {
+    expect(policy(adsTools)).toEqual({ get_ads_summary: "ads/read/brand", list_ad_campaigns: "ads/read/brand" });
+  });
+  it("ads tools cap their arguments", () => {
+    const summary = z.object(adsTools[0]!.input);
+    expect(summary.safeParse({ brand: "x", days: 91 }).success).toBe(false);
+    expect(summary.safeParse({ brand: "x", days: 90 }).success).toBe(true);
+    const list = z.object(adsTools[1]!.input);
+    expect(list.safeParse({ brand: "x", limit: 51 }).success).toBe(false);
+    expect(list.safeParse({ brand: "x", limit: 50 }).success).toBe(true);
+  });
   it("brand: one read, one write", () => {
     expect(policy(brandTools)).toEqual({ get_brand_profile: "brand/read/brand", update_brand_voice: "brand/write/brand" });
   });
   it("every tool has a distinct name, a short plain description and (outside core) a feature", () => {
     const names = allTools.map((t) => t.name);
     expect(new Set(names).size).toBe(names.length);
-    for (const t of [...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools]) {
+    for (const t of [...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...adsTools]) {
       expect(t.description.length).toBeGreaterThan(20);
       expect(t.description.length).toBeLessThan(420);
       expect(t.feature).toBeTruthy();
@@ -44,7 +56,7 @@ describe("feature tool policies", () => {
   });
   it("is registered in the tool index", () => {
     const names = new Set(allTools.map((t) => t.name));
-    for (const t of [...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools]) expect(names.has(t.name)).toBe(true);
+    for (const t of [...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...adsTools]) expect(names.has(t.name)).toBe(true);
   });
   it("every tool that takes a record id asks for a uuid", () => {
     const idArgs: Record<string, string> = { get_asset: "assetId", update_asset: "assetId", get_draft: "draftId", update_draft: "draftId", get_brief: "briefId", approve_brief: "briefId", reject_brief: "briefId", get_post_analytics: "postId" };
