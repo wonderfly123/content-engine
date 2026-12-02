@@ -18,7 +18,7 @@ export async function fetchPeople(): Promise<AdminUser[]> {
   return read<AdminUser[]>(await fetch("/api/admin/users", { cache: "no-store" }), "users");
 }
 
-export async function patchPeople(body: { id: string; action: "disable" | "make_admin" | "make_user" } | ({ id: string; action: "approve" } & ApproveChoice)): Promise<AdminUser[]> {
+export async function patchPeople(body: { id: string; action: "disable" | "make_admin" | "make_user" | "delete" } | ({ id: string; action: "approve" } & ApproveChoice)): Promise<AdminUser[]> {
   const res = await fetch("/api/admin/users", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return read<AdminUser[]>(res, "users");
 }
