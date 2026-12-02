@@ -71,7 +71,7 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
 
   const selectedBy: Record<string, number> = {
     type: f.kind ? 1 : 0, event: f.eventIds.length + f.months.length, client: f.clients.length, orientation: f.orientations.length,
-    eventType: f.eventTypes.length, source: f.sources.length, rights: f.rights.length, date: (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0), tags: f.tags.length,
+    eventType: f.eventTypes.length, source: f.sources.length, rights: f.rights.length, date: (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0), tags: f.tags.length, posted: f.posted ? 1 : 0,
   };
   const selectedKey = JSON.stringify(selectedBy);
   useEffect(() => setOpenState((s) => stickOpen(s, selectedBy)), [selectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,12 +126,6 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
           <Clapperboard className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
           <span className="flex-1">Finished videos</span>
           {facets && <span className="text-xs tabular-nums text-muted-foreground">{count(finishedCount)}</span>}
-        </label>
-        <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-accent">
-          <input type="checkbox" checked={f.posted} onChange={() => onChange({ posted: !f.posted })} className="h-3.5 w-3.5 accent-primary" />
-          <Instagram className="h-3.5 w-3.5 text-sky-600" aria-hidden />
-          <span className="flex-1">Posted</span>
-          {facets && <span className="text-xs tabular-nums text-muted-foreground">{count(postedCount)}</span>}
         </label>
         {(needsTaggingCount > 0 || f.needsTagging) && (
           <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-accent">
@@ -247,6 +241,14 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
           {f.tags.length > 1 && <p className="mt-1 px-1 text-xs text-muted-foreground">Assets must have every selected tag.</p>}
         </Group>
       )}
+      <Group title="Instagram" {...groupProps("posted")}>
+        <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-accent">
+          <input type="checkbox" checked={f.posted} onChange={() => onChange({ posted: !f.posted })} className="h-3.5 w-3.5 accent-primary" />
+          <Instagram className="h-3.5 w-3.5 text-sky-600" aria-hidden />
+          <span className="flex-1">Posted</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{count(postedCount)}</span>
+        </label>
+      </Group>
       </>
       )}
     </div>
