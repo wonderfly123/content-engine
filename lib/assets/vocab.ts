@@ -2,7 +2,7 @@
  * The closed vocabularies of the Assets library. Stored as plain text (validated here and in the API,
  * never by a database CHECK, so a value can be added without a migration).
  */
-export const eventTypeValues = ["wedding", "corporate", "brand_activation", "festival", "conference", "private_party", "other"] as const;
+export const eventTypeValues = ["wedding", "corporate", "brand_activation", "festival", "conference", "private_party", "wholesale", "other"] as const;
 export type EventType = (typeof eventTypeValues)[number];
 
 /** Who may use an event's footage: public, only with the client's OK, or internal. Null = not set yet. */

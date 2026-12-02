@@ -20,7 +20,7 @@ const SYSTEM = [
   "You file photo and video footage by event for a brand that serves fresh coconuts at events and activations.",
   "From the event's name alone, say who the client was and what type of event it was. Use only what the name says or clearly implies; never invent a client.",
   "- client: the company, brand or organisation the event was for, as the name writes it. For a collaboration written \"A x B\", the first name is the client unless the name makes it obvious otherwise. null when the name names no client (for example a wedding of two people, a date, a place, or a generic word).",
-  "- event_type: wedding, corporate, brand_activation (a brand's pop-up, store or promotional activation), festival, conference, private_party, or other.",
+  "- event_type: wedding, corporate, brand_activation (a brand's pop-up, store or promotional activation), festival, conference, private_party, wholesale (branded coconuts supplied to a hotel, resort, bar or other business to resell under its own logo: product and sample shots, not an event we staffed), or other.",
   `Answer by calling the ${TOOL} tool once.`,
 ].join("\n");
 

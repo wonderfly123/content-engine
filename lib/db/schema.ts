@@ -382,7 +382,7 @@ export const assetEvents = pgTable(
     /** "YYYY-MM": the most common month of the footage's capture dates, else from the folder name. */
     month: text(),
     client: text(),
-    /** wedding, corporate, brand_activation, festival, conference, private_party or other (lib/assets/vocab.ts). */
+    /** wedding, corporate, brand_activation, festival, conference, private_party, wholesale or other (lib/assets/vocab.ts). */
     eventType: text("event_type"),
     /** public, needs_client_ok or internal_only; null = not set. Humans set it. */
     usageRights: text("usage_rights"),

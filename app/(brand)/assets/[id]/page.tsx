@@ -184,7 +184,6 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
             <Fact label="Orientation">{labelOf(ORIENTATION_LABEL, asset.orientation)}</Fact>
             <Fact label="Dimensions">{asset.width && asset.height ? `${asset.width}×${asset.height}` : ""}</Fact>
             <Fact label="Duration">{asset.durationSec != null ? formatDuration(asset.durationSec) : ""}</Fact>
-            {!finished && !posted && <Fact label="Source file" small>{asset.sourcePath}</Fact>}
             {finished && clipCount > 0 && (
               <Fact label="Made from">
                 {sourceIds.length > 0 ? (

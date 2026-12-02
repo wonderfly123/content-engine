@@ -7,7 +7,7 @@ import { assetKindValues, type AssetKind } from "@/lib/db/enums";
 export const SORTS = ["newest", "oldest", "event", "captured"] as const;
 export type AssetSort = (typeof SORTS)[number];
 
-export const EVENT_TYPE_VALUES = ["wedding", "corporate", "brand_activation", "festival", "conference", "private_party", "other"] as const;
+export const EVENT_TYPE_VALUES = ["wedding", "corporate", "brand_activation", "festival", "conference", "private_party", "wholesale", "other"] as const;
 export const ORIENTATION_VALUES = ["vertical", "horizontal", "square"] as const;
 export const SOURCE_VALUES = ["iphone", "pro_camera", "unknown"] as const;
 export const SECTION_VALUES = ["events", "finished_edits", "brand_kit"] as const;
@@ -153,6 +153,7 @@ export const EVENT_TYPE_LABEL: Record<string, string> = {
   festival: "Festival",
   conference: "Conference",
   private_party: "Private party",
+  wholesale: "Wholesale",
   other: "Other",
 };
 export const ORIENTATION_LABEL: Record<string, string> = { vertical: "Vertical", horizontal: "Horizontal", square: "Square" };

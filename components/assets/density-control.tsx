@@ -1,67 +1,99 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
-
-export const DENSITIES = [4, 5, 6] as const;
-export type AssetDensity = (typeof DENSITIES)[number];
-const KEY = "assetGridDensity";
-const DEFAULT_DENSITY: AssetDensity = 5;
-
-/** Grid column classes, written out in full so Tailwind keeps them. */
-export const DENSITY_CLASS: Record<AssetDensity, string> = {
-  4: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4",
-  5: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5",
-  6: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6",
-};
+import { DEFAULT_GRID_SIZE, GRID_SIZES, GRID_SIZE_KEY, parseGridSize, type GridSize } from "@/lib/assets/grid-size";
 
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
   listeners.add(cb);
-  return () => void listeners.delete(cb);
+  const onStorage = (e: StorageEvent) => e.key === GRID_SIZE_KEY && cb();
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(cb);
+    window.removeEventListener("storage", onStorage);
+  };
 };
-function read(): AssetDensity {
+function read(): GridSize {
   try {
-    const n = Number(localStorage.getItem(KEY));
-    return (DENSITIES as readonly number[]).includes(n) ? (n as AssetDensity) : DEFAULT_DENSITY;
+    return parseGridSize(localStorage.getItem(GRID_SIZE_KEY));
   } catch {
-    return DEFAULT_DENSITY;
+    return DEFAULT_GRID_SIZE;
   }
 }
 
-/** The remembered density; server and first client render use the default so the markup agrees. */
-export function useAssetDensity(): [AssetDensity, (v: AssetDensity) => void] {
-  const density = useSyncExternalStore(subscribe, read, () => DEFAULT_DENSITY);
-  const set = useCallback((v: AssetDensity) => {
+/** The remembered tile size. Server render and hydration use medium; the stored value is applied after mount. */
+export function useGridSize(): [GridSize, (v: GridSize) => void] {
+  const size = useSyncExternalStore(subscribe, read, () => DEFAULT_GRID_SIZE);
+  const set = useCallback((v: GridSize) => {
     try {
-      localStorage.setItem(KEY, String(v));
+      localStorage.setItem(GRID_SIZE_KEY, v);
     } catch {
-      // Not remembered; still applies for this visit through the listeners below.
+      // Not remembered; still applies for this visit through the listeners.
     }
     listeners.forEach((l) => l());
   }, []);
-  return [density, set];
+  return [size, set];
 }
 
-const LABEL: Record<AssetDensity, string> = { 4: "Large cards, 4 columns", 5: "Medium cards, 5 columns", 6: "Small cards, 6 columns" };
+const LABEL: Record<GridSize, string> = { small: "Small tiles", medium: "Medium tiles", large: "Large tiles" };
+const DOTS: Record<GridSize, { cols: number; rows: number; size: number }> = {
+  small: { cols: 4, rows: 2, size: 2.5 },
+  medium: { cols: 3, rows: 2, size: 3.5 },
+  large: { cols: 2, rows: 2, size: 5.5 },
+};
 
-/** Three buttons, one per column count. Desktop only: below `lg` the grid is fixed, so the control would do nothing. */
-export function DensityControl({ value, onChange }: { value: AssetDensity; onChange: (v: AssetDensity) => void }) {
+function GridIcon({ size }: { size: GridSize }) {
+  const { cols, rows, size: s } = DOTS[size];
+  const gap = 1.5;
+  const w = cols * s + (cols - 1) * gap;
+  const h = rows * s + (rows - 1) * gap;
+  const rects = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) rects.push(<rect key={`${r}-${c}`} x={c * (s + gap)} y={r * (s + gap)} width={s} height={s} rx={0.6} />);
   return (
-    <div role="group" aria-label="Grid density" className="hidden items-center rounded-md border p-0.5 lg:inline-flex">
-      {[...DENSITIES].reverse().map((c) => (
-        <button
-          key={c}
-          type="button"
-          aria-label={LABEL[c]}
-          aria-pressed={value === c}
-          title={LABEL[c]}
-          onClick={() => onChange(c)}
-          className={cn("flex h-7 w-8 items-center justify-center rounded text-xs tabular-nums", value === c ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent")}
-        >
-          {c}
-        </button>
-      ))}
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} fill="currentColor" aria-hidden>
+      {rects}
+    </svg>
+  );
+}
+
+/** Three icon buttons (small, medium, large tiles) as one radio group. */
+export function DensityControl({ value, onChange }: { value: GridSize; onChange: (v: GridSize) => void }) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const onKeyDown = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = GRID_SIZES[(GRID_SIZES.indexOf(value) + step + GRID_SIZES.length) % GRID_SIZES.length];
+    onChange(next);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label="Tile size" onKeyDown={onKeyDown} className="inline-flex items-center overflow-hidden rounded-md border">
+      {GRID_SIZES.map((s) => {
+        const on = value === s;
+        return (
+          <button
+            key={s}
+            ref={(el) => {
+              refs.current[s] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={LABEL[s]}
+            title={LABEL[s]}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(s)}
+            className={cn(
+              "flex h-7 w-9 items-center justify-center border-b-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              on ? "border-primary bg-primary/10 text-foreground" : "border-transparent text-muted-foreground hover:bg-accent",
+            )}
+          >
+            <GridIcon size={s} />
+          </button>
+        );
+      })}
     </div>
   );
 }
