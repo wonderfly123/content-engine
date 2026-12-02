@@ -15,6 +15,12 @@ const config: NextConfig = {
     ];
   },
   serverExternalPackages: ["@ffprobe-installer/ffprobe", "sharp", "heic-convert"],
+  // The installer picks its platform binary with a computed require, which file tracing cannot
+  // follow; without this the Linux binary is left out of the Vercel functions that probe uploads.
+  outputFileTracingIncludes: {
+    "/api/assets/**": ["./node_modules/@ffprobe-installer/linux-x64/**"],
+    "/api/assets": ["./node_modules/@ffprobe-installer/linux-x64/**"],
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "*.public.blob.vercel-storage.com" },

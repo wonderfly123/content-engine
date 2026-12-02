@@ -3,7 +3,6 @@ import { promisify } from "node:util";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ffprobeInstaller from "@ffprobe-installer/ffprobe";
 
 const execFileP = promisify(execFile);
 
@@ -45,8 +44,11 @@ export interface ProbedMetadata {
  */
 export async function runFfprobe(
   filePath: string,
-  ffprobePath: string = ffprobeInstaller.path,
+  ffprobePath?: string,
 ): Promise<FfprobeResult> {
+  // Loaded here, not at the top of the file: the installer throws on import when the platform's
+  // binary is not in the bundle, which took down every request to a route that imports this file.
+  const bin = ffprobePath ?? (await import("@ffprobe-installer/ffprobe")).default.path;
   const args = [
     "-v",
     "error",
@@ -56,7 +58,7 @@ export async function runFfprobe(
     "-show_streams",
     filePath,
   ];
-  const { stdout } = await execFileP(ffprobePath, args, {
+  const { stdout } = await execFileP(bin, args, {
     maxBuffer: 32 * 1024 * 1024,
   });
   return JSON.parse(stdout) as FfprobeResult;
