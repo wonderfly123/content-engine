@@ -20,7 +20,7 @@ const { brands, memberPhoneBrands, workspaceMembers } = schema;
 /** A refused change: `status` is the HTTP answer, `message` is shown as it is. */
 export class MemberError extends Error {
   constructor(
-    public readonly status: 400 | 409 | 422,
+    public readonly status: 400 | 409 | 422 | 429,
     message: string,
   ) {
     super(message);
@@ -39,13 +39,11 @@ export interface MemberRow {
 export const LAST_OWNER = "A workspace needs at least one owner.";
 export const OWNER_SEES_ALL = "An owner always sees every brand.";
 export const ALREADY_MEMBER = "They're already in this workspace.";
-/** Adding someone who has never signed in: no account is made and no email is sent. */
-export const NOT_SIGNED_UP = "Ask them to sign in once, then add them here.";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** One change at a time per workspace, so two owners can never both leave at once. */
-async function lockWorkspace(tx: Tx, workspaceId: string): Promise<void> {
+export async function lockWorkspace(tx: Tx, workspaceId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`members:${workspaceId}`}))`);
 }
 
@@ -100,22 +98,31 @@ async function memberOf(tx: Tx, workspaceId: string, userId: string): Promise<Me
   return row;
 }
 
+/**
+ * Adds someone as staff inside an open transaction that already holds the workspace lock. `ids` are
+ * brand ids already known to be valid (or null: every brand). An empty list is allowed here: the
+ * person is a member who reaches no brand until an owner gives them some (see invites.ts).
+ */
+export async function insertStaff(tx: Tx, workspaceId: string, userId: string, ids: string[] | null): Promise<MemberRow> {
+  const [existing] = await tx
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
+    .limit(1);
+  if (existing) throw new MemberError(409, ALREADY_MEMBER);
+  const [row] = await tx
+    .insert(workspaceMembers)
+    .values({ workspaceId, userId, role: "staff", brandIds: ids })
+    .returning({ userId: workspaceMembers.userId, role: workspaceMembers.role, brandIds: workspaceMembers.brandIds, createdAt: workspaceMembers.createdAt });
+  return row;
+}
+
 /** Adds someone who has signed in before as staff, limited to `brandIds` (null: every brand). */
 export async function addMember(workspaceId: string, userId: string, brandIds: string[] | null): Promise<MemberRow> {
   return db.transaction(async (tx) => {
     await lockWorkspace(tx, workspaceId);
     const ids = await checkBrandIds(workspaceId, brandIds, tx);
-    const [existing] = await tx
-      .select({ userId: workspaceMembers.userId })
-      .from(workspaceMembers)
-      .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
-      .limit(1);
-    if (existing) throw new MemberError(409, ALREADY_MEMBER);
-    const [row] = await tx
-      .insert(workspaceMembers)
-      .values({ workspaceId, userId, role: "staff", brandIds: ids })
-      .returning({ userId: workspaceMembers.userId, role: workspaceMembers.role, brandIds: workspaceMembers.brandIds, createdAt: workspaceMembers.createdAt });
-    return row;
+    return insertStaff(tx, workspaceId, userId, ids);
   });
 }
 
