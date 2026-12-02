@@ -5,7 +5,9 @@
  *   SMTP_HOST, SMTP_PORT (587), SMTP_USER, SMTP_PASSWORD, SMTP_FROM   the sending mailbox (Gmail SMTP, STARTTLS)
  *   ALERT_EMAIL_TO                                                     who gets the alerts
  *
- * `sendAlertEmail` never throws and is a no-op (`{ sent: false, reason }`) when SMTP or ALERT_EMAIL_TO is not set. It
+ * `sendAlertEmail` never throws and is a no-op (`{ sent: false, reason }`) when SMTP or ALERT_EMAIL_TO is not set (a mail
+ * that names its own recipients in `to`, such as the "someone is waiting for approval" note to the admins, does not need
+ * ALERT_EMAIL_TO). It
  * has connection, greeting and socket timeouts. The body carries only what is safe to mail: asset ids, file names,
  * brand, event, the recorded error and links into the app; anything that looks like a signed storage link is removed.
  */
@@ -16,6 +18,8 @@ export interface AlertEmail {
   subject: string;
   /** The body, one line each. */
   lines: string[];
+  /** Send to these addresses instead of ALERT_EMAIL_TO. */
+  to?: string[];
   /** Appended as a link line: a path inside the app ("/assets/<id>") or a full link. */
   link?: string;
 }
@@ -30,19 +34,19 @@ interface MailConfig {
   user: string;
   pass: string;
   from: string;
-  to: string;
+  to: string | undefined;
 }
 
 type Env = Record<string, string | undefined>;
 
 /** The mail settings, or the reason there are none. */
-export function mailConfig(env: Env = process.env): MailConfig | string {
+export function mailConfig(env: Env = process.env, opts: { needsTo?: boolean } = {}): MailConfig | string {
   const host = env.SMTP_HOST?.trim();
   const user = env.SMTP_USER?.trim();
   const pass = env.SMTP_PASSWORD;
   const to = env.ALERT_EMAIL_TO?.trim();
   if (!host || !user || !pass) return "SMTP is not configured (SMTP_HOST, SMTP_USER, SMTP_PASSWORD).";
-  if (!to) return "ALERT_EMAIL_TO is not set.";
+  if (!to && opts.needsTo !== false) return "ALERT_EMAIL_TO is not set.";
   const port = Number(env.SMTP_PORT || 587);
   return { host, port: Number.isInteger(port) && port > 0 ? port : 587, user, pass, from: env.SMTP_FROM?.trim() || user, to };
 }
@@ -73,12 +77,13 @@ export interface MailDeps {
 
 /** Sends one alert email. Never throws; the result says whether it went and, if not, why (no secrets in the reason). */
 export async function sendAlertEmail(m: AlertEmail, deps: MailDeps = {}): Promise<AlertResult> {
-  const cfg = mailConfig(deps.env ?? process.env);
+  const recipients = (m.to ?? []).map((a) => a.trim()).filter(Boolean);
+  const cfg = mailConfig(deps.env ?? process.env, { needsTo: recipients.length === 0 });
   if (typeof cfg === "string") return { sent: false, reason: cfg };
   try {
     const { text, html } = buildBodies(m);
     const transport = (deps.createTransport ?? nodemailer.createTransport)({ host: cfg.host, port: cfg.port, secure: cfg.port === 465, auth: { user: cfg.user, pass: cfg.pass }, ...TIMEOUT });
-    await transport.sendMail({ from: cfg.from, to: cfg.to, subject: redactSecrets(m.subject).slice(0, 200), text, html });
+    await transport.sendMail({ from: cfg.from, to: recipients.length ? recipients.join(", ") : cfg.to, subject: redactSecrets(m.subject).slice(0, 200), text, html });
     return { sent: true };
   } catch (err) {
     const e = err as { code?: unknown; responseCode?: unknown } | null;

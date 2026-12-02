@@ -11,6 +11,11 @@ describe("accessFromClaims", () => {
   it("treats a signed-in user with no metadata as a pending user", () => {
     expect(accessFromClaims({ sub: "u1", email: "a@b.co" })).toEqual({ userId: "u1", email: "a@b.co", role: "user", status: "pending" });
   });
+  it("reads an explicit waiting status, and keeps it apart from no status at all", () => {
+    expect(accessFromClaims({ sub: "u1", app_metadata: { ce_role: "user", ce_status: "waiting" } })).toMatchObject({ role: "user", status: "waiting" });
+    expect(accessFromClaims({ sub: "u1", app_metadata: { ce_role: "user" } })).toMatchObject({ status: "pending" });
+    expect(accessFromClaims({ sub: "u1", app_metadata: { ce_status: "pending" } })).toMatchObject({ status: "pending" });
+  });
   it("reads role and status from app_metadata and ignores unknown values", () => {
     expect(accessFromClaims({ sub: "u1", app_metadata: { ce_role: "admin", ce_status: "active" } })).toMatchObject({ role: "admin", status: "active" });
     expect(accessFromClaims({ sub: "u1", app_metadata: { ce_role: "owner", ce_status: "vip" } })).toMatchObject({ role: "user", status: "pending" });
@@ -54,6 +59,29 @@ describe("decideAccess", () => {
     expect(decideAccess("/api/brands", user({ status }))).toMatchObject({ kind: "deny", status: 403 });
     expect(decideAccess("/api/admin/users", user({ status, role: "admin" }))).toMatchObject({ kind: "deny", status: 403 });
   });
+  it("lets someone waiting for approval reach only the waiting page, sign-in and sign-out", () => {
+    const status = "waiting" as const;
+    expect(decideAccess("/pending", user({ status }))).toEqual({ kind: "allow" });
+    expect(decideAccess("/auth/signout", user({ status }))).toEqual({ kind: "allow" });
+    expect(decideAccess("/auth/welcome", user({ status }))).toEqual({ kind: "allow" });
+    expect(decideAccess("/auth/callback", user({ status }))).toEqual({ kind: "allow" });
+    for (const p of ["/dashboard", "/calendar", "/onboarding", "/settings", "/admin", "/admin/people", "/oauth/consent", "/oauth/consent/decide", "/assets"]) {
+      expect(decideAccess(p, user({ status }))).toEqual({ kind: "redirect", to: "/pending" });
+    }
+    // An admin role changes nothing while waiting.
+    expect(decideAccess("/admin", user({ status, role: "admin" }))).toEqual({ kind: "redirect", to: "/pending" });
+    for (const p of ["/api/brands", "/api/workspace/members", "/api/admin/users", "/api/admin/workspaces", "/api/reels"]) {
+      expect(decideAccess(p, user({ status }))).toEqual({ kind: "deny", status: 403, message: "Your account is waiting for approval." });
+    }
+  });
+  it("never loops: waiting stays on /pending, and nothing sends a waiting person to /auth/welcome", () => {
+    const status = "waiting" as const;
+    for (const p of ["/pending", "/dashboard", "/login", "/auth/welcome"]) {
+      const d = decideAccess(p, user({ status }));
+      expect(d).not.toEqual({ kind: "redirect", to: "/auth/welcome" });
+      if (d.kind === "redirect") expect(decideAccess(d.to, user({ status }))).toEqual({ kind: "allow" });
+    }
+  });
   it("lets active users in but keeps admin areas for admins", () => {
     expect(decideAccess("/calendar", user())).toEqual({ kind: "allow" });
     expect(decideAccess("/admin", user())).toEqual({ kind: "redirect", to: "/dashboard" });
@@ -88,6 +116,13 @@ describe("Claude's connector", () => {
     expect(decideAccess("/api/mcpx", null)).toMatchObject({ kind: "deny", status: 401 });
     expect(decideAccess("/api/mcp-other", null)).toMatchObject({ kind: "deny", status: 401 });
   });
+  it("refuses the consent page to someone waiting, so a saved return path cannot let them through", () => {
+    expect(decideAccess("/oauth/consent", user({ status: "waiting" }))).toEqual({ kind: "redirect", to: "/pending" });
+    expect(decideAccess("/oauth/consent/decide", user({ status: "waiting" }))).toEqual({ kind: "redirect", to: "/pending" });
+    expect(decideAccess("/oauth/consent", user({ status: "disabled" }))).toEqual({ kind: "redirect", to: "/pending" });
+    expect(decideAccess("/oauth/consent", user({ status: "pending" }))).toEqual({ kind: "redirect", to: "/auth/welcome" });
+    expect(decideAccess("/oauth/consent", user())).toEqual({ kind: "allow" });
+  });
   it("refuses a token issued to an OAuth client everywhere else", () => {
     for (const p of ["/api/posts", "/api/brands", "/api/admin/workspaces", "/api/workspace/mcp-access"]) {
       expect(decideAccess(p, claude())).toMatchObject({ kind: "deny", status: 403 });
@@ -110,9 +145,9 @@ describe("Claude's connector", () => {
 });
 
 describe("initialAccess", () => {
-  it("makes the first account the admin and everyone else an active user, with no approval step", () => {
+  it("makes the first account the active admin and everyone else an ordinary user who waits for approval", () => {
     expect(initialAccess(0)).toEqual({ role: "admin", status: "active" });
-    expect(initialAccess(1)).toEqual({ role: "user", status: "active" });
+    expect(initialAccess(1)).toEqual({ role: "user", status: "waiting" });
   });
 });
 

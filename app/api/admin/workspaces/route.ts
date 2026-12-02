@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { eq, isNull, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql } from "drizzle-orm";
 import { STORAGE_LIMIT_BYTES } from "@/lib/limits/storage";
 import { z } from "zod";
-import { AccessError, guard, requireUser } from "@/lib/auth/workspace";
+import { AccessError, guard, listMemberships, requireUser } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
 import { workspaceStatusValues } from "@/lib/db/enums";
 import { mcpAccessPatchSchema, parseMcpAccess, type McpAccess } from "@/lib/mcp/access";
@@ -18,6 +18,8 @@ export interface AdminWorkspace {
   createdAt: string;
   members: Array<{ email: string; role: "owner" | "staff" }>;
   brands: number;
+  /** The brands that can be handed out (not archived), for the brand picker when approving someone into this workspace. */
+  brandList: Array<{ id: string; name: string }>;
   storageBytes: number;
   /** The allowance in force (its own, or the default). */
   storageLimitBytes: number;
@@ -43,10 +45,15 @@ async function emailsById(): Promise<Map<string, string>> {
 }
 
 async function listAll(youId: string): Promise<AdminWorkspace[]> {
-  const [workspaces, members, brandCounts, storage, media, emails] = await Promise.all([
+  const [workspaces, members, brandCounts, brandNames, storage, media, emails] = await Promise.all([
     db.select().from(schema.workspaces),
     db.select().from(schema.workspaceMembers),
     db.select({ workspaceId: schema.brands.workspaceId, n: sql<number>`count(*)::int` }).from(schema.brands).groupBy(schema.brands.workspaceId),
+    db
+      .select({ id: schema.brands.id, name: schema.brands.name, workspaceId: schema.brands.workspaceId })
+      .from(schema.brands)
+      .where(sql`${schema.brands.status} <> 'archived'`)
+      .orderBy(asc(schema.brands.name)),
     db
       .select({ workspaceId: schema.brands.workspaceId, bytes: sql<string>`coalesce(sum(${schema.assets.sizeBytes}), 0)` })
       .from(schema.assets)
@@ -69,6 +76,7 @@ async function listAll(youId: string): Promise<AdminWorkspace[]> {
         createdAt: w.createdAt.toISOString(),
         members: mine.map((m) => ({ email: emails.get(m.userId) ?? "(unknown)", role: m.role })),
         brands: brandCounts.find((b) => b.workspaceId === w.id)?.n ?? 0,
+        brandList: brandNames.filter((b) => b.workspaceId === w.id).map((b) => ({ id: b.id, name: b.name })),
         storageBytes: Number(storage.find((s) => s.workspaceId === w.id)?.bytes ?? 0) + Number(media.find((m) => m.workspaceId === w.id)?.bytes ?? 0),
         storageLimitBytes: w.storageLimitBytes && w.storageLimitBytes > 0 ? w.storageLimitBytes : STORAGE_LIMIT_BYTES,
         customLimit: Boolean(w.storageLimitBytes && w.storageLimitBytes > 0),
@@ -83,7 +91,9 @@ async function listAll(youId: string): Promise<AdminWorkspace[]> {
 export const GET = guard(async (): Promise<NextResponse> => {
   const me = await requireUser();
   if (me.role !== "admin") throw new AccessError(403, "Admins only.");
-  return NextResponse.json({ workspaces: await listAll(me.userId) });
+  // `homeWorkspaceId` is the admin's own home workspace (oldest membership), where the approve dialog starts.
+  const [home] = await listMemberships(me.userId);
+  return NextResponse.json({ workspaces: await listAll(me.userId), homeWorkspaceId: home?.workspaceId ?? null });
 });
 
 // Either disable / re-enable a workspace, set its storage allowance in GB (null goes back to the default),

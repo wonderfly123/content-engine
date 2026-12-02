@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { ROLE_KEY, STATUS_KEY, type Role, type Status } from "@/lib/auth/access";
+import { ROLE_KEY, STATUS_KEY, WAITING_SINCE_KEY, storedStatus, type Role, type Status } from "@/lib/auth/access";
+import { approveSchema, approveUser, type ApproveAdmin } from "@/lib/auth/approve";
+import { MemberError } from "@/lib/auth/members";
 import { requireAdmin } from "@/lib/auth/session";
-import { guard } from "@/lib/auth/workspace";
+import { AccessError, guard } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +14,12 @@ export interface AdminUser {
   email: string;
   role: Role;
   status: Status;
+  /** The name on their account, when it has one. */
+  name: string | null;
+  /** How they signed up ("google", "email"), when known. */
+  provider: string | null;
+  /** When they started waiting for approval (only for people waiting). */
+  waitingSince: string | null;
   lastSignInAt: string | null;
   createdAt: string;
   isYou: boolean;
@@ -31,7 +39,10 @@ async function listAll(youId: string): Promise<AdminUser[]> {
         id: u.id,
         email: u.email ?? "",
         role: meta[ROLE_KEY] === "admin" ? "admin" : "user",
-        status: meta[STATUS_KEY] === "active" || meta[STATUS_KEY] === "disabled" ? (meta[STATUS_KEY] as Status) : "pending",
+        status: storedStatus(meta) ?? "pending",
+        name: typeof u.user_metadata?.full_name === "string" && u.user_metadata.full_name.trim() ? u.user_metadata.full_name.trim() : null,
+        provider: typeof meta.provider === "string" ? meta.provider : null,
+        waitingSince: typeof meta[WAITING_SINCE_KEY] === "string" ? (meta[WAITING_SINCE_KEY] as string) : null,
         lastSignInAt: u.last_sign_in_at ?? null,
         createdAt: u.created_at,
         isYou: u.id === youId,
@@ -39,8 +50,9 @@ async function listAll(youId: string): Promise<AdminUser[]> {
     }
     if (data.users.length < 200) break;
   }
-  const rank: Record<Status, number> = { pending: 0, active: 1, disabled: 2 };
-  return out.sort((a, b) => rank[a.status] - rank[b.status] || a.email.localeCompare(b.email));
+  // People waiting for approval come first (longest wait first), then the rest.
+  const rank: Record<Status, number> = { waiting: 0, pending: 1, active: 2, disabled: 3 };
+  return out.sort((a, b) => rank[a.status] - rank[b.status] || (a.waitingSince ?? "").localeCompare(b.waitingSince ?? "") || a.email.localeCompare(b.email));
 }
 
 export const GET = guard(async (): Promise<NextResponse> => {
@@ -52,10 +64,31 @@ export const GET = guard(async (): Promise<NextResponse> => {
   }
 });
 
-const patchSchema = z.object({
+const simpleSchema = z.object({
   id: z.string().uuid(),
-  action: z.enum(["approve", "disable", "make_admin", "make_user"]),
+  action: z.enum(["disable", "make_admin", "make_user"]),
 });
+// "approve" carries the role and where the person goes; declining a request is "disable".
+const patchSchema = z.union([approveSchema, simpleSchema]);
+
+function supabaseApproveAdmin(admin: Awaited<ReturnType<typeof getAdmin>>): ApproveAdmin {
+  return {
+    async getUser(userId) {
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      if (error || !data.user) throw new AccessError(404, "user not found");
+      return data.user;
+    },
+    async setAppMetadata(userId, appMetadata) {
+      const { error } = await admin.auth.admin.updateUserById(userId, { app_metadata: appMetadata });
+      if (error) throw error;
+    },
+  };
+}
+
+async function getAdmin() {
+  const { createAdminClient } = await import("@/lib/supabase/server");
+  return createAdminClient();
+}
 
 export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   let me;
@@ -72,20 +105,27 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
     return NextResponse.json({ error: "You can't remove your own access. Ask another admin." }, { status: 400 });
   }
   try {
-    const { createAdminClient } = await import("@/lib/supabase/server");
-    const admin = createAdminClient();
+    const admin = await getAdmin();
+    if (parsed.data.action === "approve") {
+      await approveUser(parsed.data, supabaseApproveAdmin(admin));
+      return NextResponse.json({ users: await listAll(me.userId) });
+    }
     const { data, error } = await admin.auth.admin.getUserById(id);
     if (error || !data.user) throw new Error("user not found");
     const meta = { ...(data.user.app_metadata ?? {}) } as Record<string, unknown>;
-    if (action === "approve") meta[STATUS_KEY] = "active";
     if (action === "disable") meta[STATUS_KEY] = "disabled";
-    if (action === "make_admin") { meta[ROLE_KEY] = "admin"; meta[STATUS_KEY] = "active"; }
-    if (action === "make_user") meta[ROLE_KEY] = "user";
+    if (action === "make_admin" || action === "make_user") {
+      // Only for people who are already in: someone waiting is approved (with a workspace) instead.
+      if (storedStatus(meta) !== "active") return NextResponse.json({ error: "Approve them first." }, { status: 400 });
+      meta[ROLE_KEY] = action === "make_admin" ? "admin" : "user";
+    }
     if (!meta[ROLE_KEY]) meta[ROLE_KEY] = "user";
     const { error: updateError } = await admin.auth.admin.updateUserById(id, { app_metadata: meta });
     if (updateError) throw updateError;
     return NextResponse.json({ users: await listAll(me.userId) });
   } catch (err) {
+    if (err instanceof AccessError) return NextResponse.json({ error: err.message }, { status: err.status });
+    if (err instanceof MemberError) return NextResponse.json({ error: err.message }, { status: err.status });
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 });
