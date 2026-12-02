@@ -70,6 +70,14 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: "Claude's OAuth token is the only way in (a session alone is refused); its tools use the same require* checks, tested in lib/mcp/__tests__/registry.test.ts",
   })),
 
+  {
+    route: "app/api/mcp/skill/route.ts",
+    method: "GET",
+    name: "without a skill download token",
+    build: () => ({}),
+    skipOwnerControl: "A signed 15 minute token from get_editor_setup is the only way in (a session alone is refused with 403); the archive is platform-wide skill text and scripts, never workspace data. Token checks: lib/mcp/__tests__/skill-token.test.ts",
+  },
+
   { route: "app/api/admin/skill/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
     route: "app/api/admin/skill/route.ts",

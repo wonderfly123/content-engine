@@ -34,9 +34,14 @@ const CHECKS = /\b(requireUser|requireWorkspace|requireOwner|requireBrand|requir
  *    `withMcpBearer` (lib/mcp/auth.ts), which verifies the OAuth access token with `getAccess()` and
  *    refuses with 401 (and a WWW-Authenticate pointer) without one, 403 for an inactive user. The tools
  *    behind it call requireUser / requireBrand like any route, then check the workspace's Claude switches.
+ *  - The skill download (app/api/mcp/skill): `curl ... | tar -xz` on a person's own computer has no session. The handler
+ *    is wrapped in `withSkillToken` (lib/mcp/skill-token.ts), which refuses with 403, before any other work, unless the
+ *    `?token=` verifies: a 15 minute HMAC of the user id that get_editor_setup issues to a signed-in connector caller.
+ *    It returns only the editor skill (platform-wide text and scripts), never workspace data.
  */
 const SIGNED_BY_PROVIDER: Record<string, { wrapper: string; module: string; verifier: string }> = {
   "app/api/mcp/route.ts": { wrapper: "withMcpBearer", module: "lib/mcp/auth.ts", verifier: "getAccess" },
+  "app/api/mcp/skill/route.ts": { wrapper: "withSkillToken", module: "lib/mcp/skill-token.ts", verifier: "verifySkillToken" },
   "app/api/salesmsg/sms/route.ts": { wrapper: "withSalesmsgToken", module: "lib/conversations/texting.ts", verifier: "isValidWebhookToken" },
   "app/api/w/[token]/route.ts": { wrapper: "withWatchLink", module: "lib/conversations/upload-link.ts", verifier: "verifyWatchToken" },
   "app/api/u/[token]/uploads/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },

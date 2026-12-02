@@ -8,5 +8,6 @@ import { briefTools } from "./briefs";
 import { coreTools } from "./core";
 import { organicTools } from "./organic";
 import { reelsTools } from "./reels";
+import { setupTools } from "./setup";
 
-export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...adsTools];
+export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...setupTools, ...adsTools];

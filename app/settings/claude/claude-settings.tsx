@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { ClaudeAccessSwitches } from "@/components/settings/claude-access-switches";
+import { ClaudeAppCard, SetupClaudeCodeCard } from "@/components/settings/claude-setup-cards";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { McpAccess, McpFeature, McpLevel } from "@/lib/mcp/access";
@@ -48,8 +49,8 @@ function CopyLine({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Settings > Claude: the connector's address, and what Claude may do in this workspace. */
-export function ClaudeSettings({ connectorUrl }: { connectorUrl: string }) {
+/** Settings > Claude: the one-block Claude Code setup, the connector's address for the Claude app, and what Claude may do in this workspace. */
+export function ClaudeSettings({ connectorUrl, appHost }: { connectorUrl: string; appHost: string }) {
   const qc = useQueryClient();
   const key = ["workspace-mcp-access"];
   const { data, isLoading, isError } = useQuery({ queryKey: key, queryFn: () => request() });
@@ -67,16 +68,11 @@ export function ClaudeSettings({ connectorUrl }: { connectorUrl: string }) {
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Connect Claude</CardTitle>
-          <p className="text-sm text-muted-foreground">Add this as a custom connector in Claude, or run the command below in Claude Code.</p>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          <CopyLine label="connector address" value={connectorUrl} />
-          <CopyLine label="Claude Code command" value={`claude mcp add --transport http nekter ${connectorUrl}`} />
-        </CardContent>
-      </Card>
+      <SetupClaudeCodeCard appHost={appHost} />
+
+      <ClaudeAppCard>
+        <CopyLine label="connector address" value={connectorUrl} />
+      </ClaudeAppCard>
 
       <Card>
         <CardHeader className="pb-2">

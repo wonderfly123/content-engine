@@ -133,7 +133,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </TabsList>
 
         <TabsContent value="claude" className="pt-4">
-          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} />
+          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} />
         </TabsContent>
 
         <TabsContent value="people" className="pt-4">
