@@ -15,9 +15,10 @@
  * DB is injectable for tests.
  */
 
-import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { db as defaultDb, schema } from "@/lib/db";
 import type { Channel } from "@/lib/db/enums";
+import { EXTERNAL_MODEL } from "@/lib/editor/external-marks";
 
 export type DbOrTx = typeof defaultDb;
 
@@ -177,7 +178,8 @@ export async function listSystemAlerts(
   // ---- 4. Edits that failed, with the worker's own reason ---------------------
   const since = new Date(Date.now() - PIPELINE_ALERT_DAYS * 24 * 60 * 60 * 1000);
   {
-    const conds = [eq(schema.editorJobs.status, "failed"), gte(schema.editorJobs.updatedAt, since)];
+    // An upload from someone's computer that was never finished is parked as failed (lib/editor/external-cut.ts); it is not an edit that went wrong.
+    const conds = [eq(schema.editorJobs.status, "failed"), ne(schema.editorJobs.model, EXTERNAL_MODEL), gte(schema.editorJobs.updatedAt, since)];
     if (scopedBrand) conds.push(eq(schema.editorJobs.brandId, scopedBrand));
     if (brandIds) conds.push(inArray(schema.editorJobs.brandId, brandIds));
     const rows = await db
