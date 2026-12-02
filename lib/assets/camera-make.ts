@@ -6,17 +6,22 @@
 import { execFile } from "node:child_process";
 import { open } from "node:fs/promises";
 import { promisify } from "node:util";
-import ffprobeInstaller from "@ffprobe-installer/ffprobe";
 import { makeFromImageHead, makeFromTags } from "./capture-source";
 
 const run = promisify(execFile);
 const HEAD_BYTES = 1024 * 1024;
 const PROBE_TIMEOUT_MS = 30_000;
 
-/** The maker in a video's container tags. `file` is a local path or an https link. */
-export async function makeFromVideo(file: string, ffprobePath: string = ffprobeInstaller.path): Promise<string | null> {
+/**
+ * The maker in a video's container tags. `file` is a local path or an https link.
+ * ffprobe is loaded here, not at the top of the file: its installer throws on import when the
+ * platform's binary is not in the bundle (some Vercel functions), and many routes reach this file
+ * through long import chains without ever probing a video (the connector, approving a cut).
+ */
+export async function makeFromVideo(file: string, ffprobePath?: string): Promise<string | null> {
   try {
-    const { stdout } = await run(ffprobePath, ["-v", "error", "-protocol_whitelist", "file,https,tcp,tls,crypto", "-show_entries", "format_tags:stream_tags", "-of", "json", file], { timeout: PROBE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 });
+    const bin = ffprobePath ?? (await import("@ffprobe-installer/ffprobe")).default.path;
+    const { stdout } = await run(bin, ["-v", "error", "-protocol_whitelist", "file,https,tcp,tls,crypto", "-show_entries", "format_tags:stream_tags", "-of", "json", file], { timeout: PROBE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 });
     const j = JSON.parse(stdout) as { format?: { tags?: Record<string, unknown> }; streams?: Array<{ tags?: Record<string, unknown> }> };
     return makeFromTags(j.format?.tags, ...(j.streams ?? []).map((s) => s.tags));
   } catch {
