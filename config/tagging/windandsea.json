@@ -5,7 +5,7 @@
     "product": ["coconut", "pumpkin"],
     "look": ["branded", "plain", "display"],
     "people": ["staff", "guest", "client team"],
-    "action": ["opening and prep", "handing to guest", "guest reaction", "setup and behind the scenes", "talking to camera"],
+    "action": ["opening and prep", "handing to guest", "guest reaction", "setup and behind the scenes", "talking to camera", "timelapse"],
     "place": ["booth", "bar", "pool", "beach", "store"]
   },
   "meanings": {
@@ -26,6 +26,7 @@
     "bar": "Shot at or behind a bar counter.",
     "pool": "A swimming pool is visible.",
     "beach": "Sand or shoreline is visible.",
-    "store": "Inside or directly outside a retail shop."
+    "store": "Inside or directly outside a retail shop.",
+    "timelapse": "The footage is visibly sped up or shot as a time-lapse: a build, setup, crowd or drive played fast. Not for normal-speed clips."
   }
 }

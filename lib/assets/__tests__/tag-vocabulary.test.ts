@@ -20,9 +20,9 @@ const good = {
 describe("the Windandsea tag list", () => {
   const v = vocabularyFor("windandsea");
 
-  it("is the tight list the owner chose: 18 lowercase terms in five groups, no synonyms", () => {
+  it("is the tight list the owner chose: 19 lowercase terms in five groups, no synonyms", () => {
     expect(Object.keys(v.groups)).toEqual(["product", "look", "people", "action", "place"]);
-    expect(v.terms.length).toBe(18);
+    expect(v.terms.length).toBe(19);
     expect(new Set(v.terms).size).toBe(v.terms.length);
     for (const t of v.terms) expect(normaliseTag(t), t).toBe(t); // already in the stored form
   });
