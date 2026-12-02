@@ -15,8 +15,7 @@ const CHECKS = /\b(requireUser|requireWorkspace|requireOwner|requireBrand|requir
 
 /**
  * Routes that can never carry a session, so they prove the caller another way. Each one is held to
- * exactly that way below; add to this list only with the same care.
- *  - Salesmsg's webhook: Salesmsg calls it with a shared secret in ?token=. The handler is wrapped in
+ * exactly that way below; add to this list only with the same care. *  - Salesmsg's webhook: Salesmsg calls it with a shared secret in ?token=. The handler is wrapped in
  *    `withSalesmsgToken` (lib/conversations/texting.ts), which refuses with 403, before any database
  *    work, unless the token matches SALESMSG_WEBHOOK_SECRET (and refuses everything when it is not set).
  *  - Upload links (app/api/u/[token]/uploads/...): the signed token in the path is the key. Each
@@ -31,8 +30,13 @@ const CHECKS = /\b(requireUser|requireWorkspace|requireOwner|requireBrand|requir
  *    everything while the secret is not set:
  *      - its upload-link requests carry it as a bearer token (`withEditorBearer`);
  *      - its result callback signs the raw body with it, HMAC-SHA256 (`withEditorSignature`).
+ *  - Claude's connector (app/api/mcp): it has no session cookie; every method is wrapped in
+ *    `withMcpBearer` (lib/mcp/auth.ts), which verifies the OAuth access token with `getAccess()` and
+ *    refuses with 401 (and a WWW-Authenticate pointer) without one, 403 for an inactive user. The tools
+ *    behind it call requireUser / requireBrand like any route, then check the workspace's Claude switches.
  */
 const SIGNED_BY_PROVIDER: Record<string, { wrapper: string; module: string; verifier: string }> = {
+  "app/api/mcp/route.ts": { wrapper: "withMcpBearer", module: "lib/mcp/auth.ts", verifier: "getAccess" },
   "app/api/salesmsg/sms/route.ts": { wrapper: "withSalesmsgToken", module: "lib/conversations/texting.ts", verifier: "isValidWebhookToken" },
   "app/api/w/[token]/route.ts": { wrapper: "withWatchLink", module: "lib/conversations/upload-link.ts", verifier: "verifyWatchToken" },
   "app/api/u/[token]/uploads/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
