@@ -11,6 +11,7 @@ import { AssetGrid } from "@/components/assets/asset-grid";
 import { AssetFilterBar } from "@/components/assets/asset-filter-bar";
 import { AssetFacetPanel } from "@/components/assets/asset-facet-panel";
 import { AssetSelectionBar } from "@/components/assets/asset-selection-bar";
+import { DensityControl, useGridSize } from "@/components/assets/density-control";
 import { useSelection } from "@/components/assets/use-selection";
 import { AssetSearchBar } from "@/components/assets/asset-search-bar";
 import { useAssetLibrary } from "@/components/assets/use-asset-library";
@@ -33,6 +34,7 @@ function Library() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [gridSize, setGridSize] = useGridSize();
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(searchParams.toString())), [searchParams]);
   const query = useMemo(() => toUrlParams(filters).toString(), [filters]);
@@ -109,6 +111,9 @@ function Library() {
                   Clear
                 </Button>
               )}
+              <div className="ml-auto">
+                <DensityControl value={gridSize} onChange={setGridSize} />
+              </div>
             </div>
           )}
           {lib.error ? (
@@ -119,7 +124,7 @@ function Library() {
               </Button>
             </div>
           ) : (
-            <AssetGrid assets={lib.assets} query={query} hasMore={lib.hasMore} emptyMessage={lib.isLoading ? "Loading…" : empty} selected={sel.selected} onSelect={onSelect} />
+            <AssetGrid size={gridSize} assets={lib.assets} query={query} hasMore={lib.hasMore} emptyMessage={lib.isLoading ? "Loading…" : empty} selected={sel.selected} onSelect={onSelect} />
           )}
           {selectedAssets.length > 0 && <AssetSelectionBar brandId={brand.id} assets={selectedAssets} onClear={sel.clear} />}
           {lib.hasMore && (

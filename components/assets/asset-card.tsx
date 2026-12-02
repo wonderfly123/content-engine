@@ -68,6 +68,8 @@ interface Props {
   selected?: boolean;
   /** Something in the library is selected, so every card shows its checkbox. */
   selecting?: boolean;
+  /** Small tiles: thumbnail only, the title and subtitle are dropped (the title stays in the link's tooltip). */
+  compact?: boolean;
   /** Tick or untick; `shift` extends from the last one ticked. Never navigates. */
   onSelect?: (asset: AssetRow, shift: boolean) => void;
 }
@@ -77,7 +79,7 @@ export function needsReview(a: Pick<AssetRow, "describeStatus" | "aiJson">): boo
   return a.describeStatus === "failed" || (a.describeStatus === "done" && Array.isArray(a.aiJson?.aiTags) && a.aiJson.aiTags.length === 0);
 }
 
-export function AssetCard({ asset, onOpen, selected = false, selecting = false, onSelect }: Props) {
+export function AssetCard({ asset, onOpen, selected = false, selecting = false, compact = false, onSelect }: Props) {
   const tagging = asset.describeStatus === "pending";
   const posted = isPostedAsset(asset);
   const finished = isFinishedAsset(asset);
@@ -95,6 +97,7 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
         href={`/assets/${asset.id}`}
         onClick={() => onOpen?.(asset)}
         aria-label={`Open ${title}`}
+        title={compact ? title : undefined}
         className={`relative block aspect-[4/5] w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-ring ${contain ? "bg-muted/60" : "bg-muted"}`}
       >
         {asset.thumbnailUrl ? (
@@ -151,9 +154,9 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
         aria-pressed={picked}
         aria-label={picked ? `Remove ${title} from my picks` : `Add ${title} to my picks`}
         title={picked ? "In my picks" : "Add to my picks"}
-        className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-background/90 shadow-sm transition-opacity hover:bg-background focus-visible:opacity-100 ${picked ? "opacity-100" : "opacity-70 group-hover:opacity-100"}`}
+        className={`absolute flex items-center ${compact ? "right-1 top-1 h-5 w-5" : "right-2 top-2 h-7 w-7"} justify-center rounded-full bg-background/90 shadow-sm transition-opacity hover:bg-background focus-visible:opacity-100 ${picked ? "opacity-100" : compact ? "opacity-0 group-hover:opacity-100" : "opacity-70 group-hover:opacity-100"}`}
       >
-        <Heart className={`h-4 w-4 ${picked ? "fill-rose-500 text-rose-500" : "text-muted-foreground"}`} aria-hidden />
+        <Heart className={`${compact ? "h-3 w-3" : "h-4 w-4"} ${picked ? "fill-rose-500 text-rose-500" : "text-muted-foreground"}`} aria-hidden />
       </button>
       {onSelect && (
         <button
@@ -168,6 +171,7 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
         </button>
       )}
       </div>
+      {!compact && (
       <div className="flex flex-col gap-1 px-3 py-2">
         <Link href={`/assets/${asset.id}`} onClick={() => onOpen?.(asset)} className="block h-5 truncate text-sm font-medium leading-5 hover:underline" title={title}>
           {title}
@@ -176,6 +180,7 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
           {tagging ? "Waiting for the AI" : asset.eventName ? `${asset.eventName}${asset.eventMonth ? ` · ${monthLabel(asset.eventMonth)}` : ""}` : ""}
         </p>
       </div>
+      )}
     </div>
   );
 }

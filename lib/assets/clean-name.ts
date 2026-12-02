@@ -21,7 +21,7 @@ export const CLEAN_RULES = [
   "- If there is no clear client (a wedding of two people, a place, a generic word), keep the structure and only fix spelling and capitalisation.",
   "- Do not invent facts: no client, place or word that the name does not contain or clearly imply. Do not add dates, years or months, and remove none that are there unless they are plainly a typo.",
   "- Keep it short. Never add a brand name of the library's own brand.",
-  "- client: the company or organisation the event was for, or null. event_type: wedding, corporate, brand_activation, festival, conference, private_party or other.",
+  "- client: the company or organisation the event was for, or null. event_type: wedding, corporate, brand_activation, festival, conference, private_party, wholesale or other.",
   "- changed is true only when name differs from the input; reason is one short phrase saying what you fixed (empty when unchanged).",
   `Answer by calling the ${TOOL} tool once.`,
 ].join("\n");
