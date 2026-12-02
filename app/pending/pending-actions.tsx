@@ -4,8 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/browser";
+import { whereAfterRefresh } from "./where-next";
 
-/** Re-issues the session so a fresh approval shows up, then lets the middleware route the user on. */
+/**
+ * Re-issues the session so a fresh approval (new role and status) is inside the token, then moves the
+ * person on: into the app when approved, or back to this page's own refresh when nothing changed.
+ */
 export function PendingActions({ disabled }: { disabled: boolean }) {
   const router = useRouter();
   const [checking, setChecking] = useState(false);
@@ -14,7 +18,13 @@ export function PendingActions({ disabled }: { disabled: boolean }) {
   const check = async () => {
     setChecking(true);
     try {
-      await createClient().auth.refreshSession();
+      const { data } = await createClient().auth.refreshSession();
+      const go = whereAfterRefresh(data.user?.app_metadata);
+      // A full navigation, so the middleware sees the new cookies; /dashboard sends a new workspace owner on to /onboarding.
+      if (go) {
+        window.location.assign(go);
+        return;
+      }
       router.refresh();
       setCheckedAt(new Date());
     } finally {

@@ -55,6 +55,10 @@ describe("setup prompt", () => {
   it("names the host, the user-scope command and the three steps", () => {
     const p = setupPrompt("app.nekter.io");
     expect(p).toContain("claude mcp add --transport http --scope user nekter https://app.nekter.io/api/mcp");
+    // A running session never lists a newly added server: the prompt says to reopen Claude, and the desktop fallback.
+    expect(p).toContain("if nekter is not listed, tell me to quit and reopen Claude and start a new session");
+    expect(p).toContain("run `claude`, and use /mcp there");
+    expect(p).not.toContain("restart Claude Code");
     expect(addConnectorCommand("h")).toBe("claude mcp add --transport http --scope user nekter https://h/api/mcp");
     expect(p).toMatch(/^Set up Nekter for me\./);
     for (const s of ["1. ", "2. ", "3. ", "get_editor_setup", "whoami and list_brands"]) expect(p).toContain(s);

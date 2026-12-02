@@ -2,7 +2,9 @@
  * Who may use the app. Two separate things decide what a person can do:
  *
  *  - Platform level (this file): `role` is "admin" for whoever runs the platform, "user" for
- *    everyone else; `status` is "active", "disabled", or "pending" (signed in but not set up yet).
+ *    everyone else; `status` is "active", "disabled", "waiting" (signed up, an admin has not
+ *    approved them yet) or "pending" (signed in, nothing recorded about them yet: /auth/welcome
+ *    sets them up, which for a new person means "waiting").
  *  - Workspace level (lib/auth/workspace.ts): owner or staff of a workspace, which decides
  *    which brands they can touch. Platform admin grants nothing there.
  *
@@ -11,7 +13,7 @@
  * and the middleware can authorize without a database round trip.
  */
 export type Role = "admin" | "user";
-export type Status = "pending" | "active" | "disabled";
+export type Status = "pending" | "waiting" | "active" | "disabled";
 
 export interface Access {
   userId: string;
@@ -28,14 +30,27 @@ export interface Access {
 
 export const ROLE_KEY = "ce_role";
 export const STATUS_KEY = "ce_status";
+/** When a new person started waiting for approval (ISO time). */
+export const WAITING_SINCE_KEY = "ce_waiting_since";
+/** When the admins were emailed about them (ISO time); its presence means "never email again". */
+export const ADMINS_EMAILED_KEY = "ce_admins_emailed_at";
 
-/** Reads access from verified JWT claims. A signed-in user who has not been set up yet is `pending`. */
+/** The status stored in app_metadata, or null when none (or an unknown one) is recorded. */
+export function storedStatus(meta: Record<string, unknown> | null | undefined): Exclude<Status, "pending"> | null {
+  const v = meta?.[STATUS_KEY];
+  return v === "active" || v === "disabled" || v === "waiting" ? v : null;
+}
+
+/**
+ * Reads access from verified JWT claims. A signed-in user with no recorded status has not been set up
+ * yet and is `pending`; "waiting" is only ever what a set-up new person is explicitly marked as.
+ */
 export function accessFromClaims(claims: Record<string, unknown> | null | undefined): Access | null {
   const sub = claims?.sub;
   if (typeof sub !== "string" || !sub) return null;
   const meta = (claims?.app_metadata ?? {}) as Record<string, unknown>;
   const role: Role = meta[ROLE_KEY] === "admin" ? "admin" : "user";
-  const status: Status = meta[STATUS_KEY] === "active" || meta[STATUS_KEY] === "disabled" ? meta[STATUS_KEY] : "pending";
+  const status: Status = storedStatus(meta) ?? "pending";
   const clientId = typeof claims?.client_id === "string" && claims.client_id ? claims.client_id : undefined;
   return { userId: sub, email: typeof claims?.email === "string" ? claims.email : "", role, status, ...(clientId ? { clientId } : {}) };
 }
@@ -111,6 +126,11 @@ export function decideAccess(pathname: string, access: Access | null): Decision 
     // Signed in but not set up yet: /auth/welcome gives them their access and a workspace.
     return isApi ? { kind: "deny", status: 403, message: "Your account is not set up yet." } : { kind: "redirect", to: SETUP_PATH };
   }
+  if (access.status === "waiting") {
+    // Signed up, not approved yet: the waiting page, sign-in and sign-out (public above) and nothing else.
+    if (pathname === "/pending") return { kind: "allow" };
+    return isApi ? { kind: "deny", status: 403, message: "Your account is waiting for approval." } : { kind: "redirect", to: "/pending" };
+  }
   if (access.status !== "active") {
     if (pathname === "/pending") return { kind: "allow" };
     return isApi ? { kind: "deny", status: 403, message: "Your access is not active." } : { kind: "redirect", to: "/pending" };
@@ -123,12 +143,12 @@ export function decideAccess(pathname: string, access: Access | null): Decision 
 }
 
 /**
- * First sign-in: the very first account becomes the platform admin; everyone after that is an
- * ordinary user, active straight away (no approval step). `existingAdmins` is how many admins
- * exist right now. An admin can still disable an account later.
+ * First sign-in: the very first account becomes the platform admin and is active at once; everyone
+ * after that is an ordinary user who waits until an admin approves them. `existingAdmins` is how many
+ * active admins exist right now.
  */
-export function initialAccess(existingAdmins: number): { role: Role; status: Status } {
-  return { role: existingAdmins === 0 ? "admin" : "user", status: "active" };
+export function initialAccess(existingAdmins: number): { role: Role; status: "active" | "waiting" } {
+  return existingAdmins === 0 ? { role: "admin", status: "active" } : { role: "user", status: "waiting" };
 }
 
 /**

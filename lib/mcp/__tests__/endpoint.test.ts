@@ -41,6 +41,14 @@ describe("sign-in", () => {
     state.access = { ...active, status: "disabled" };
     expect((await endpoint(call({}, { authorization: TOKEN }))).status).toBe(403);
   });
+  it("answers 403 for someone still waiting for approval, or not set up, and never reaches the tools", async () => {
+    for (const status of ["waiting", "pending"] as const) {
+      state.access = { ...active, status };
+      const res = await endpoint(call({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: TOKEN }));
+      expect(res.status).toBe(403);
+      expect((await res.json()).result).toBeUndefined();
+    }
+  });
 });
 
 describe("the MCP conversation", () => {
