@@ -17,12 +17,20 @@ export default function OnboardingLayout({
             <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
             Nekter
           </Link>
-          <Link
-            href="/dashboard"
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            Save and exit
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              href="/dashboard"
+              className="text-xs text-muted-foreground hover:text-foreground"
+            >
+              Save and exit
+            </Link>
+            {/* Someone with no brand yet is sent straight back here from the dashboard, so this is their only way out. */}
+            <form action="/auth/signout" method="post">
+              <button type="submit" className="text-xs text-muted-foreground hover:text-foreground">
+                Sign out
+              </button>
+            </form>
+          </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-4xl flex-1 px-6 py-8">{children}</main>

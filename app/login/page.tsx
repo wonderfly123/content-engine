@@ -1,5 +1,4 @@
 import { safeNext } from "@/lib/auth/return-path";
-import { EmailForm } from "./email-form";
 import { GoogleButton } from "./google-button";
 
 export const metadata = { title: "Sign in · Nekter" };
@@ -20,13 +19,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             {error === "setup" ? "We couldn't finish setting up your account. Please sign in again." : "Sign in failed. Please try again."}
           </div>
         )}
+        {/* Google is the only way in: no email and password accounts. */}
         <GoogleButton next={next} />
-        <div className="flex items-center gap-3 text-xs uppercase tracking-wider text-muted-foreground">
-          <span className="h-px flex-1 bg-border" />
-          or
-          <span className="h-px flex-1 bg-border" />
-        </div>
-        <EmailForm next={next} />
       </div>
     </div>
   );
