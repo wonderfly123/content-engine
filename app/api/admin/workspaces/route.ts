@@ -5,6 +5,8 @@ import { z } from "zod";
 import { AccessError, guard, requireUser } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
 import { workspaceStatusValues } from "@/lib/db/enums";
+import { mcpAccessPatchSchema, parseMcpAccess, type McpAccess } from "@/lib/mcp/access";
+import { setMcpAccess } from "@/lib/mcp/access-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +23,8 @@ export interface AdminWorkspace {
   storageLimitBytes: number;
   /** True when the workspace has its own allowance rather than the default. */
   customLimit: boolean;
+  /** What Claude (the connector) may do in this workspace, defaults filled in. */
+  mcpAccess: McpAccess;
   /** True when the admin looking at the list belongs to this workspace. */
   isYours: boolean;
 }
@@ -68,6 +72,7 @@ async function listAll(youId: string): Promise<AdminWorkspace[]> {
         storageBytes: Number(storage.find((s) => s.workspaceId === w.id)?.bytes ?? 0) + Number(media.find((m) => m.workspaceId === w.id)?.bytes ?? 0),
         storageLimitBytes: w.storageLimitBytes && w.storageLimitBytes > 0 ? w.storageLimitBytes : STORAGE_LIMIT_BYTES,
         customLimit: Boolean(w.storageLimitBytes && w.storageLimitBytes > 0),
+        mcpAccess: parseMcpAccess(w.mcpAccess),
         isYours: mine.some((m) => m.userId === youId),
       };
     })
@@ -81,8 +86,10 @@ export const GET = guard(async (): Promise<NextResponse> => {
   return NextResponse.json({ workspaces: await listAll(me.userId) });
 });
 
-// Either disable / re-enable a workspace, or set its storage allowance in GB (null goes back to the default).
+// Either disable / re-enable a workspace, set its storage allowance in GB (null goes back to the default),
+// or change what Claude may do there (any subset of the switches).
 const patchSchema = z.union([
+  z.object({ id: z.string().uuid(), mcpAccess: mcpAccessPatchSchema }),
   z.object({ id: z.string().uuid(), status: z.enum(workspaceStatusValues) }),
   z.object({ id: z.string().uuid(), storageLimitGb: z.number().int().min(1).max(10000).nullable() }),
 ]);
@@ -93,6 +100,10 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   if (me.role !== "admin") throw new AccessError(403, "Admins only.");
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+  if ("mcpAccess" in parsed.data) {
+    await setMcpAccess(parsed.data.id, parsed.data.mcpAccess);
+    return NextResponse.json({ workspaces: await listAll(me.userId) });
+  }
   if ("storageLimitGb" in parsed.data) {
     const { id, storageLimitGb } = parsed.data;
     await db

@@ -7,6 +7,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ROLE_KEY, STATUS_KEY } from "./access";
 import { provisionUser, type UserAdmin } from "./provision";
+import { safeNext } from "./return-path";
 
 function supabaseUserAdmin(): UserAdmin {
   const admin = createAdminClient();
@@ -28,12 +29,8 @@ function supabaseUserAdmin(): UserAdmin {
   };
 }
 
-/** Only same-site paths; anything else falls back to the dashboard. */
-export function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/dashboard";
-}
 
-/** Returns the path to send the user to, or null when set-up failed. */
+/** Returns the path to send the user to (it may carry a query string), or null when set-up failed. */
 export async function finishSignIn(supabase: SupabaseClient, user: User, next: string | null): Promise<string | null> {
   try {
     const result = await provisionUser(user, supabaseUserAdmin());

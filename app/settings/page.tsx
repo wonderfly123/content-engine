@@ -25,11 +25,13 @@ import { MusicLibrary } from "./music/music-library";
 import { ChatsSettings } from "./chats/chats-settings";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
+import { ClaudeSettings } from "./claude/claude-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
+import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "people"];
+const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "claude", "integrations", "people"];
 /** Tabs that were folded into Integrations; old links to them still land there. */
 const MOVED_TO_INTEGRATIONS = ["app", "connections", "channels"];
 
@@ -125,9 +127,14 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           {brandOwner && <TabsTrigger value="music">Music</TabsTrigger>}
           {brandOwner && <TabsTrigger value="storage">Storage</TabsTrigger>}
           <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
+          {signedIn && <TabsTrigger value="claude">Claude</TabsTrigger>}
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
           {homeOwner && <TabsTrigger value="people">People</TabsTrigger>}
         </TabsList>
+
+        <TabsContent value="claude" className="pt-4">
+          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} />
+        </TabsContent>
 
         <TabsContent value="people" className="pt-4">
           {homeOwner ? <PeopleSettings /> : ownerOnly}

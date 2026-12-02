@@ -46,6 +46,37 @@ export const routes: RouteAttack[] = [
     build: (victim) => ({ body: { id: victim.workspaceId, status: "disabled" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
+  {
+    route: "app/api/admin/workspaces/route.ts",
+    method: "PATCH",
+    name: "Claude switches",
+    build: (victim) => ({ body: { id: victim.workspaceId, mcpAccess: { organic: "write" } } }),
+    skipOwnerControl: ADMIN_ONLY,
+  },
+
+  // Claude's connector (Settings > Claude): the switches of the caller's own home workspace only.
+  { route: "app/api/workspace/mcp-access/route.ts", method: "GET", build: () => ({}), attackerMayPass: "names no workspace: reads the caller's own workspace's switches only" },
+  {
+    route: "app/api/workspace/mcp-access/route.ts",
+    method: "PUT",
+    build: () => ({ body: { organic: "write" } }),
+    attackerMayPass: "names no workspace: changes the caller's own workspace's switches only",
+  },
+  ...(["GET", "POST", "DELETE"] as const).map((method) => ({
+    route: "app/api/mcp/route.ts",
+    method,
+    name: "without an OAuth bearer token",
+    build: () => ({}),
+    skipOwnerControl: "Claude's OAuth token is the only way in (a session alone is refused); its tools use the same require* checks, tested in lib/mcp/__tests__/registry.test.ts",
+  })),
+
+  {
+    route: "app/api/mcp/skill/route.ts",
+    method: "GET",
+    name: "without a skill download token",
+    build: () => ({}),
+    skipOwnerControl: "A signed 15 minute token from get_editor_setup is the only way in (a session alone is refused with 403); the archive is platform-wide skill text and scripts, never workspace data. Token checks: lib/mcp/__tests__/skill-token.test.ts",
+  },
 
   { route: "app/api/admin/skill/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {

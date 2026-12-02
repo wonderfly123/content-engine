@@ -12,6 +12,7 @@ import { canChangeSection } from "@/lib/assets/posted";
 import { assignAssetEvent, updateEvent } from "@/lib/assets/events";
 import { guard, requireOwned } from "@/lib/auth/workspace";
 import { previewUrlFor } from "@/lib/assets/preview";
+import { patchUserTags } from "@/lib/assets/user-tags";
 
 export const runtime = "nodejs";
 
@@ -60,14 +61,6 @@ export const GET = guard(async (
     usedBy,
   });
 });
-
-/** Records the tags a person added as theirs (ai_json.userTags), and forgets the ones they took off. */
-function patchUserTags(ai: NonNullable<typeof assets.$inferSelect["aiJson"]>, before: readonly string[], sent: readonly string[], final: readonly string[]) {
-  const added = sent.filter((t) => !before.includes(t));
-  const kept = [...new Set([...(ai.userTags ?? []), ...added])].filter((t) => final.includes(t));
-  const { userTags: _old, ...rest } = ai;
-  return kept.length ? { ...rest, userTags: kept } : rest;
-}
 
 export const PATCH = guard(async (
   req: NextRequest,

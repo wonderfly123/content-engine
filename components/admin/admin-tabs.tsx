@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/admin", label: "Connections" },
   { href: "/admin/editor-steps", label: "Editor steps" },
+  { href: "/admin/claude", label: "Claude access" },
 ] as const;
 
 /** The Admin section's tabs; each tab is its own page under /admin. */

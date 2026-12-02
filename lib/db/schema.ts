@@ -89,6 +89,8 @@ export const workspaces = pgTable("workspaces", {
   status: workspaceStatusEnum().notNull().default("active"),
   /** Storage allowance in bytes; null means the default (lib/limits/storage.ts). Set by the platform admin. */
   storageLimitBytes: bigint("storage_limit_bytes", { mode: "number" }),
+  /** What Claude (the MCP connector) may do here: a level per feature; null means the defaults (lib/mcp/access.ts). */
+  mcpAccess: jsonb("mcp_access").$type<Record<string, string>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

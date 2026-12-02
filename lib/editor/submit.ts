@@ -117,7 +117,8 @@ export interface EditorJobTrack {
   url: string;
 }
 
-async function musicForJob(brandId: string, workspaceId: string, jobId: string): Promise<EditorJobTrack[]> {
+/** `linkSeconds`: how long each track's link works (the cloud job's 2 hours unless the caller needs shorter). */
+export async function musicForJob(brandId: string, workspaceId: string, jobId: string, linkSeconds: number = EDITOR_LINK_SECONDS): Promise<EditorJobTrack[]> {
   try {
     // Inside the worker's limits (workers/editor/contract.py valid_tracks), or one odd row would refuse the whole job.
     const within = (v: number | null, max: number) => (v !== null && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
@@ -132,7 +133,7 @@ async function musicForJob(brandId: string, workspaceId: string, jobId: string):
         firstBeat: within(t.firstBeat, 3600),
         beatStrength: within(t.beatStrength, 10_000),
         loudestFrom: within(t.loudestFrom, 3600),
-        url: presignGet(t.r2Key, EDITOR_LINK_SECONDS),
+        url: presignGet(t.r2Key, linkSeconds),
       }));
   } catch {
     console.warn(`[editor] the music library could not be read for job ${jobId}; the cuts will be silent.`);

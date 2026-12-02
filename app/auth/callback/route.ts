@@ -26,7 +26,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const to = await finishSignIn(supabase, data.user, next);
   if (!to) return fail("setup");
-  url.pathname = to;
-  url.search = "";
-  return NextResponse.redirect(url);
+  // `to` is a same-site path from safeNext and may carry a query (the consent page needs its id).
+  return NextResponse.redirect(new URL(to, url.origin));
 }
