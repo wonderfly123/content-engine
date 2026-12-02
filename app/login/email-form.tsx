@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/browser";
 
 type Mode = "sign-in" | "sign-up";
 
-/** Email and password: sign in, or create an account (a new account waits for an admin to approve it). */
+/** Email and password: sign in, or create an account (no approval step). */
 export function EmailForm({ next = "/dashboard" }: { next?: string }) {
   const [mode, setMode] = useState<Mode>("sign-in");
   const [email, setEmail] = useState("");

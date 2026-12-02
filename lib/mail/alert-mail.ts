@@ -6,8 +6,7 @@
  *   ALERT_EMAIL_TO                                                     who gets the alerts
  *
  * `sendAlertEmail` never throws and is a no-op (`{ sent: false, reason }`) when SMTP or ALERT_EMAIL_TO is not set (a mail
- * that names its own recipients in `to`, such as the "someone is waiting for approval" note to the admins, does not need
- * ALERT_EMAIL_TO). It
+ * that names its own recipients in `to`, such as a workspace invitation, does not need ALERT_EMAIL_TO). It
  * has connection, greeting and socket timeouts. The body carries only what is safe to mail: asset ids, file names,
  * brand, event, the recorded error and links into the app; anything that looks like a signed storage link is removed.
  */

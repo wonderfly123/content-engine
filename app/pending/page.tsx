@@ -4,32 +4,25 @@ import { getAccess } from "@/lib/auth/session";
 import { PendingActions } from "./pending-actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Waiting for approval · Nekter" };
+export const metadata = { title: "Access disabled · Nekter" };
 
 /**
- * Where someone lands while an admin has not approved them yet (or after their access was switched off).
- * Approved people are moved on at once; the app's own gate then sends a brand-new workspace owner to /onboarding.
+ * Where someone lands after an admin switched their access off. Everyone else is moved on: active
+ * people into the app, and anyone not set up yet (including an account still marked "waiting" from
+ * the time sign-ups waited for approval) to /auth/welcome, which sets them up.
  */
 export default async function PendingPage() {
   const access = await getAccess();
   if (!access) redirect("/login");
   if (access.status === "active") redirect("/dashboard");
-  // Signed in but never set up (no status recorded yet): /auth/welcome records them as waiting.
-  if (access.status === "pending") redirect(SETUP_PATH);
-  const disabled = access.status === "disabled";
+  if (access.status !== "disabled") redirect(SETUP_PATH);
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-background p-6">
       <div className="w-full max-w-md rounded-xl border bg-card p-8 text-center shadow-sm">
-        <h1 className="mb-2 text-2xl font-semibold tracking-tight">
-          {disabled ? "Your access has been disabled" : "Waiting for approval"}
-        </h1>
-        <p className="mb-6 text-sm text-muted-foreground">
-          {disabled
-            ? "Contact an admin if you think this is a mistake."
-            : "An admin needs to approve your account. This page checks again every 30 seconds and takes you in as soon as you're approved."}
-        </p>
+        <h1 className="mb-2 text-2xl font-semibold tracking-tight">Your access has been disabled</h1>
+        <p className="mb-6 text-sm text-muted-foreground">Contact an admin if you think this is a mistake.</p>
         <p className="mb-6 text-sm font-medium">{access.email}</p>
-        <PendingActions disabled={disabled} />
+        <PendingActions />
       </div>
     </div>
   );
