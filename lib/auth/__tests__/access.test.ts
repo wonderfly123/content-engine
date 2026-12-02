@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessFromClaims, bearerFrom, decideAccess, hostRedirect, initialAccess, type Access } from "../access";
+import { accessFromClaims, bearerFrom, decideAccess, hostRedirect, initialAccess, isConnectorPath, type Access } from "../access";
 
 const user = (over: Partial<Access> = {}): Access => ({ userId: "u1", email: "a@b.co", role: "user", status: "active", ...over });
 
@@ -68,6 +68,44 @@ describe("decideAccess", () => {
   it("moves approved users off the login and pending pages", () => {
     expect(decideAccess("/login", user())).toEqual({ kind: "redirect", to: "/dashboard" });
     expect(decideAccess("/pending", user())).toEqual({ kind: "redirect", to: "/dashboard" });
+  });
+});
+
+describe("Claude's connector", () => {
+  const claude = (over: Partial<Access> = {}) => user({ clientId: "client-1", ...over });
+  it("reads the OAuth client_id claim, and leaves ordinary tokens without one", () => {
+    expect(accessFromClaims({ sub: "u1", client_id: "client-1", app_metadata: { ce_status: "active" } })).toMatchObject({ clientId: "client-1" });
+    expect(accessFromClaims({ sub: "u1", app_metadata: { ce_status: "active" } })).not.toHaveProperty("clientId");
+    expect(accessFromClaims({ sub: "u1", client_id: "" })).not.toHaveProperty("clientId");
+    expect(accessFromClaims({ sub: "u1", client_id: 7 })).not.toHaveProperty("clientId");
+  });
+  it("lets the connector endpoint and OAuth discovery through (they check the token themselves)", () => {
+    expect(decideAccess("/api/mcp", null)).toEqual({ kind: "allow" });
+    expect(decideAccess("/api/mcp", claude())).toEqual({ kind: "allow" });
+    expect(decideAccess("/.well-known/oauth-protected-resource", null)).toEqual({ kind: "allow" });
+    expect(decideAccess("/.well-known/oauth-protected-resource/api/mcp", null)).toEqual({ kind: "allow" });
+    // Only that path: look-alikes still need a session.
+    expect(decideAccess("/api/mcpx", null)).toMatchObject({ kind: "deny", status: 401 });
+    expect(decideAccess("/api/mcp-other", null)).toMatchObject({ kind: "deny", status: 401 });
+  });
+  it("refuses a token issued to an OAuth client everywhere else", () => {
+    for (const p of ["/api/posts", "/api/brands", "/api/admin/workspaces", "/api/workspace/mcp-access"]) {
+      expect(decideAccess(p, claude())).toMatchObject({ kind: "deny", status: 403 });
+      expect(decideAccess(p, claude({ role: "admin" }))).toMatchObject({ kind: "deny", status: 403 });
+    }
+    for (const p of ["/dashboard", "/settings", "/oauth/consent", "/admin"]) expect(decideAccess(p, claude())).toEqual({ kind: "redirect", to: "/login" });
+  });
+  it("keeps ordinary bearer tokens (the iOS app) working everywhere", () => {
+    expect(decideAccess("/api/posts", user())).toEqual({ kind: "allow" });
+    expect(decideAccess("/settings", user())).toEqual({ kind: "allow" });
+    expect(decideAccess("/api/admin/workspaces", user({ role: "admin" }))).toEqual({ kind: "allow" });
+  });
+  it("skips the outer basic-auth gate only for the connector and discovery paths", () => {
+    expect(isConnectorPath("/api/mcp")).toBe(true);
+    expect(isConnectorPath("/.well-known/oauth-authorization-server")).toBe(true);
+    expect(isConnectorPath("/api/mcpx")).toBe(false);
+    expect(isConnectorPath("/api/posts")).toBe(false);
+    expect(isConnectorPath("/oauth/consent")).toBe(false);
   });
 });
 

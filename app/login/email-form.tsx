@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/browser";
 type Mode = "sign-in" | "sign-up";
 
 /** Email and password: sign in, or create an account (no approval step). */
-export function EmailForm() {
+export function EmailForm({ next = "/dashboard" }: { next?: string }) {
   const [mode, setMode] = useState<Mode>("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,7 +30,7 @@ export function EmailForm() {
       if (mode === "sign-in") {
         const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (signInError) throw new Error(/confirm/i.test(signInError.message) ? "Confirm your email first: use the link we sent you." : "That email and password don't match an account.");
-        window.location.assign("/auth/welcome?next=/dashboard");
+        window.location.assign(`/auth/welcome?next=${encodeURIComponent(next)}`);
         return;
       }
       const { data, error: signUpError } = await supabase.auth.signUp({

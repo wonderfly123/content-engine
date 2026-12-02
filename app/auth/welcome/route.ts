@@ -26,6 +26,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     url.search = "?error=setup";
     return NextResponse.redirect(url);
   }
-  url.pathname = to;
-  return NextResponse.redirect(url);
+  // `to` is a same-site path from safeNext and may carry a query (the consent page needs its id).
+  return NextResponse.redirect(new URL(to, url.origin));
 }

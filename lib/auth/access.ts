@@ -18,6 +18,12 @@ export interface Access {
   email: string;
   role: Role;
   status: Status;
+  /**
+   * Set only on a token issued to an OAuth client (Claude's connector): the `client_id` claim.
+   * Such a token may reach nothing but the connector endpoint (see decideAccess). Ordinary
+   * sign-ins and the native app's tokens do not carry it.
+   */
+  clientId?: string;
 }
 
 export const ROLE_KEY = "ce_role";
@@ -30,7 +36,8 @@ export function accessFromClaims(claims: Record<string, unknown> | null | undefi
   const meta = (claims?.app_metadata ?? {}) as Record<string, unknown>;
   const role: Role = meta[ROLE_KEY] === "admin" ? "admin" : "user";
   const status: Status = meta[STATUS_KEY] === "active" || meta[STATUS_KEY] === "disabled" ? meta[STATUS_KEY] : "pending";
-  return { userId: sub, email: typeof claims?.email === "string" ? claims.email : "", role, status };
+  const clientId = typeof claims?.client_id === "string" && claims.client_id ? claims.client_id : undefined;
+  return { userId: sub, email: typeof claims?.email === "string" ? claims.email : "", role, status, ...(clientId ? { clientId } : {}) };
 }
 
 /**
@@ -65,12 +72,20 @@ export type Decision =
 // "/api/editor/uploads", "/api/editor/callback" and "/api/editor/progress": the editor worker has no session; it proves
 // itself with MODAL_EDITOR_SECRET, as a bearer token for upload links and as an HMAC of the body for
 // its result (withEditorBearer / withEditorSignature in lib/editor/worker-auth.ts), else 403.
-const PUBLIC_PREFIXES = ["/login", "/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress"];
+// "/api/mcp": Claude's connector. It has no session cookie; the route checks the OAuth bearer token itself
+// (withMcpBearer in lib/mcp/auth.ts), answers 401 with a WWW-Authenticate pointer, and 403 for inactive users.
+// "/.well-known/": OAuth discovery documents. Public by definition; they hold no user data.
+export const MCP_PATH = "/api/mcp";
+const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress"];
 /** The public website: the landing page and the policy pages carriers and visitors read without signing in. */
 export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/texting"];
 /** Finishes a first sign-in (public: it checks the session itself). */
 export const SETUP_PATH = "/auth/welcome";
-const ADMIN_PREFIXES = ["/admin", "/api/admin"];
+/** The connector endpoint and OAuth discovery: the paths that skip the outer basic-auth gate. */
+export function isConnectorPath(pathname: string): boolean {
+  return pathname === MCP_PATH || pathname.startsWith(`${MCP_PATH}/`) || pathname.startsWith("/.well-known/");
+}
+const ADMIN_PREFIXES =["/admin", "/api/admin"];
 const matches = (pathname: string, prefixes: string[]) =>
   prefixes.some((p) => pathname === p || pathname === p.replace(/\/$/, "") || pathname.startsWith(p.endsWith("/") ? p : `${p}/`));
 
@@ -85,6 +100,12 @@ export function decideAccess(pathname: string, access: Access | null): Decision 
   }
   if (!access) {
     return isApi ? { kind: "deny", status: 401, message: "Sign in required." } : { kind: "redirect", to: "/login" };
+  }
+  // A token issued to an OAuth client (Claude) is for the connector only (public above, so it never gets
+  // here for /api/mcp). Everywhere else it is refused, so it cannot call the app's own API directly and
+  // skip the connector's read/write switches.
+  if (access.clientId) {
+    return isApi ? { kind: "deny", status: 403, message: "This token only works with the connector." } : { kind: "redirect", to: "/login" };
   }
   if (access.status === "pending") {
     // Signed in but not set up yet: /auth/welcome gives them their access and a workspace.
