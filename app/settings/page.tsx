@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { listBrandIds, tryBrand } from "@/lib/auth/workspace";
+import { listBrandIds, OWNER_ONLY, tryBrand, tryOwner, tryWorkspace } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,11 +22,14 @@ import { Suspense } from "react";
 import { SettingsBrandSync } from "./brand-sync";
 import { EditorStyle } from "./editor-style/editor-style";
 import { MusicLibrary } from "./music/music-library";
+import { ChatsSettings } from "./chats/chats-settings";
 import { StorageSettings } from "./storage/storage-settings";
+import { PeopleSettings } from "./people/people-settings";
+import { chatsEnabled } from "@/lib/brands/chats";
 
 export const dynamic = "force-dynamic";
 
-const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "integrations"];
+const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "people"];
 /** Tabs that were folded into Integrations; old links to them still land there. */
 const MOVED_TO_INTEGRATIONS = ["app", "connections", "channels"];
 
@@ -65,6 +68,13 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   } catch {
     // DB not reachable (e.g. build-time without env) or not signed in. Render Integrations only.
   }
+
+  // Owner-only settings are hidden from staff (the server refuses them either way): the brand's
+  // workspace decides for brand settings, the caller's own workspace for People.
+  const brandOwner = activeBrand ? (await tryBrand(activeBrand.id).catch(() => null))?.role === "owner" : false;
+  const homeOwner = Boolean(await tryOwner().catch(() => null));
+  const signedIn = Boolean(await tryWorkspace().catch(() => null));
+  const ownerOnly = <p className="text-sm text-muted-foreground">{OWNER_ONLY}</p>;
 
   // The workspace's own keys (statuses only), and whether the caller runs the platform.
   const connections = await connectionsForCaller().catch(() => null);
@@ -112,10 +122,16 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           </TabsTrigger>
           <TabsTrigger value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
           <TabsTrigger value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
-          <TabsTrigger value="music" disabled={!activeBrand}>Music</TabsTrigger>
-          <TabsTrigger value="storage" disabled={!activeBrand}>Storage</TabsTrigger>
+          {brandOwner && <TabsTrigger value="music">Music</TabsTrigger>}
+          {brandOwner && <TabsTrigger value="storage">Storage</TabsTrigger>}
+          <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
+          {homeOwner && <TabsTrigger value="people">People</TabsTrigger>}
         </TabsList>
+
+        <TabsContent value="people" className="pt-4">
+          {homeOwner ? <PeopleSettings /> : ownerOnly}
+        </TabsContent>
 
         {activeBrand && (
           <>
@@ -132,18 +148,22 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             </TabsContent>
 
             <TabsContent value="music" className="pt-4">
-              <MusicLibrary key={activeBrand.id} brandId={activeBrand.id} />
+              {brandOwner ? <MusicLibrary key={activeBrand.id} brandId={activeBrand.id} /> : ownerOnly}
             </TabsContent>
 
             <TabsContent value="storage" className="pt-4">
-              <StorageSettings key={activeBrand.id} brandId={activeBrand.id} />
+              {brandOwner ? <StorageSettings key={activeBrand.id} brandId={activeBrand.id} /> : ownerOnly}
+            </TabsContent>
+
+            <TabsContent value="chats" className="pt-4">
+              <ChatsSettings key={activeBrand.id} brandId={activeBrand.id} />
             </TabsContent>
 
           </>
         )}
 
         <TabsContent value="integrations" className="space-y-4 pt-4">
-          {phone && activeBrand && (
+          {phone && activeBrand && chatsEnabled(activeBrand.settingsJson) && (
             <PhoneCard
               brandId={activeBrand.id}
               brandName={activeBrand.name}
@@ -152,12 +172,16 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               onForBrand={phone.onForBrand}
             />
           )}
-          <p className="text-sm text-muted-foreground">
-            Your workspace runs on its own keys. A key is tested when you save it, stored encrypted, and never shown again.
-          </p>
-          {activeBrand && <Step6Channels brand={activeBrand} />}
+          {connections && (
+            <p className="text-sm text-muted-foreground">
+              Your workspace runs on its own keys. A key is tested when you save it, stored encrypted, and never shown again.
+            </p>
+          )}
+          {activeBrand && brandOwner && <Step6Channels brand={activeBrand} />}
           {connections ? (
             <ConnectionsCard items={connections.items} canEdit={connections.canEdit} />
+          ) : signedIn ? (
+            <p className="text-sm text-muted-foreground">Only the workspace owner can change connections.</p>
           ) : (
             <p className="text-sm text-muted-foreground">Sign in to manage connections.</p>
           )}

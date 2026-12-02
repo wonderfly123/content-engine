@@ -399,7 +399,7 @@ interface DraftWithAssets {
   assets: Array<{
     id: string;
     brandId: string;
-    kind: "video" | "image" | "audio" | "graphic";
+    kind: "video" | "image" | "audio" | "graphic" | "logo";
     storageUrl: string;
     thumbnailUrl: string | null;
     mimeType: string | null;

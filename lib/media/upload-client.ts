@@ -146,6 +146,20 @@ export interface UploadOptions {
   signal: AbortSignal;
   onProgress: (uploadedBytes: number) => void;
   onStarted?: (mediaId: string) => void;
+  /**
+   * Optional hooks for other users of these steps (the Assets library upload, lib/assets/library-upload.ts); each is
+   * absent for chat uploads, which behave exactly as before.
+   *   startBody:      extra fields for the start call
+   *   onStartResponse: the start call's whole answer (e.g. extra upload URLs)
+   *   beforeComplete: awaited after the last part, before complete (e.g. finish side uploads)
+   *   completeBody:   extra fields for the complete call
+   *   onComplete:     the complete call's whole answer
+   */
+  startBody?: Record<string, unknown>;
+  onStartResponse?: (response: Record<string, unknown>) => void;
+  beforeComplete?: () => Promise<void>;
+  completeBody?: () => Record<string, unknown>;
+  onComplete?: (response: unknown) => void;
 }
 
 /** Uploads one clip; resolves with its media id once it is complete and checked. */
@@ -171,9 +185,13 @@ async function run(o: UploadOptions, resume: ResumeEntry | null): Promise<string
   if (o.signal.aborted) throw new UploadCancelled();
   o.signal.addEventListener("abort", () => ctrl.abort(), { once: true });
 
-  const entry: ResumeEntry =
-    resume ??
-    ({ ...(await api<{ mediaId: string; partSize: number; partCount: number }>(base, { filename: file.name, size: file.size, contentType: file.type }, signal)), etags: {}, savedAt: Date.now() });
+  let entry: ResumeEntry;
+  if (resume) entry = resume;
+  else {
+    const started = await api<{ mediaId: string; partSize: number; partCount: number }>(base, { filename: file.name, size: file.size, contentType: file.type, ...o.startBody }, signal);
+    o.onStartResponse?.(started as unknown as Record<string, unknown>);
+    entry = { mediaId: started.mediaId, partSize: started.partSize, partCount: started.partCount, etags: {}, savedAt: Date.now() };
+  }
   resumeStore.set(conversationId, file, entry);
   o.onStarted?.(entry.mediaId);
   const { mediaId, partSize, partCount } = entry;
@@ -237,7 +255,9 @@ async function run(o: UploadOptions, resume: ResumeEntry | null): Promise<string
 
   const parts = Object.entries(entry.etags).map(([n, etag]) => ({ partNumber: Number(n), etag }));
   try {
-    await api(`${base}/${mediaId}/complete`, { parts }, signal, PART_RETRIES);
+    await o.beforeComplete?.();
+    const done = await api(`${base}/${mediaId}/complete`, { parts, ...o.completeBody?.() }, signal, PART_RETRIES);
+    o.onComplete?.(done);
   } catch (err) {
     if (isFinal(err)) resumeStore.clear(conversationId, file);
     throw err;

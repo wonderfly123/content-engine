@@ -6,6 +6,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { EditorJobStatus } from "@/lib/db/enums";
+import { fileApprovedCut } from "./finished";
 import { postEditorMessage } from "./notify";
 
 const { editorJobs, conversations } = schema;
@@ -82,6 +83,8 @@ export async function approveLatestDone(conversationId: string): Promise<EditorJ
     .set({ status: "approved", approvedAt: now, updatedAt: now })
     .where(and(eq(editorJobs.id, latest.id), eq(editorJobs.status, "done")))
     .returning();
+  // The approved cut joins the asset library as a finished video; never holds up the approval.
+  if (row) await fileApprovedCut(row);
   return row ?? null;
 }
 

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { assets } from "@/lib/db/schema";
+import { assetColumns } from "@/lib/assets/columns";
 import { generateThumbnail } from "@/lib/assets/thumbnail";
 import { viewable } from "@/lib/assets/viewable";
 import { guard, requireOwned } from "@/lib/auth/workspace";
@@ -26,7 +27,7 @@ export const GET = guard(async (
   const { id } = await ctx.params;
   const { brandId } = await requireOwned(assets, id);
   const owned = and(eq(assets.id, id), eq(assets.brandId, brandId));
-  const [row] = await db.select().from(assets).where(owned);
+  const [row] = await db.select(assetColumns).from(assets).where(owned);
   if (!row) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }

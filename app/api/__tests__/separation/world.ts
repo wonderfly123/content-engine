@@ -29,6 +29,8 @@ export interface Seeded {
   briefId: string;
   draftId: string;
   assetId: string;
+  /** The library event the asset belongs to ("<label> event", month 2026-05). */
+  assetEventId: string;
   postId: string;
   jobId: string;
   campaignId: string;
@@ -54,12 +56,31 @@ export interface Seeded {
   musicTrackId: string;
 }
 
+/**
+ * pglite does not ship pgvector. The tests get a stand-in with the same SQL surface the app uses: a `vector` type that
+ * holds pgvector's text form ('[0.1,0.2]'), and the `<=>` cosine-distance operator over it. `vector(512)` in the table
+ * DDL is created as plain `vector` (below), and the hnsw index (an optimisation only) is left out. The queries under
+ * test (ORDER BY embedding <=> '[..]'::vector, 1 - distance >= threshold) run unchanged and give pgvector's answers.
+ */
+const VECTOR_STAND_IN = [
+  `CREATE DOMAIN vector AS text`,
+  `CREATE FUNCTION ce_cosine_distance(a vector, b vector) RETURNS float8 LANGUAGE sql IMMUTABLE AS $$
+     SELECT 1 - sum(x * y) / nullif(sqrt(sum(x * x)) * sqrt(sum(y * y)), 0)
+     FROM unnest(string_to_array(btrim(a::text, '[]'), ',')::float8[], string_to_array(btrim(b::text, '[]'), ',')::float8[]) AS t(x, y)
+   $$`,
+  `CREATE OPERATOR <=> (LEFTARG = vector, RIGHTARG = vector, FUNCTION = ce_cosine_distance)`,
+];
+
 export async function makeTestDb(): Promise<TestDb> {
   const db = drizzle(new PGlite(), { schema });
+  for (const statement of VECTOR_STAND_IN) await db.execute(sql.raw(statement));
   // The CommonJS build: drizzle-kit's ES module build cannot be loaded by the test runner.
   const { pushSchema } = createRequire(import.meta.url)("drizzle-kit/api") as typeof import("drizzle-kit/api");
-  const { apply } = await pushSchema(schema as unknown as Record<string, unknown>, db as never);
-  await apply();
+  const { statementsToExecute } = await pushSchema(schema as unknown as Record<string, unknown>, db as never);
+  for (const statement of statementsToExecute) {
+    if (/USING hnsw/i.test(statement)) continue;
+    await db.execute(sql.raw(statement.replace(/"vector\(\d+\)"|\bvector\(\d+\)/g, "vector")));
+  }
   return db;
 }
 
@@ -92,9 +113,10 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
     .insert(schema.drafts)
     .values({ briefId: brief.id, brandId, channel: "instagram", format: "reel", caption: `${label} caption`, status: "awaiting_assets" })
     .returning();
+  const [assetEvent] = await db.insert(schema.assetEvents).values({ brandId, name: `${label} event`, month: "2026-05", client: `${label} client` }).returning();
   const [asset] = await db
     .insert(schema.assets)
-    .values({ brandId, kind: "video", label: `${label} asset`, storageUrl: `https://files.test/${slug}/video.mp4`, thumbnailUrl: `https://files.test/${slug}/thumb.jpg`, mimeType: "video/mp4", sizeBytes: 1000 })
+    .values({ brandId, kind: "video", label: `${label} asset`, eventId: assetEvent.id, storageUrl: `https://files.test/${slug}/video.mp4`, thumbnailUrl: `https://files.test/${slug}/thumb.jpg`, mimeType: "video/mp4", sizeBytes: 1000 })
     .returning();
   await db.insert(schema.draftAssets).values({ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" });
   const [post] = await db
@@ -166,6 +188,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
     briefId: brief.id,
     draftId: draft.id,
     assetId: asset.id,
+    assetEventId: assetEvent.id,
     postId: post.id,
     jobId: job.id,
     campaignId,
@@ -253,4 +276,18 @@ export async function seedEditorJob(db: TestDb, s: Seeded, label: string): Promi
   const ids = { editorJobId, previewMediaId: preview.id, editorMessageId: editorMessage.id };
   Object.assign(s, ids);
   return ids;
+}
+
+/**
+ * A content partner in `owner`'s workspace, limited to one brand there ("Partner allowed", no
+ * marker in its text). `own`, when given, is the partner's own workspace (seeded first, so it is
+ * their home, as for someone who signed in before being added). Returns the allowed brand.
+ */
+export async function seedRestrictedStaff(db: TestDb, owner: Seeded, userId: string): Promise<{ allowedBrandId: string; user: Access }> {
+  const [allowed] = await db
+    .insert(schema.brands)
+    .values({ workspaceId: owner.workspaceId, name: "Partner allowed brand", slug: "partner-allowed", status: "active", description: "Partner allowed description" })
+    .returning();
+  await db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId, role: "staff", brandIds: [allowed.id] });
+  return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active" } };
 }

@@ -16,6 +16,7 @@ import { createClient } from "@/lib/supabase/browser";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
 import { AlertsSheet, useAlerts } from "./alert-badge";
+import { useIsWorkspaceOwner } from "@/lib/stores/brand-store";
 
 /** The signed-in user, for display only. Authorization happens on the server. */
 export interface CurrentUser extends Access {
@@ -61,6 +62,7 @@ const initials = (user: CurrentUser) => {
 export function UserMenu({ collapsed, user }: { collapsed: boolean; user: CurrentUser | null }) {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const { data: alerts } = useAlerts();
+  const canAddBrands = useIsWorkspaceOwner();
   if (!user) return null;
   const label = user.name ?? user.email;
   const alertCount = alerts?.length ?? 0;
@@ -69,7 +71,7 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
+          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
           collapsed && "justify-center px-0",
         )}
         aria-label="Account menu"
@@ -86,7 +88,7 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
               <span className="block truncate text-sm font-medium" title={label}>{label}</span>
               {user.name && <span className="block truncate text-xs text-muted-foreground" title={user.email}>{user.email}</span>}
             </span>
-            <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </>
         )}
       </DropdownMenuTrigger>
@@ -96,9 +98,11 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
           {user.name && <span className="block truncate text-xs text-muted-foreground">{user.email}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href="/onboarding"><Plus aria-hidden="true" />Add brand</Link>
-        </DropdownMenuItem>
+        {canAddBrands && (
+          <DropdownMenuItem asChild>
+            <Link href="/onboarding"><Plus aria-hidden="true" />Add brand</Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => setAlertsOpen(true)}>
           <Bell aria-hidden="true" />
           Alerts

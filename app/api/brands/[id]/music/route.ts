@@ -4,13 +4,14 @@
  *   PATCH { id, active }                                  turn one of the brand's tracks on or off
  *   POST  { action: "start", filename, size }             -> { key, url } (PUT the file there)
  *   POST  { action: "finish", key, title, seconds }       -> records the uploaded track
- * Any member of the brand's workspace; nobody else (requireBrand answers 404). Only ever touches
+ * Any member who reaches the brand may list it; changes are the workspace owner's (403 for staff);
+ * nobody else (requireBrand answers 404). Only ever touches
  * tracks of this brand, and uploads go under the brand's own folder (lib/music/library.ts).
  */
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { AccessError, guard, requireBrand } from "@/lib/auth/workspace";
+import { AccessError, guard, requireBrand, requireBrandOwner } from "@/lib/auth/workspace";
 import { addBrandTrack, audioExtension, brandUploadKey, isBrandUploadKey, listBrandTracks, MAX_TRACK_BYTES, setBrandTrackActive } from "@/lib/music/library";
 import { headObject, presignGet, presignPut, r2Config } from "@/lib/storage/r2";
 
@@ -46,7 +47,7 @@ export const GET = guard(async (_req: NextRequest, { params }: Ctx): Promise<Nex
 const patchSchema = z.object({ id: z.string().uuid(), active: z.boolean() });
 
 export const PATCH = guard(async (req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
-  const brand = await requireBrand((await params).id);
+  const brand = await requireBrandOwner((await params).id);
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Send a track id and on or off." }, { status: 400 });
   if (!(await setBrandTrackActive(brand.brandId, brand.workspaceId, parsed.data.id, parsed.data.active))) throw new AccessError(404, "Not found.");
@@ -60,7 +61,7 @@ const postSchema = z.discriminatedUnion("action", [
 
 /** Uploading a track: "start" hands back a link to PUT the file to; "finish" checks it arrived and adds it. */
 export const POST = guard(async (req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
-  const brand = await requireBrand((await params).id);
+  const brand = await requireBrandOwner((await params).id);
   const parsed = postSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid upload." }, { status: 400 });
   if (!storageOn()) return NextResponse.json({ error: "Storage isn't set up." }, { status: 503 });

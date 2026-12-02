@@ -111,7 +111,7 @@ export const draftStatusValues = [
 export const draftStatusEnum = pgEnum("draft_status", draftStatusValues);
 export type DraftStatus = (typeof draftStatusValues)[number];
 
-export const assetKindValues = ["video", "image", "audio", "graphic"] as const;
+export const assetKindValues = ["video", "image", "audio", "graphic", "logo"] as const;
 export const assetKindEnum = pgEnum("asset_kind", assetKindValues);
 export type AssetKind = (typeof assetKindValues)[number];
 

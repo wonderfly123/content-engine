@@ -13,6 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SystemAlertDTO } from "@/components/alerts/alert-list";
+import { useChatsEnabledFor } from "@/lib/stores/brand-store";
 
 const MAX_ALERTS = 4;
 
@@ -39,12 +40,12 @@ function iconFor(kind: SystemAlertDTO["kind"]) {
   }
 }
 
-function hrefFor(kind: SystemAlertDTO["kind"], entityId?: string): string | null {
+function hrefFor(kind: SystemAlertDTO["kind"], entityId: string | undefined, chatsOn: boolean): string | null {
   switch (kind) {
-    // Failed edits and unshrunk clips carry their chat's id.
+    // Failed edits and unshrunk clips carry their chat's id; with Chats off for the brand there is nowhere to send them.
     case "edit_failed":
     case "clip_not_shrunk":
-      return entityId ? `/chats/${entityId}` : null;
+      return entityId && chatsOn ? `/chats/${entityId}` : null;
     case "channel_disconnected":
       return "/settings?tab=integrations";
     case "post_failed":
@@ -55,6 +56,7 @@ function hrefFor(kind: SystemAlertDTO["kind"], entityId?: string): string | null
 }
 
 export function AlertsCard({ brandId }: { brandId: string }) {
+  const chatsOn = useChatsEnabledFor(brandId);
   const { data, isLoading, isError } = useQuery({
     queryKey: ["alerts", brandId],
     queryFn: () => fetchAlerts(brandId),
@@ -88,7 +90,7 @@ export function AlertsCard({ brandId }: { brandId: string }) {
           <ul className="divide-y" role="list">
             {data.slice(0, MAX_ALERTS).map((a) => {
               const Icon = iconFor(a.kind);
-              const href = hrefFor(a.kind, a.entityId);
+              const href = hrefFor(a.kind, a.entityId, chatsOn);
               const body = (
                 <div className="flex items-start gap-3 py-2">
                   <Icon

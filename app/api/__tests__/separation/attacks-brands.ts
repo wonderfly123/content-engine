@@ -1,7 +1,8 @@
 /**
- * Cross-workspace attempts for: brands, assets, alerts, the Meta OAuth callback.
+ * Cross-workspace attempts for: brands, people, assets, alerts, the Meta OAuth callback.
  */
 import type { RouteAttack } from "./attacks";
+import { signUploadToken } from "@/lib/assets/library-upload";
 import type { Seeded } from "./world";
 
 const brandQuery = (victim: Seeded) => ({ query: { brandId: victim.brandId } });
@@ -25,6 +26,10 @@ const uploadToken = (brandId: string) => ({
     clientPayload: JSON.stringify({ brandId, kind: "video", filename: "upload.mp4", contentType: "video/mp4" }),
   },
 });
+
+/** A correctly signed upload token for the victim's brand (the attacker has a session, not the victim's brand). */
+const libraryUploadId = (victim: Seeded) =>
+  signUploadToken({ a: "33333333-3333-4333-8333-333333333333", b: victim.brandId, w: victim.workspaceId, u: "upload-1", k: "image", f: "a.jpg", c: "image/jpeg", s: 1000, e: null, x: Date.now() + 3_600_000 });
 
 const MIXED = "mixed request: it names the attacker's brand and the victim's record, so neither side owns all of it";
 
@@ -54,6 +59,10 @@ export const routes: RouteAttack[] = [
   // ---- storage (Settings > Storage) ----------------------------------------
   { route: "app/api/brands/[id]/storage/route.ts", method: "GET", build: brandParam },
   { route: "app/api/brands/[id]/storage/route.ts", method: "PUT", build: (victim) => ({ ...brandParam(victim), body: { retention: "after_post" } }) },
+
+  // ---- chats on or off (Settings > Chats) ------------------------------------
+  { route: "app/api/brands/[id]/chats/route.ts", method: "GET", build: brandParam },
+  { route: "app/api/brands/[id]/chats/route.ts", method: "PATCH", name: "turn off", build: (victim) => ({ ...brandParam(victim), body: { enabled: false } }) },
 
   // ---- editor style (Settings > Editor style) ------------------------------
   { route: "app/api/brands/[id]/editor-style/route.ts", method: "GET", build: brandParam },
@@ -125,11 +134,78 @@ export const routes: RouteAttack[] = [
   { route: "app/api/assets/[id]/route.ts", method: "DELETE", build: assetParam },
   { route: "app/api/assets/[id]/preview/route.ts", method: "GET", build: assetParam },
   {
+    route: "app/api/assets/[id]/route.ts",
+    method: "PATCH",
+    name: "star and move to an event",
+    build: (victim) => ({ ...assetParam(victim), body: { picked: true, eventName: "Taken over", eventMonth: "2026-06" } }),
+  },
+  { route: "app/api/assets/events/route.ts", method: "GET", build: brandQuery },
+  { route: "app/api/assets/[id]/retag/route.ts", method: "POST", build: assetParam },
+  { route: "app/api/assets/tag-vocabulary/route.ts", method: "GET", build: brandQuery },
+  { route: "app/api/assets/events/clean-name/route.ts", method: "POST", build: (victim) => ({ body: { brandId: victim.brandId, name: "sun bum x aloha" } }), skipOwnerControl: "the owner's own call would ask Claude (no test calls it); the cleaner, its fallback and its prompt are covered in lib/assets/__tests__/batch-form.test.ts" },
+  { route: "app/api/assets/uploads/report/route.ts", method: "POST", build: (victim) => ({ body: { brandId: victim.brandId, files: [{ name: "a.mov", size: 1000, stage: "upload", message: "The connection dropped." }] } }) },
+  { route: "app/api/assets/purge/route.ts", method: "POST", build: (victim) => ({ body: { brandId: victim.brandId, assetIds: [victim.assetId], confirm: true } }), skipOwnerControl: "the owner's own call would delete from storage; purging, the brand check and the limits are covered in app/api/assets/purge/__tests__/route.test.ts and lib/assets/__tests__/purge.test.ts" },
+  { route: "app/api/assets/retag/route.ts", method: "POST", build: (victim) => ({ body: { brandId: victim.brandId, assetIds: [victim.assetId] } }) },
+  {
+    route: "app/api/assets/retag/route.ts",
+    method: "POST",
+    name: "own brand, their asset",
+    build: (victim, attacker) => ({ body: { brandId: attacker.brandId, assetIds: [victim.assetId] } }),
+    attackerMayPass: "names the attacker's own brand; the victim's asset is not in it, so nothing is queued (queued: 0)",
+    skipOwnerControl: MIXED,
+  },
+
+  // ---- library uploads (R2; with storage off the victim's own call stops at 503, which is not a refusal) ----
+  { route: "app/api/assets/uploads/check/route.ts", method: "POST", build: (victim) => ({ body: { brandId: victim.brandId, md5s: ["d41d8cd98f00b204e9800998ecf8427e"] } }) },
+  { route: "app/api/assets/uploads/route.ts", method: "POST", build: (victim) => ({ body: { brandId: victim.brandId, filename: "a.jpg", size: 1000, eventName: "Taken over" } }) },
+  { route: "app/api/assets/uploads/[mediaId]/parts/route.ts", method: "POST", build: (victim) => ({ params: { mediaId: libraryUploadId(victim) }, body: { partNumbers: [1] } }) },
+  { route: "app/api/assets/uploads/[mediaId]/complete/route.ts", method: "POST", build: (victim) => ({ params: { mediaId: libraryUploadId(victim) }, body: { parts: [{ partNumber: 1, etag: "e1" }] } }) },
+  { route: "app/api/assets/uploads/[mediaId]/abort/route.ts", method: "POST", build: (victim) => ({ params: { mediaId: libraryUploadId(victim) } }) },
+  {
+    route: "app/api/assets/events/[id]/route.ts",
+    method: "PATCH",
+    name: "rename and set rights",
+    build: (victim) => ({ params: { id: victim.assetEventId }, body: { name: "Taken over", usageRights: "public", client: "taken over", month: "2026-06" } }),
+  },
+  {
+    route: "app/api/assets/events/[id]/route.ts",
+    method: "DELETE",
+    name: "delete their event",
+    build: (victim) => ({ params: { id: victim.assetEventId }, query: { brandId: victim.brandId } }),
+  },
+  {
+    route: "app/api/assets/events/[id]/route.ts",
+    method: "DELETE",
+    name: "own brand, their event",
+    build: (victim, attacker) => ({ params: { id: victim.assetEventId }, query: { brandId: attacker.brandId } }),
+    skipOwnerControl: MIXED,
+  },
+  {
     route: "app/api/assets/upload-url/route.ts",
     method: "POST",
     name: "upload token for their brand",
     build: (victim) => ({ body: uploadToken(victim.brandId) }),
   },
+
+  // ---- people (Settings > People): the caller's own workspace only ----------
+  {
+    route: "app/api/workspace/members/route.ts",
+    method: "GET",
+    build: () => ({}),
+    attackerMayPass: "names no workspace: lists the caller's own workspace's people and brands only",
+  },
+  // For the victim this stops at 503 (Supabase can't be asked in tests): past the owner and brand checks, nothing written.
+  { route: "app/api/workspace/members/route.ts", method: "POST", name: "add someone to their brand", build: (victim) => ({ body: { email: "new.person@example.test", role: "staff", brandIds: [victim.brandId] } }) },
+  // For the victim, restricting themself (the owner) answers 400; null (every brand) is a valid no-op.
+  { route: "app/api/workspace/members/[userId]/route.ts", method: "PATCH", name: "their owner's brands", build: (victim) => ({ params: { userId: victim.user.userId }, body: { brandIds: null } }) },
+  {
+    route: "app/api/workspace/members/[userId]/route.ts",
+    method: "PATCH",
+    name: "restrict their owner to their brand",
+    build: (victim) => ({ params: { userId: victim.user.userId }, body: { brandIds: [victim.brandId] } }),
+  },
+  // For the victim this answers 409 (the last owner stays), so nobody is removed.
+  { route: "app/api/workspace/members/[userId]/route.ts", method: "DELETE", name: "remove their owner", build: (victim) => ({ params: { userId: victim.user.userId } }) },
 
   // ---- alerts ------------------------------------------------------------
   { route: "app/api/alerts/route.ts", method: "GET", name: "their brand", build: brandQuery },

@@ -6,7 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useChatsEnabled } from "@/lib/stores/brand-store";
 import { NeedsReviewCard } from "@/components/dashboard/needs-review-card";
 import {
   TodayQueueCard,
@@ -17,6 +17,8 @@ import { StartVideo } from "@/components/dashboard/start-video";
 
 export default function DashboardPage() {
   const brand = useBrandStore((s) => s.active);
+  const brandsLoaded = useBrandStore((s) => s.loaded);
+  const chatsOn = useChatsEnabled();
   const looksLikeUuid =
     typeof brand?.id === "string" && /^[0-9a-f-]{36}$/i.test(brand.id);
   const brandId = looksLikeUuid ? brand!.id : undefined;
@@ -26,17 +28,19 @@ export default function DashboardPage() {
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Dashboard</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Start a video, or see what needs your attention.
+          {chatsOn ? "Start a video, or see what needs your attention." : "See what needs your attention."}
         </p>
       </div>
 
-      {brandId && (
+      {brandId && chatsOn && (
         <div id="start-video" className="scroll-mt-6">
           <StartVideo brandId={brandId} />
         </div>
       )}
 
-      {!brandId ? (
+      {!brand && !brandsLoaded ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : !brandId ? (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">
@@ -53,7 +57,7 @@ export default function DashboardPage() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          <NeedsReviewCard brandSlug={brand!.slug} />
+          {chatsOn && <NeedsReviewCard brandSlug={brand!.slug} />}
           <AlertsCard brandId={brandId} />
           <TodayQueueCard brandId={brandId} />
           <WeekQueueCard brandId={brandId} />

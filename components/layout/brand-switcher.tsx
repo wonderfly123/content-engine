@@ -29,18 +29,26 @@ interface ApiBrandRow {
   name: string;
   slug: string;
   status: "draft" | "active" | "archived";
+  chatsEnabled?: boolean;
+  role?: "owner" | "staff";
 }
 
-async function fetchBrands(): Promise<ApiBrandRow[]> {
+interface ApiBrands {
+  brands: ApiBrandRow[];
+  /** The caller's role in their own workspace. */
+  role: "owner" | "staff" | null;
+}
+
+async function fetchBrands(): Promise<ApiBrands> {
   const res = await fetch("/api/brands", { cache: "no-store" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = (await res.json()) as { brands: ApiBrandRow[] };
-  return json.brands;
+  const json = (await res.json()) as Partial<ApiBrands>;
+  return { brands: json.brands ?? [], role: json.role ?? null };
 }
 
 export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
   const router = useRouter();
-  const { active, brands, setActive, setBrands } = useBrandStore();
+  const { active, brands, workspaceRole, setActive, setBrands, markLoaded } = useBrandStore();
 
   // Live brand list from the API; on error the store keeps what it had (nothing, for a new user).
   const { data, error } = useQuery({
@@ -52,21 +60,25 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
 
   useEffect(() => {
     if (!data) return;
-    const activeOnly = data
+    const activeOnly = data.brands
       .filter((b) => b.status === "active")
-      .map((b) => ({ id: b.id, name: b.name, slug: b.slug }));
+      .map((b) => ({ id: b.id, name: b.name, slug: b.slug, chatsEnabled: b.chatsEnabled !== false, role: b.role }));
     const next = activeOnly;
-    setBrands(next);
+    setBrands(next, data.role);
+    // A saved brand (ce.brand) the caller can no longer see is dropped for one they can.
     const current = active ? next.find((b) => b.id === active.id) : undefined;
     if (!current) {
       setActive(next.find((b) => b.slug === DEFAULT_BRAND_SLUG) ?? next[0] ?? null);
-    } else if (current.name !== active!.name || current.slug !== active!.slug) {
-      // The brand was renamed: show the new name, not the one saved in this browser.
+    } else if (current.name !== active!.name || current.slug !== active!.slug || current.chatsEnabled !== active!.chatsEnabled || current.role !== active!.role) {
+      // The brand was renamed, had Chats switched or the caller's role changed: use the new values, not the ones saved in this browser.
       setActive(current);
     }
   }, [data, active, setActive, setBrands]);
 
-  void error;
+  // A failed list also ends the wait, so pages say "no brand" instead of "Loading…" forever.
+  useEffect(() => {
+    if (error) markLoaded();
+  }, [error, markLoaded]);
 
   const handleSelect = (brand: Brand) => {
     setActive(brand);
@@ -84,7 +96,7 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
           variant="outline"
           size="sm"
           className={cn(
-            "w-full justify-between",
+            "w-full justify-between gap-3 px-3 has-[>svg]:px-3",
             collapsed && "px-2 justify-center",
           )}
           aria-label="Switch brand"
@@ -117,11 +129,15 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
             )}
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={handleAddBrand}>
-          <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-          Add brand
-        </DropdownMenuItem>
+        {workspaceRole === "owner" && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={handleAddBrand}>
+              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+              Add brand
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

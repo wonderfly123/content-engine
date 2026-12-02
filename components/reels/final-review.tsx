@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import type { ReelCutView } from "@/lib/reels/store";
@@ -81,11 +82,16 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       <Textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
       <div className="flex gap-2">
         <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="flex-1" aria-label="Post time" />
-        <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className="rounded-md border bg-background px-2 text-sm" aria-label="Reel type">
-          <option value="trial-manual">Trial Reel</option>
-          <option value="trial-auto">Trial, auto-graduate</option>
-          <option value="normal">Normal Reel</option>
-        </select>
+        <OptionSelect
+          ariaLabel="Reel type"
+          value={mode}
+          onChange={(v) => setMode(v as typeof mode)}
+          options={[
+            { value: "trial-manual", label: "Trial Reel" },
+            { value: "trial-auto", label: "Trial, auto-graduate" },
+            { value: "normal", label: "Normal Reel" },
+          ]}
+        />
       </div>
       <Button onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when || coverAt === null || !coverConfirmed}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}

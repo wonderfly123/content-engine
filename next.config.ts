@@ -14,7 +14,7 @@ const config: NextConfig = {
       { source: "/conversations/:id", destination: "/chats/:id", permanent: true },
     ];
   },
-  serverExternalPackages: ["@ffprobe-installer/ffprobe", "sharp"],
+  serverExternalPackages: ["@ffprobe-installer/ffprobe", "sharp", "heic-convert"],
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "*.public.blob.vercel-storage.com" },

@@ -8,6 +8,7 @@ const TITLE_OVERRIDES: Record<string, string> = {
   analytics: "Organic",
   conversations: "Chats",
   ads: "Paid",
+  organic: "Organic social",
 };
 
 function titleFromPath(pathname: string): string {

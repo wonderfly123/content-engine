@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { ReelCutView } from "@/lib/reels/store";
+import { buildPipeline, lightMetrics, type PipelinePost } from "../pipeline";
+
+const cut = (over: Partial<ReelCutView>): ReelCutView =>
+  ({ id: "a", title: "Cut A", seconds: 30, mode: "music", stage: "cut_review", preview: "p.mp4", job: "job1", brand: "b", ...over }) as ReelCutView;
+const post = (over: Partial<PipelinePost>): PipelinePost => ({
+  id: "p1", draftId: "d1", channel: "instagram", format: "reel", status: "queued", scheduledFor: "2026-12-01T15:00:00Z", ...over,
+});
+
+describe("buildPipeline", () => {
+  it("puts reels and posts in their columns, each linking to the existing page", () => {
+    const cols = buildPipeline(
+      [cut({ id: "1", stage: "cut_review" }), cut({ id: "2", stage: "voiceover" }), cut({ id: "3", stage: "final_review" }), cut({ id: "4", stage: "editing" }), cut({ id: "5", stage: "posted" })],
+      [post({ id: "q" }), post({ id: "f", status: "failed" }), post({ id: "d", status: "published", draftId: "d9" })],
+    );
+    expect(cols.map((c) => [c.key, c.cards.length, c.href])).toEqual([
+      ["review", 2, "/instagram/cuts"],
+      ["final", 2, "/instagram/final"],
+      ["scheduled", 2, "/calendar"],
+      ["published", 1, "/calendar"],
+    ]);
+    expect(cols[0]!.cards.every((c) => c.href === "/instagram/cuts")).toBe(true);
+    expect(cols[2]!.cards[0]!.href).toBe("/drafts/d1");
+    expect(cols[2]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
+    expect(cols[3]!.cards[0]!.href).toBe("/analytics/post/d");
+  });
+
+  it("marks a source as unavailable instead of showing it as empty", () => {
+    const cols = buildPipeline(null, []);
+    expect(cols.map((c) => c.available)).toEqual([false, false, true, true]);
+    expect(cols.every((c) => c.cards.length === 0)).toBe(true);
+  });
+});
+
+describe("lightMetrics", () => {
+  const base = { followers: { total: null, gained: null, lost: null, net: null }, views: 0, sharesPer1kViews: null, savesPer1kViews: null, stayedPast3sPct: null, postsPublished: 0 };
+  it("is empty when the brand has no data", () => {
+    expect(lightMetrics(null)).toEqual([]);
+    expect(lightMetrics(base)).toEqual([]);
+  });
+  it("shows only the numbers that exist", () => {
+    const m = lightMetrics({ ...base, followers: { total: 1200, gained: 30, lost: 10, net: 20 }, views: 5000, postsPublished: 4, stayedPast3sPct: 61.4 });
+    expect(m.map((x) => x.label)).toEqual(["Followers", "Net new followers", "Views", "Posts published", "Stayed past 3 sec"]);
+    expect(m[1]).toMatchObject({ value: "+20", note: "30 gained · 10 lost" });
+    expect(m[4]!.value).toBe("61%");
+  });
+});

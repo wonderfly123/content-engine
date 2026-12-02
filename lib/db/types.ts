@@ -62,6 +62,12 @@ export interface BrandSettings {
   patterns?: unknown; // computed nightly; loose shape for now
   /** How long raw clips are kept after their video is finished (lib/media/retention.ts). Absent = platform value. */
   rawClipRetention?: "after_post" | "1d" | "7d" | "30d" | "forever";
+  /** Chats (the conversational video editor) for this brand. Absent = on (lib/brands/chats.ts). */
+  chatsEnabled?: boolean;
+  /** Folder-import paths of assets deleted for good; the importer does not bring them back (lib/assets/import-skip.ts). Newest last, at most 20,000. */
+  importSkipPaths?: string[];
+  /** MD5s (lib/assets/md5.ts) of the contents of assets deleted for good; hints only (lib/assets/import-skip.ts). Newest last, at most 20,000. */
+  importSkipHashes?: string[];
   [key: string]: unknown;
 }
 
@@ -169,3 +175,47 @@ export type JobPayload = Record<string, unknown>;
 
 // ---- analytics_snapshots.raw_json ----------------------------------------
 export type AnalyticsRaw = Record<string, unknown>;
+
+
+// ---- assets.ai_json -------------------------------------------------------
+/** What the AI said about a library asset, beyond the columns it fills (lib/assets/tagging.ts). */
+export interface AssetAiMeta {
+  /** Schema marker, so a later change of shape is detectable. */
+  v: 1;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  /** Estimated cost of tagging this asset in US dollars (all attempts). */
+  costUsd: number;
+  /** Where the AI looked: one photo, a contact sheet of video frames, or frames sent one by one. */
+  looked: "photo" | "sheet";
+  /** Which instructions and tag list made this tagging (lib/assets/tag-prompt.ts tagVersion); a re-tag skips what is current. */
+  promptVersion?: string;
+  /** What the AI itself wrote, kept so a re-tag overwrites only fields a person has not edited since. */
+  title?: string;
+  caption?: string;
+  aiTags?: string[];
+  /** Tags a person chose on purpose (even ones the AI also gave): a re-tag keeps them. */
+  userTags?: string[];
+  /** Shot attributes (shotType, motion, setting, people, timeOfDay) a person set by hand: a re-tag keeps their values. */
+  editedFields?: string[];
+  usabilityStatus?: string;
+  usabilityScore?: number;
+  /** When a failure of this asset was put in an error email (lib/assets/tagging-alerts.ts); absent = not yet reported. */
+  alertedAt?: string;
+  /** Terms the AI says the tag list is missing; never stored in `tags`. */
+  suggestedTags?: string[];
+  shotType?: string | null;
+  motion?: string | null;
+  setting?: string | null;
+  people?: string | null;
+  timeOfDay?: string | null;
+  facesVisible?: "true" | "false" | "partial" | "unknown";
+  useCases?: string[];
+  usabilityBreakdown?: { sharpness: number; exposure: number; composition: number; brandSuitability: number };
+  agentNotes?: string;
+  /** Finished videos only (lib/assets/finished.ts): the cut this is and the library clips it was made from. Such an asset has no AI fields. */
+  finishedFrom?: { key: string; origin: "cloud" | "local"; sourceAssetIds?: string[]; clipCount?: number; jobId?: string; cutId?: string; conversationId?: string; draftId?: string };
+  /** Set when the model's answer needed corrections (values outside the vocabulary were dropped). */
+  validationNotes?: string;
+}

@@ -43,7 +43,7 @@ export interface DrilldownData {
     role: "primary" | "cover" | "b_roll";
     asset: {
       id: string;
-      kind: "video" | "image" | "audio" | "graphic";
+      kind: "video" | "image" | "audio" | "graphic" | "logo";
       storageUrl: string;
       thumbnailUrl: string | null;
     };

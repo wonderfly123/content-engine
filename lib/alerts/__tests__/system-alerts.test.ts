@@ -25,12 +25,14 @@ function makeDb(seed: {
   posts: Row[];
   edits?: Row[];
   clips?: Row[];
+  tagging?: Row[];
 }): { select: () => unknown } {
   return {
     select(cols: Record<string, unknown> = {}) {
       // Detect source by a column key unique to each branch.
       let bucket: Row[];
-      if ("editError" in cols) bucket = seed.edits ?? [];
+      if ("describeStatus" in cols || ("label" in cols && "error" in cols)) bucket = seed.tagging ?? [];
+      else if ("editError" in cols) bucket = seed.edits ?? [];
       else if ("optimizeError" in cols) bucket = seed.clips ?? [];
       else if ("lastError" in cols) bucket = seed.jobs;
       else if ("connectedAt" in cols && "status" in cols) bucket = seed.conns;
@@ -198,5 +200,12 @@ describe("listSystemAlerts", () => {
     expect(alerts.map((a) => a.id)).toEqual(["edit_failed:e1", "clip_not_shrunk:m1"]);
     expect(alerts[0]).toMatchObject({ kind: "edit_failed", detail: "The editor could not run (CLIJSONDecodeError).", entityId: "t1" });
     expect(alerts[1]).toMatchObject({ kind: "clip_not_shrunk", title: "IMG_1.mov was kept at full size", detail: "Optimizing took too long." });
+  });
+
+  it("lists library uploads whose tagging failed, with the recorded reason", async () => {
+    const now = new Date();
+    const db = makeDb({ jobs: [], conns: [], posts: [], tagging: [{ id: "a1", brandId: "b1", label: "Cart setup", error: "No frames could be made for this video.", createdAt: now }] });
+    const alerts = await listSystemAlerts({ brandId: "b1", db: db as never });
+    expect(alerts).toEqual([expect.objectContaining({ id: "tagging_failed:a1", kind: "tagging_failed", brandId: "b1", entityId: "a1", detail: "Cart setup: No frames could be made for this video." })]);
   });
 });

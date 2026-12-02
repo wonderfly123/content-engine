@@ -1,115 +1,137 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { CalendarDays, Loader2, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { UploadZone } from "@/components/assets/upload-zone";
 import { AssetGrid } from "@/components/assets/asset-grid";
 import { AssetFilterBar } from "@/components/assets/asset-filter-bar";
-import type { AssetRow } from "@/components/assets/asset-card";
+import { AssetFacetPanel } from "@/components/assets/asset-facet-panel";
+import { AssetSelectionBar } from "@/components/assets/asset-selection-bar";
+import { useSelection } from "@/components/assets/use-selection";
+import { AssetSearchBar } from "@/components/assets/asset-search-bar";
+import { useAssetLibrary } from "@/components/assets/use-asset-library";
 import { useBrandStore } from "@/lib/stores/brand-store";
-import type { AssetKind } from "@/lib/db/enums";
+import { DEFAULT_FILTERS, activeFilterCount, parseFilters, toUrlParams, type AssetFilters } from "./filters";
 
 export default function AssetsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+      <Library />
+    </Suspense>
+  );
+}
+
+function Library() {
   const brand = useBrandStore((s) => s.active);
-  const [tab, setTab] = useState<"library" | "pending">("library");
-  const [assets, setAssets] = useState<AssetRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [kind, setKind] = useState<AssetKind | null>(null);
-  const [search, setSearch] = useState("");
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const brandsLoaded = useBrandStore((s) => s.loaded);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const [uploadOpen, setUploadOpen] = useState(false);
 
+  const filters = useMemo(() => parseFilters(new URLSearchParams(searchParams.toString())), [searchParams]);
+  const query = useMemo(() => toUrlParams(filters).toString(), [filters]);
+  const lib = useAssetLibrary(brand?.id, filters);
+
+  // Every change rewrites the URL (a view can be shared or reloaded); the data follows the URL.
+  const update = useCallback(
+    (patch: Partial<AssetFilters>) => {
+      const next = toUrlParams({ ...filters, ...patch }).toString();
+      router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
+    },
+    [filters, pathname, router],
+  );
+  const clear = useCallback(() => update({ ...DEFAULT_FILTERS, sort: filters.sort }), [update, filters.sort]);
+  const setSearch = useCallback((search: string) => update({ search }), [update]);
+
+  // Selection: kept while more pages load, cleared when the filters change.
+  const orderedIds = useMemo(() => lib.assets.map((a) => a.id), [lib.assets]);
+  const sel = useSelection(orderedIds, query);
+  const onSelect = useCallback((a: { id: string }, shift: boolean) => sel.select(a.id, shift), [sel]);
+  const selectedAssets = useMemo(() => lib.assets.filter((a) => sel.selected.has(a.id)), [lib.assets, sel.selected]);
+
+  // Infinite scroll: ask for the next page when the end of the grid nears the screen.
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { hasMore, isFetchingMore, loadMore } = lib;
   useEffect(() => {
-    if (!brand) return;
-    let cancelled = false;
-    setLoading(true);
-    const params = new URLSearchParams({ brandId: brand.id });
-    if (tab === "pending") params.set("pending", "true");
-    fetch(`/api/assets?${params.toString()}`)
-      .then(async (r) => (r.ok ? r.json() : { assets: [] }))
-      .then((d: { assets: AssetRow[] }) => {
-        if (!cancelled) setAssets(d.assets);
-      })
-      .catch(() => {
-        if (!cancelled) setAssets([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [brand, tab, reloadToken]);
+    const el = sentinel.current;
+    if (!el || !hasMore) return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && !isFetchingMore && loadMore(), { rootMargin: "800px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, isFetchingMore, loadMore, lib.assets.length]);
 
-  const allTags = useMemo(() => {
-    const set = new Set<string>();
-    assets.forEach((a) => a.tags.forEach((t) => set.add(t)));
-    return Array.from(set).sort();
-  }, [assets]);
+  if (!brand) return <p className="text-sm text-muted-foreground">{brandsLoaded ? "No brand selected." : "Loading…"}</p>;
 
-  const filtered = useMemo(() => {
-    return assets.filter((a) => {
-      if (kind && a.kind !== kind) return false;
-      if (selectedTag && !a.tags.includes(selectedTag)) return false;
-      if (
-        search &&
-        !a.label.toLowerCase().includes(search.toLowerCase())
-      )
-        return false;
-      return true;
-    });
-  }, [assets, kind, selectedTag, search]);
-
-  if (!brand) {
-    return <p className="text-sm text-muted-foreground">No brand selected.</p>;
-  }
+  const filtering = activeFilterCount(filters) > 0;
+  const empty = filtering ? "No assets match these filters." : "No assets in the library yet. Upload some to get started.";
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Assets</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Brand-scoped media library. Upload, tag, and attach to drafts.
-        </p>
+    <div className="mx-auto max-w-[1600px] space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Assets</h2>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline">
+            <Link href="/assets/events">
+              <CalendarDays className="mr-1.5 h-4 w-4" aria-hidden />
+              Events
+            </Link>
+          </Button>
+          <Button variant={uploadOpen ? "secondary" : "outline"} aria-expanded={uploadOpen} onClick={() => setUploadOpen((o) => !o)}>
+            <Upload className="mr-1.5 h-4 w-4" aria-hidden />
+            Upload
+          </Button>
+        </div>
       </div>
 
-      <UploadZone
-        brandId={brand.id}
-        onUploaded={() => setReloadToken((n) => n + 1)}
-      />
+      {uploadOpen && <UploadZone brandId={brand.id} onUploaded={() => void queryClient.invalidateQueries({ queryKey: ["assets"] })} />}
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "library" | "pending")}>
-        <TabsList>
-          <TabsTrigger value="library">Library</TabsTrigger>
-          <TabsTrigger value="pending">Pending</TabsTrigger>
-        </TabsList>
+      <AssetSearchBar value={filters.search} onChange={setSearch} />
 
-        <TabsContent value="library" className="space-y-4">
-          <AssetFilterBar
-            kind={kind}
-            onKindChange={setKind}
-            search={search}
-            onSearchChange={setSearch}
-            tags={allTags}
-            selectedTag={selectedTag}
-            onTagChange={setSelectedTag}
-          />
-          <AssetGrid
-            assets={filtered}
-            emptyMessage={loading ? "Loading…" : "No assets in library yet."}
-          />
-        </TabsContent>
-
-        <TabsContent value="pending" className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Assets uploaded but not yet attached to any draft.
-          </p>
-          <AssetGrid
-            assets={filtered}
-            emptyMessage={loading ? "Loading…" : "Nothing pending."}
-          />
-        </TabsContent>
-      </Tabs>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <AssetFacetPanel facets={lib.facets} filters={filters} onChange={update} onClear={clear} />
+        <div className="min-w-0 flex-1 space-y-3">
+          <AssetFilterBar filters={filters} facets={lib.facets} brandId={brand.id} onChange={update} onClear={clear} total={lib.total} shown={lib.assets.length} loading={lib.isLoading} />
+          {lib.assets.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={sel.selectAll}>
+                Select all loaded ({lib.assets.length.toLocaleString("en-US")})
+              </Button>
+              {sel.selected.size > 0 && (
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={sel.clear}>
+                  Clear
+                </Button>
+              )}
+            </div>
+          )}
+          {lib.error ? (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 p-4 text-sm text-destructive">
+              <span>{lib.error.message}</span>
+              <Button size="sm" variant="outline" onClick={lib.retry}>
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <AssetGrid assets={lib.assets} query={query} hasMore={lib.hasMore} emptyMessage={lib.isLoading ? "Loading…" : empty} selected={sel.selected} onSelect={onSelect} />
+          )}
+          {selectedAssets.length > 0 && <AssetSelectionBar brandId={brand.id} assets={selectedAssets} onClear={sel.clear} />}
+          {lib.hasMore && (
+            <div ref={sentinel} className="flex justify-center py-4">
+              <Button variant="outline" size="sm" onClick={lib.loadMore} disabled={lib.isFetchingMore}>
+                {lib.isFetchingMore && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />}
+                {lib.isFetchingMore ? "Loading…" : "Load more"}
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

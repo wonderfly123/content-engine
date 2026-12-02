@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/empty-state";
+import { useChatsEnabledFor } from "@/lib/stores/brand-store";
 
 export interface SystemAlertDTO {
   id: string;
@@ -86,9 +87,12 @@ export function AlertList({ alerts, loading }: AlertListProps) {
 }
 
 function AlertAction({ alert }: { alert: SystemAlertDTO }) {
+  const chatsOn = useChatsEnabledFor(alert.brandId);
   switch (alert.kind) {
     case "edit_failed":
     case "clip_not_shrunk":
+      // With Chats off for the brand there is no chat to open.
+      if (!chatsOn) return null;
       return (
         <Button asChild size="sm" variant="outline">
           <Link href={`/chats/${alert.entityId}`} aria-label="Open the chat">

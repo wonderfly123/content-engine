@@ -3,7 +3,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useChatsEnabled } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
+import { ChatsOffNotice } from "./chats-off";
 import { ConversationSidebar } from "./thread-list";
 
 const KEY = "nekter.conversations.listHidden";
@@ -43,6 +45,7 @@ export const useConversationListHidden = () => useContext(ListContext)?.hidden ?
  */
 export function ConversationsShell({ children }: { children: React.ReactNode }) {
   const inThread = /^\/chats\/[^/]+/.test(usePathname());
+  const chatsOn = useChatsEnabled();
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     try {
@@ -60,6 +63,9 @@ export function ConversationsShell({ children }: { children: React.ReactNode }) 
       }
       return !h;
     });
+
+  // Chats turned off for the active brand: the page says so and nothing else loads.
+  if (!chatsOn) return <ChatsOffNotice />;
 
   return (
     <ListContext.Provider value={{ hidden, toggle }}>

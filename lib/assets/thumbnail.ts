@@ -18,7 +18,7 @@ export interface ThumbnailResult {
  */
 export async function generateThumbnail(
   blobUrl: string,
-  kind: "image" | "video" | "audio" | "graphic",
+  kind: "image" | "video" | "audio" | "graphic" | "logo",
 ): Promise<ThumbnailResult> {
   if (kind === "video") {
     return {
@@ -29,7 +29,7 @@ export async function generateThumbnail(
   if (kind === "audio") {
     return { url: null, note: "no-thumbnail-for-audio" };
   }
-  // image | graphic — sharp can also handle SVG and similar via libvips
+  // image | graphic | logo — sharp can also handle SVG and similar via libvips
   try {
     const res = await fetch(blobUrl);
     if (!res.ok) {

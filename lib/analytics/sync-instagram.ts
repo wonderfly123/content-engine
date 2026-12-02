@@ -5,6 +5,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { put } from "@vercel/blob";
+import { embedLater } from "@/lib/assets/embed";
 import { db as defaultDb, schema } from "@/lib/db";
 import {
   fetchInstagramPostInsights,
@@ -108,6 +109,7 @@ export async function syncInstagramMedia(brandId: string, db: Db = defaultDb): P
           notes: "Published on Instagram outside the engine; the media itself is not stored.",
         })
         .returning({ id: schema.assets.id });
+      embedLater([asset.id]); // posted assets are searchable too (the caption is the title)
       await db.insert(schema.draftAssets).values({ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" });
       const [post] = await db
         .insert(schema.posts)

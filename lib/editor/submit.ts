@@ -13,6 +13,7 @@
 import { isClipsMessage } from "@/lib/media/rules";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, isNull, lte } from "drizzle-orm";
+import { chatsEnabled, CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { EDITOR_NOT_CONNECTED, listBrands } from "@/lib/conversations/router";
 import { activeBrands } from "@/lib/conversations/store";
 import { appUrl } from "@/lib/conversations/texting";
@@ -299,6 +300,8 @@ export interface DispatchInput {
  */
 export async function dispatchEditorJob(input: DispatchInput): Promise<EditorHandoff> {
   const { thread, brand, kind, request } = input;
+  // Last line of defence: nothing reaches the worker for a brand with Chats off, whoever asked.
+  if (!chatsEnabled(brand.settingsJson)) return { queued: false, reason: "chats disabled", reply: CHATS_OFF_MESSAGE };
   const apiKey = await getCredential(thread.workspaceId, "anthropic");
   if (!apiKey) return { queued: false, reason: "no anthropic key", reply: REPLIES.noKey };
   const clipRows = input.clips.filter((m) => isWorkspaceKey(m.r2Key, thread.workspaceId));

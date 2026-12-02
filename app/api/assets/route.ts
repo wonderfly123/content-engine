@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { and, eq, desc, sql, inArray } from "drizzle-orm";
+import { and, eq, sql, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   assets,
@@ -10,6 +10,12 @@ import {
   createAssetRequestSchema,
   listAssetsQuerySchema,
 } from "@/lib/assets/types";
+import { countAssets, facetCounts, listPage, queryObject } from "@/lib/assets/list";
+import { semanticIds } from "@/lib/assets/semantic";
+import { assetColumns } from "@/lib/assets/columns";
+import { embedLater } from "@/lib/assets/embed";
+import { vocabularyFor } from "@/lib/assets/tag-vocabulary";
+import { orientationOf } from "@/lib/assets/vocab";
 import { probeUrl } from "@/lib/assets/probe";
 import { viewable } from "@/lib/assets/viewable";
 import { storageFullBody, storageRoom } from "@/lib/limits/storage";
@@ -23,38 +29,24 @@ export const runtime = "nodejs";
 // GET /api/assets
 // ---------------------------------------------------------------------------
 export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
-  const q = Object.fromEntries(req.nextUrl.searchParams.entries());
-  const parsed = listAssetsQuerySchema.safeParse(q);
+  const parsed = listAssetsQuerySchema.safeParse(queryObject(req.nextUrl.searchParams));
   if (!parsed.success) {
     return NextResponse.json(
       { error: "invalid_query", details: parsed.error.flatten() },
       { status: 400 },
     );
   }
-  const { kind, tag, search, archived, pending } = parsed.data;
-  const { brandId } = await requireBrand(parsed.data.brandId);
+  const q = parsed.data;
+  const { brandId, slug } = await requireBrand(q.brandId);
+  // A search also looks by meaning (lib/assets/semantic.ts); null when it cannot, and then it is keyword-only.
+  const query = { ...q, brandId, semanticIds: null as string[] | null };
+  if (query.search) query.semanticIds = await semanticIds(query);
 
-  const conds = [eq(assets.brandId, brandId)];
-  if (archived === "false") conds.push(eq(assets.archived, false));
-  else if (archived === "true") conds.push(eq(assets.archived, true));
-  if (kind) conds.push(eq(assets.kind, kind));
-  if (tag) conds.push(sql`${assets.tags} && ARRAY[${tag}]::text[]`);
-  if (search) {
-    // The label, the AI's description, or any tag (e.g. "crowd", "truck loading").
-    const like = `%${search}%`;
-    conds.push(sql`(${assets.label} ILIKE ${like} OR ${assets.description} ILIKE ${like} OR EXISTS (SELECT 1 FROM unnest(${assets.tags}) t WHERE t ILIKE ${like}))`);
-  }
-  if (pending === "true") {
-    conds.push(
-      sql`${assets.id} NOT IN (SELECT ${draftAssets.assetId} FROM ${draftAssets})`,
-    );
-  }
-
-  const rows = await db
-    .select()
-    .from(assets)
-    .where(and(...conds))
-    .orderBy(desc(assets.createdAt));
+  const [rows, total, facets] = await Promise.all([
+    listPage(query),
+    countAssets(query),
+    query.facets === "true" ? facetCounts(query, vocabularyFor(slug)) : Promise.resolve(undefined),
+  ]);
 
   // Annotate each asset with usage count (cheap second query)
   const ids = rows.map((r) => r.id);
@@ -72,7 +64,14 @@ export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
   }
 
   const enriched = rows.map((r) => ({ ...viewable(r), usageCount: usage[r.id] ?? 0 }));
-  return NextResponse.json({ assets: enriched });
+  return NextResponse.json({
+    assets: enriched,
+    total,
+    limit: query.limit,
+    offset: query.offset,
+    hasMore: query.offset + rows.length < total,
+    ...(facets ? { facets } : {}),
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -143,11 +142,13 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
         : null,
       width: probed.width ?? null,
       height: probed.height ?? null,
+      orientation: orientationOf(probed.width, probed.height),
       mimeType,
       sizeBytes: probed.sizeBytes,
       source: "uploaded",
     })
-    .returning();
+    .returning(assetColumns);
+  embedLater([inserted.id]);
 
   // 4) Optional draft_assets insert
   let attached = false;

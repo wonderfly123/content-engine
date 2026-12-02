@@ -12,7 +12,9 @@
  * (a Salesmsg text for a text, the API response for the app).
  */
 import { createHash } from "node:crypto";
-import { AccessError, listMemberships } from "@/lib/auth/workspace";
+import { CHATS_DISABLED, chatsOffBrandIds } from "@/lib/auth/chats";
+import { AccessError, listMemberships, membershipReachesRecord } from "@/lib/auth/workspace";
+import { CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ConversationKind, MessageChannel } from "@/lib/db/enums";
@@ -155,8 +157,15 @@ export async function handleInbound(input: InboundInput): Promise<InboundResult>
   const seen = await duplicateOf(input.providerMessageId);
   if (seen) return seen;
 
-  const allowed = input.allowedBrandIds;
-  const brands = (await activeBrands(input.workspaceId)).filter((b) => !allowed || allowed.includes(b.id));
+  // Only brands the sender's membership reaches (a staff member's brand list) are ever offered or reached.
+  const membership = (await listMemberships(input.userId)).find((m) => m.workspaceId === input.workspaceId);
+  if (!membership) throw new AccessError(404, "Not found.");
+  const allowed = membership.brandIds === null ? input.allowedBrandIds : (input.allowedBrandIds ?? membership.brandIds).filter((id) => membership.brandIds!.includes(id));
+  const candidates = (await activeBrands(input.workspaceId)).filter((b) => !allowed || allowed.includes(b.id));
+  // Brands with Chats off are never offered, never reached and never written to (their threads are kept as they are).
+  const off = await chatsOffBrandIds(candidates.map((b) => b.id));
+  const brands = candidates.filter((b) => !off.has(b.id));
+  if (candidates.length > 0 && brands.length === 0) return { conversationId: null, reply: CHATS_OFF_MESSAGE };
   const single = brands.length === 1 ? brands[0].id : null;
   let target: ConversationRow | null;
   // Open threads for brands the number has been turned off for are closed, never written to.
@@ -164,8 +173,12 @@ export async function handleInbound(input: InboundInput): Promise<InboundResult>
   let open: ConversationRow[] = [];
   if (input.threadId) {
     target = await getThread(input.threadId, input.workspaceId);
+    if (target && !membershipReachesRecord(membership, { brandId: target.brandId, madeBy: target.startedBy }, input.userId)) throw new AccessError(404, "Not found.");
+    if (target?.brandId && (await chatsOffBrandIds([target.brandId])).has(target.brandId)) throw new AccessError(403, CHATS_DISABLED);
   } else {
-    const all = await findOpenThreads(input.workspaceId, input.userId);
+    const found = await findOpenThreads(input.workspaceId, input.userId);
+    const threadOff = await chatsOffBrandIds([...new Set(found.map((t) => t.brandId).filter((id): id is string => !!id))]);
+    const all = found.filter((t) => !(t.brandId && threadOff.has(t.brandId)));
     offBrand = allowed ? all.filter((t) => t.brandId && !allowed.includes(t.brandId)) : [];
     // Campaign chats are app only (lib/campaigns/chat.ts): a text never lands in one.
     open = all.filter((t) => !offBrand.includes(t) && t.kind !== "campaign");
@@ -312,7 +325,10 @@ export async function handleIncomingText(input: IncomingText): Promise<string | 
       (b) => [b.id, b.workspaceId],
     ),
   );
-  const workspaceId = brandIds.map((id) => workspaceOf.get(id)).find((ws) => ws && memberships.some((m) => m.workspaceId === ws));
+  // A brand with Chats off is the last one picked: texts only land there to be told it is off.
+  const off = await chatsOffBrandIds(brandIds);
+  const ordered = [...brandIds.filter((id) => !off.has(id)), ...brandIds.filter((id) => off.has(id))];
+  const workspaceId = ordered.map((id) => workspaceOf.get(id)).find((ws) => ws && memberships.some((m) => m.workspaceId === ws));
   if (!workspaceId) return keyword ? null : unknownNumberReply(phone, NO_BRAND_REPLY);
   const result = await handleInbound({
     workspaceId,

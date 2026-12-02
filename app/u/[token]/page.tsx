@@ -4,6 +4,8 @@
  * (lib/conversations/upload-link.ts). Phone-first: one button to pick clips, progress per clip.
  */
 import type { Metadata } from "next";
+import { CHATS_DISABLED } from "@/lib/auth/chats";
+import { CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { AccessError } from "@/lib/auth/workspace";
 import { requireUploadLink } from "@/lib/conversations/upload-link";
 import { UploadLinkClient } from "./upload-link-client";
@@ -27,6 +29,7 @@ export default async function UploadLinkPage({ params }: { params: Promise<{ tok
     access = await requireUploadLink(token);
   } catch (err) {
     if (!(err instanceof AccessError)) throw err;
+    if (err.message === CHATS_DISABLED) return <Message title={CHATS_OFF_MESSAGE} body="Ask the person who runs the brand." />;
     return err.status === 403 ? (
       <Message title="This link has expired" body={'Text "new reel" or "new story" to get a fresh one.'} />
     ) : (
