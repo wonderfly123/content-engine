@@ -7,12 +7,13 @@ import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Access } from "@/lib/auth/access";
 import { callRoute } from "@/app/api/__tests__/separation/call";
+import * as schema from "@/lib/db/schema";
 import { seedWorkspace, tableNames, type TestDb } from "@/app/api/__tests__/separation/world";
 
 const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
   process.env.TOKEN_ENCRYPTION_KEY ??= "0000000000000000000000000000000000000000000000000000000000000000";
-  return { current: null as unknown, users: new Map<string, { id: string; email: string; created_at: string; app_metadata: Record<string, unknown>; user_metadata: Record<string, unknown> }>() };
+  return { current: null as unknown, failDelete: false, users: new Map<string, { id: string; email: string; created_at: string; app_metadata: Record<string, unknown>; user_metadata: Record<string, unknown> }>() };
 });
 
 vi.mock("@/lib/db", async () => {
@@ -27,6 +28,11 @@ vi.mock("@/lib/supabase/server", () => ({
       admin: {
         listUsers: async () => ({ data: { users: [...state.users.values()] }, error: null }),
         getUserById: async (id: string) => ({ data: { user: state.users.get(id) ?? null }, error: state.users.has(id) ? null : { message: "not found" } }),
+        deleteUser: async (id: string) => {
+          if (state.failDelete) return { error: { message: "down" } };
+          state.users.delete(id);
+          return { error: null };
+        },
         updateUserById: async (id: string, patch: { app_metadata: Record<string, unknown> }) => {
           state.users.get(id)!.app_metadata = patch.app_metadata;
           return { error: null };
@@ -58,6 +64,7 @@ beforeEach(async () => {
   await db.execute(sql.raw(`truncate table ${names} cascade`));
   workspaceId = (await seedWorkspace(db, "Admin", ADMIN)).workspaceId;
   state.current = me;
+  state.failDelete = false;
   state.users = new Map();
   add(ADMIN, "admin@example.test", { ce_role: "admin", ce_status: "active" });
   add(ACTIVE, "active@example.test", { ce_role: "user", ce_status: "active" });
@@ -123,5 +130,51 @@ describe("the other actions", () => {
   it("keeps the self-lockout protections", async () => {
     expect((await call("PATCH", { id: ADMIN, action: "disable" })).status).toBe(400);
     expect((await call("PATCH", { id: ADMIN, action: "make_user" })).status).toBe(400);
+  });
+});
+
+describe("delete", () => {
+  const GONE = "00000000-0000-4000-8000-0000000000e1";
+  beforeEach(() => add(GONE, "gone@example.test", { ce_role: "user", ce_status: "disabled" }));
+
+  it("deletes a disabled person, and the list no longer shows them", async () => {
+    await db.insert(schema.workspaceMembers).values({ workspaceId, userId: GONE, role: "staff", brandIds: null });
+    const res = await call("PATCH", { id: GONE, action: "delete" });
+    expect(res.status).toBe(200);
+    expect(res.body.users!.some((u) => u.id === GONE)).toBe(false);
+    expect(state.users.has(GONE)).toBe(false);
+    expect((await db.execute(sql`select 1 from workspace_members where user_id = ${GONE}`)).rows).toHaveLength(0);
+  });
+  it("refuses someone who is not disabled", async () => {
+    const res = await call("PATCH", { id: ACTIVE, action: "delete" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("Disable them first.");
+    expect(state.users.has(ACTIVE)).toBe(true);
+  });
+  it("refuses deleting yourself", async () => {
+    expect((await call("PATCH", { id: ADMIN, action: "delete" })).status).toBe(400);
+    expect(state.users.has(ADMIN)).toBe(true);
+  });
+  it("answers 409 when their workspace still has brands, and deletes nothing", async () => {
+    const [ws] = await db.insert(schema.workspaces).values({ name: "Gone workspace" }).returning();
+    await db.insert(schema.workspaceMembers).values({ workspaceId: ws.id, userId: GONE, role: "owner" });
+    await db.insert(schema.brands).values({ workspaceId: ws.id, name: "Keepers", slug: "keepers", status: "active" });
+    const res = await call("PATCH", { id: GONE, action: "delete" });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain("still has brands (Keepers)");
+    expect(state.users.has(GONE)).toBe(true);
+  });
+  it("can be pressed again after the account delete failed", async () => {
+    state.failDelete = true;
+    expect((await call("PATCH", { id: GONE, action: "delete" })).status).toBe(400);
+    expect(state.users.has(GONE)).toBe(true);
+    state.failDelete = false;
+    expect((await call("PATCH", { id: GONE, action: "delete" })).status).toBe(200);
+    expect(state.users.has(GONE)).toBe(false);
+  });
+  it("answers 403 to a non-admin, before touching anything", async () => {
+    state.current = null;
+    expect((await call("PATCH", { id: GONE, action: "delete" })).status).toBe(403);
+    expect(state.users.has(GONE)).toBe(true);
   });
 });

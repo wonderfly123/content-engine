@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApproveDialog } from "@/components/admin/approve-dialog";
+import { DeletePersonDialog } from "@/components/admin/delete-person-dialog";
 import { fetchPeople, fetchWorkspaces, patchPeople, PEOPLE_KEY, WORKSPACES_KEY, type ApproveChoice } from "@/components/admin/people-api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +13,7 @@ import type { AdminUser } from "@/app/api/admin/users/route";
 const STATUS_LABEL: Record<AdminUser["status"], string> = { waiting: "Waiting for approval", pending: "Not set up yet", active: "Active", disabled: "Disabled" };
 const METHOD: Record<string, string> = { google: "Google", email: "Email" };
 
-function Row({ u, busy, onApprove, onChange }: { u: AdminUser; busy: boolean; onApprove: () => void; onChange: (action: "disable" | "make_admin" | "make_user") => void }) {
+function Row({ u, busy, onApprove, onDelete, onChange }: { u: AdminUser; busy: boolean; onApprove: () => void; onDelete: () => void; onChange: (action: "disable" | "make_admin" | "make_user") => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -36,6 +37,7 @@ function Row({ u, busy, onApprove, onChange }: { u: AdminUser; busy: boolean; on
           </>
         )}
         {u.status === "disabled" && <Button size="sm" onClick={onApprove} disabled={busy}>Re-enable</Button>}
+        {u.status === "disabled" && !u.isYou && <Button size="sm" variant="ghost" className="text-destructive" onClick={onDelete} disabled={busy}>Delete</Button>}
         {u.status === "active" && !u.isYou && u.role === "user" && <Button size="sm" variant="outline" onClick={() => onChange("make_admin")} disabled={busy}>Make admin</Button>}
         {u.status === "active" && !u.isYou && u.role === "admin" && <Button size="sm" variant="outline" onClick={() => onChange("make_user")} disabled={busy}>Remove admin</Button>}
         {(u.status === "active" || u.status === "pending") && !u.isYou && <Button size="sm" variant="ghost" onClick={() => onChange("disable")} disabled={busy}>Disable</Button>}
@@ -44,12 +46,13 @@ function Row({ u, busy, onApprove, onChange }: { u: AdminUser; busy: boolean; on
   );
 }
 
-/** Admin: everyone who signed in. Make someone admin, disable them, or re-enable them (which picks their role and where they work). */
+/** Admin: everyone who signed in. Make someone admin, disable them, re-enable them (which picks their role and where they work), or delete someone who is disabled. */
 export default function AdminPeoplePage() {
   const qc = useQueryClient();
   const people = useQuery({ queryKey: PEOPLE_KEY, queryFn: fetchPeople, refetchInterval: 60_000 });
   const workspaces = useQuery({ queryKey: WORKSPACES_KEY, queryFn: fetchWorkspaces });
   const [approving, setApproving] = useState<AdminUser | null>(null);
+  const [deleting, setDeleting] = useState<AdminUser | null>(null);
 
   const change = useMutation({
     mutationFn: patchPeople,
@@ -58,7 +61,8 @@ export default function AdminPeoplePage() {
       // A new workspace or member changes the workspace list too.
       qc.invalidateQueries({ queryKey: WORKSPACES_KEY });
       setApproving(null);
-      toast.success(v.action === "approve" ? "Approved" : v.action === "disable" ? "Declined" : "Updated");
+      setDeleting(null);
+      toast.success(v.action === "approve" ? "Approved" : v.action === "disable" ? "Declined" : v.action === "delete" ? "Deleted" : "Updated");
     },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -80,10 +84,12 @@ export default function AdminPeoplePage() {
         <CardContent className="flex flex-col divide-y">
           {!people.isLoading && rows.length === 0 && <p className="py-3 text-sm text-muted-foreground">Nobody yet.</p>}
           {rows.map((u) => (
-            <Row key={u.id} u={u} busy={change.isPending} onApprove={() => setApproving(u)} onChange={run(u.id)} />
+            <Row key={u.id} u={u} busy={change.isPending} onApprove={() => setApproving(u)} onDelete={() => setDeleting(u)} onChange={run(u.id)} />
           ))}
         </CardContent>
       </Card>
+
+      <DeletePersonDialog person={deleting} busy={change.isPending} onClose={() => setDeleting(null)} onDelete={() => deleting && change.mutate({ id: deleting.id, action: "delete" })} />
 
       <ApproveDialog
         person={approving}

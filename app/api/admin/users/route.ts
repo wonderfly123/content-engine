@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { ROLE_KEY, STATUS_KEY, WAITING_SINCE_KEY, storedStatus, type Role, type Status } from "@/lib/auth/access";
 import { approveSchema, approveUser, type ApproveAdmin } from "@/lib/auth/approve";
+import { DELETE_SELF, deletePerson, deleteSchema, type DeleteAdmin } from "@/lib/auth/delete-person";
 import { MemberError } from "@/lib/auth/members";
 import { requireAdmin } from "@/lib/auth/session";
 import { AccessError, guard } from "@/lib/auth/workspace";
@@ -69,7 +70,8 @@ const simpleSchema = z.object({
   action: z.enum(["disable", "make_admin", "make_user"]),
 });
 // "approve" carries the role and where the person goes; declining a request is "disable".
-const patchSchema = z.union([approveSchema, simpleSchema]);
+// "delete" removes a person who is already disabled (lib/auth/delete-person.ts).
+const patchSchema = z.union([approveSchema, deleteSchema, simpleSchema]);
 
 function supabaseApproveAdmin(admin: Awaited<ReturnType<typeof getAdmin>>): ApproveAdmin {
   return {
@@ -81,6 +83,21 @@ function supabaseApproveAdmin(admin: Awaited<ReturnType<typeof getAdmin>>): Appr
     async setAppMetadata(userId, appMetadata) {
       const { error } = await admin.auth.admin.updateUserById(userId, { app_metadata: appMetadata });
       if (error) throw error;
+    },
+  };
+}
+
+function supabaseDeleteAdmin(admin: Awaited<ReturnType<typeof getAdmin>>): DeleteAdmin {
+  const gone = (e: { status?: number; code?: string }) => e.status === 404 || e.code === "user_not_found";
+  return {
+    async getUser(userId) {
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      if (error && !gone(error)) throw error;
+      return data?.user ?? null;
+    },
+    async deleteUser(userId) {
+      const { error } = await admin.auth.admin.deleteUser(userId);
+      if (error && !gone(error)) throw error;
     },
   };
 }
@@ -100,6 +117,7 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { id, action } = parsed.data;
+  if (id === me.userId && action === "delete") return NextResponse.json({ error: DELETE_SELF }, { status: 400 });
   // An admin cannot lock themselves out or strip their own admin role.
   if (id === me.userId && (action === "disable" || action === "make_user")) {
     return NextResponse.json({ error: "You can't remove your own access. Ask another admin." }, { status: 400 });
@@ -108,6 +126,10 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
     const admin = await getAdmin();
     if (parsed.data.action === "approve") {
       await approveUser(parsed.data, supabaseApproveAdmin(admin));
+      return NextResponse.json({ users: await listAll(me.userId) });
+    }
+    if (parsed.data.action === "delete") {
+      await deletePerson(parsed.data, me.userId, supabaseDeleteAdmin(admin));
       return NextResponse.json({ users: await listAll(me.userId) });
     }
     const { data, error } = await admin.auth.admin.getUserById(id);

@@ -39,6 +39,12 @@ export const routes: RouteAttack[] = [
     build: (victim) => ({ body: { id: victim.user.userId, action: "disable" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
+  {
+    route: "app/api/admin/users/route.ts",
+    method: "PATCH",
+    build: (victim) => ({ body: { id: victim.user.userId, action: "delete" } }),
+    skipOwnerControl: ADMIN_ONLY,
+  },
   { route: "app/api/admin/workspaces/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
     route: "app/api/admin/workspaces/route.ts",
