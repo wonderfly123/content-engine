@@ -4,19 +4,14 @@
  */
 import "server-only";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ROLE_KEY, STATUS_KEY } from "./access";
 import { provisionUser, type UserAdmin } from "./provision";
 import { safeNext } from "./return-path";
-import { notifyAdminsOfWaiting } from "./waiting-notice";
-
-/** Where someone who is waiting for approval goes, whatever page they asked for. */
-export const WAITING_PATH = "/pending";
 
 function supabaseUserAdmin(): UserAdmin {
   const admin = createAdminClient();
-  /** The email of every active admin. */
+  /** The email of every active admin (their count decides who is the first account). */
   async function activeAdmins(): Promise<string[]> {
     const out: string[] = [];
     for (let page = 1; page <= 50; page++) {
@@ -31,9 +26,6 @@ function supabaseUserAdmin(): UserAdmin {
     async countActiveAdmins() {
       return (await activeAdmins()).length;
     },
-    async activeAdminEmails() {
-      return (await activeAdmins()).filter(Boolean);
-    },
     async getAppMetadata(userId) {
       const { data, error } = await admin.auth.admin.getUserById(userId);
       if (error || !data.user) throw error ?? new Error("user not found");
@@ -46,11 +38,10 @@ function supabaseUserAdmin(): UserAdmin {
   };
 }
 
-
 /**
  * Returns the path to send the user to (it may carry a query string), or null when set-up failed.
- * Someone waiting for approval always goes to the waiting page: a saved return path (the Claude
- * consent page, say) is dropped, and after they are approved they simply start again.
+ * A brand-new account with a workspace of its own starts at onboarding; someone who joined a
+ * workspace by invitation, and everyone else, goes where they were headed.
  */
 export async function finishSignIn(supabase: SupabaseClient, user: User, next: string | null): Promise<string | null> {
   try {
@@ -59,13 +50,6 @@ export async function finishSignIn(supabase: SupabaseClient, user: User, next: s
     // sign-in, not only when something changed: a token that is older than the stored status would
     // otherwise send the person round /auth/welcome again.
     await supabase.auth.refreshSession();
-    // A new person is waiting: tell the admins (once), after the redirect has gone out so a slow
-    // mailbox never holds up or fails the sign-up.
-    if (result.joinedWaiting) {
-      const admin = supabaseUserAdmin();
-      after(() => notifyAdminsOfWaiting(user, admin));
-    }
-    if (result.waiting) return WAITING_PATH;
     // A brand-new account has no brand yet: start with adding one.
     return result.isNew ? "/onboarding" : safeNext(next);
   } catch (err) {

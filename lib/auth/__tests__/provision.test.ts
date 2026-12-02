@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { tableNames, type TestDb } from "@/app/api/__tests__/separation/world";
+import { seedWorkspace, tableNames, type TestDb } from "@/app/api/__tests__/separation/world";
 
 vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
@@ -12,6 +12,9 @@ vi.mock("@/lib/db", async () => {
   return { ...actual, db: await makeTestDb() };
 });
 
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
+
+import * as schema from "@/lib/db/schema";
 import { ensureWorkspace, provisionUser, type UserAdmin } from "../provision";
 
 let db: TestDb;
@@ -22,7 +25,6 @@ function fakeAdmin(existingAdmins: number, stored: Record<string, Record<string,
   const writes: Array<{ userId: string; meta: Record<string, unknown> }> = [];
   const admin: UserAdmin = {
     countActiveAdmins: async () => existingAdmins,
-    activeAdminEmails: async () => ["admin@example.test"],
     getAppMetadata: async (userId) => ({ ...(stored[userId] ?? {}) }),
     setAppMetadata: async (userId, meta) => {
       writes.push({ userId, meta });
@@ -41,38 +43,59 @@ beforeEach(async () => {
 const members = async () => (await db.execute(sql`select user_id from workspace_members`)).rows;
 
 describe("first sign-in", () => {
-  it("puts a new person in waiting: user role, an explicit waiting status, and no workspace", async () => {
+  it("makes a new person active at once: user role, their own workspace as owner, and onboarding next", async () => {
     const { admin, writes } = fakeAdmin(1);
     const result = await provisionUser({ id: USER, email: "sam@example.test" }, admin);
-    expect(result).toEqual({ refreshSession: true, isNew: false, waiting: true, joinedWaiting: true });
+    expect(result).toEqual({ refreshSession: true, isNew: true, invited: false });
     expect(writes).toHaveLength(1);
-    expect(writes[0]).toMatchObject({ userId: USER, meta: { ce_role: "user", ce_status: "waiting", ce_waiting_since: expect.any(String) } });
-    expect(await count("workspaces")).toBe(0);
-    expect(await members()).toEqual([]);
+    expect(writes[0]).toEqual({ userId: USER, meta: { ce_role: "user", ce_status: "active" } });
+    expect(await count("workspaces")).toBe(1);
+    expect((await db.execute(sql`select role from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "owner" }]);
   });
 
-  it("does not write or notify again when a waiting person signs in once more", async () => {
+  it("does not write again when the same person signs in once more", async () => {
     const { admin, writes } = fakeAdmin(1);
     await provisionUser({ id: USER, email: "sam@example.test" }, admin);
-    const again = await provisionUser({ id: USER, email: "sam@example.test", app_metadata: { ce_role: "user", ce_status: "waiting" } }, admin);
-    expect(again).toEqual({ refreshSession: false, isNew: false, waiting: true, joinedWaiting: false });
+    const again = await provisionUser({ id: USER, email: "sam@example.test", app_metadata: { ce_role: "user", ce_status: "active" } }, admin);
+    expect(again).toEqual({ refreshSession: false, isNew: false, invited: false });
     expect(writes).toHaveLength(1);
-    expect(await count("workspaces")).toBe(0);
+    expect(await count("workspaces")).toBe(1);
   });
 
-  it("marks a person waiting only once when two sign-ins land at once, even with a stale token copy", async () => {
+  it("sets a person up only once when two sign-ins land at once, even with a stale token copy", async () => {
     const { admin, writes } = fakeAdmin(1);
     const user = { id: USER, email: "sam@example.test" };
     const results = await Promise.all([provisionUser(user, admin), provisionUser(user, admin), provisionUser(user, admin)]);
-    expect(results.filter((r) => r.joinedWaiting)).toHaveLength(1);
     expect(writes).toHaveLength(1);
+    expect(results.filter((r) => r.isNew)).toHaveLength(1);
+    expect(await count("workspaces")).toBe(1);
+  });
+
+  it("lets in an account still marked waiting as a new sign-up: active, its role kept, the waiting marks cleared, a workspace of its own", async () => {
+    const stored = { [USER]: { ce_role: "user", ce_status: "waiting", ce_waiting_since: "2026-12-02T00:00:00Z", ce_admins_emailed_at: "2026-12-02T00:00:01Z", provider: "google" } };
+    const { admin, writes } = fakeAdmin(1, stored);
+    const result = await provisionUser({ id: USER, email: "sam@example.test", app_metadata: stored[USER] }, admin);
+    expect(result).toEqual({ refreshSession: true, isNew: true, invited: false });
+    expect(writes[0].meta).toEqual({ ce_role: "user", ce_status: "active", provider: "google" });
+    expect(await count("workspaces")).toBe(1);
+  });
+
+  it("lets a waiting account in through its invite instead, with no workspace of its own", async () => {
+    const owner = await seedWorkspace(db, "Owner", "00000000-0000-4000-8000-0000000000cc");
+    await db.insert(schema.workspaceInvites).values({ workspaceId: owner.workspaceId, email: "sam@example.test", brandIds: [owner.brandId], invitedBy: owner.user.userId });
+    const stored = { [USER]: { ce_role: "user", ce_status: "waiting" } };
+    const { admin } = fakeAdmin(1, stored);
+    const result = await provisionUser({ id: USER, email: "Sam@Example.test", email_confirmed_at: "2026-12-02T00:00:00Z", app_metadata: stored[USER] }, admin);
+    expect(result).toEqual({ refreshSession: true, isNew: false, invited: true });
+    expect(await count("workspaces")).toBe(1);
+    expect((await db.execute(sql`select role, brand_ids from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "staff", brand_ids: [owner.brandId] }]);
   });
 
   it("makes the very first account the platform admin, active, with a workspace", async () => {
     const { admin, writes } = fakeAdmin(0);
     const result = await provisionUser({ id: USER, email: "first@example.test" }, admin);
     expect(writes[0].meta).toEqual({ ce_role: "admin", ce_status: "active" });
-    expect(result).toEqual({ refreshSession: true, isNew: true, waiting: false, joinedWaiting: false });
+    expect(result).toEqual({ refreshSession: true, isNew: true, invited: false });
     expect(await count("workspaces")).toBe(1);
   });
 
@@ -83,7 +106,7 @@ describe("first sign-in", () => {
     await ensureWorkspace(active);
     const before = (await db.execute(sql`select workspace_id, role from workspace_members where user_id = ${USER}`)).rows;
     const again = await provisionUser(active, admin);
-    expect(again).toEqual({ refreshSession: false, isNew: false, waiting: false, joinedWaiting: false });
+    expect(again).toEqual({ refreshSession: false, isNew: false, invited: false });
     expect(writes).toEqual([]);
     expect(await count("workspaces")).toBe(1);
     expect((await db.execute(sql`select workspace_id, role from workspace_members where user_id = ${USER}`)).rows).toEqual(before);
@@ -94,7 +117,7 @@ describe("first sign-in", () => {
     await ensureWorkspace({ id: USER, email: "old@example.test" });
     const result = await provisionUser({ id: USER, email: "old@example.test" }, admin);
     expect(writes[0].meta).toMatchObject({ ce_role: "user", ce_status: "active" });
-    expect(result).toMatchObject({ waiting: false, joinedWaiting: false, isNew: false });
+    expect(result).toMatchObject({ isNew: false, invited: false });
     expect(await count("workspaces")).toBe(1);
   });
 
@@ -108,14 +131,14 @@ describe("first sign-in", () => {
   it("treats an unrecognised stored status as no status, instead of looping the person through set-up", async () => {
     const { admin, writes } = fakeAdmin(1);
     await provisionUser({ id: USER, email: "sam@example.test", app_metadata: { ce_status: "vip" } }, admin);
-    expect(writes[0].meta).toMatchObject({ ce_status: "waiting" });
+    expect(writes[0].meta).toMatchObject({ ce_status: "active" });
   });
 
   it("never re-enables a disabled account or changes its role, and gives it no workspace", async () => {
     const { admin, writes } = fakeAdmin(1);
     const result = await provisionUser({ id: USER, email: "sam@example.test", app_metadata: { ce_role: "user", ce_status: "disabled" } }, admin);
     expect(writes).toEqual([]);
-    expect(result).toEqual({ refreshSession: false, isNew: false, waiting: false, joinedWaiting: false });
+    expect(result).toEqual({ refreshSession: false, isNew: false, invited: false });
     expect(await count("workspaces")).toBe(0);
   });
 

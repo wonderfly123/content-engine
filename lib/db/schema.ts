@@ -118,6 +118,39 @@ export const workspaceMembers = pgTable(
 );
 
 /**
+ * An invitation to join a workspace as staff, for someone who has not signed in yet (lib/auth/invites.ts).
+ * The email (lowercased) is the key: when that address signs in with a verified email, the invite is accepted.
+ * At most one open invite (neither accepted nor revoked) per workspace and email.
+ */
+export const workspaceInvites = pgTable(
+  "workspace_invites",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Stored trimmed and lowercased. */
+    email: text().notNull(),
+    /** The brands the person will reach; null means every brand. */
+    brandIds: uuid("brand_ids").array(),
+    /** Supabase auth user id of the owner who invited them. */
+    invitedBy: uuid("invited_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    /** When the invitation email was last sent (or attempted); resending waits a minute from here. */
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }).defaultNow().notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("workspace_invites_open_unique")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+    index("workspace_invites_email_idx").on(t.email),
+  ],
+);
+
+/**
  * Keys a workspace brings for outside services (AI, research). One row per service.
  * The secret is encrypted at rest and only ever read on the server at the moment of use
  * (lib/credentials/store.ts); it is never sent to the browser.

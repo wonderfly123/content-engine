@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApproveDialog } from "@/components/admin/approve-dialog";
 import { fetchPeople, fetchWorkspaces, patchPeople, PEOPLE_KEY, WORKSPACES_KEY, type ApproveChoice } from "@/components/admin/people-api";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AdminUser } from "@/app/api/admin/users/route";
@@ -45,7 +44,7 @@ function Row({ u, busy, onApprove, onChange }: { u: AdminUser; busy: boolean; on
   );
 }
 
-/** Admin: people who signed up. Anyone waiting is at the top; approving picks their role and where they start. */
+/** Admin: everyone who signed in. Make someone admin, disable them, or re-enable them (which picks their role and where they work). */
 export default function AdminPeoplePage() {
   const qc = useQueryClient();
   const people = useQuery({ queryKey: PEOPLE_KEY, queryFn: fetchPeople, refetchInterval: 60_000 });
@@ -65,39 +64,22 @@ export default function AdminPeoplePage() {
   });
 
   const rows = people.data ?? [];
-  const waiting = rows.filter((u) => u.status === "waiting");
-  const rest = rows.filter((u) => u.status !== "waiting");
   const run = (id: string) => (action: "disable" | "make_admin" | "make_user") => change.mutate({ id, action });
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <div>
         <h2 className="text-lg font-semibold tracking-tight">People</h2>
-        <p className="text-sm text-muted-foreground">New sign-ups wait here until you approve them. Changes can take up to an hour to reach someone already signed in.</p>
+        <p className="text-sm text-muted-foreground">Everyone who has signed in. Changes can take up to an hour to reach someone already signed in.</p>
       </div>
       {people.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {people.isError && <p className="text-sm text-destructive">Couldn&apos;t load people.</p>}
 
-      {waiting.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              Waiting for approval <Badge>{waiting.length}</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col divide-y">
-            {waiting.map((u) => (
-              <Row key={u.id} u={u} busy={change.isPending} onApprove={() => setApproving(u)} onChange={run(u.id)} />
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Everyone</CardTitle></CardHeader>
         <CardContent className="flex flex-col divide-y">
-          {!people.isLoading && rest.length === 0 && <p className="py-3 text-sm text-muted-foreground">Nobody else yet.</p>}
-          {rest.map((u) => (
+          {!people.isLoading && rows.length === 0 && <p className="py-3 text-sm text-muted-foreground">Nobody yet.</p>}
+          {rows.map((u) => (
             <Row key={u.id} u={u} busy={change.isPending} onApprove={() => setApproving(u)} onChange={run(u.id)} />
           ))}
         </CardContent>
