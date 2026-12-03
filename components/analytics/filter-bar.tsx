@@ -77,7 +77,8 @@ export function FilterBar({
         value={filters.dateRange}
         onValueChange={(v) => update({ dateRange: v as DateRangePreset })}
       >
-        <SelectTrigger className="h-7 w-[130px]">
+        {/* Sizes to its label (the base trigger is w-fit and never truncates); min-w keeps the width steady when "All time" is picked. */}
+        <SelectTrigger className="h-7 w-auto min-w-36 whitespace-nowrap">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
