@@ -70,6 +70,15 @@ export const DEPENDENCIES: Dependency[] = [
     note: "The last command downloads the speech model, about 500 MB, once. Tell the person before you run it.",
   },
   {
+    name: "yt-dlp",
+    why: "Saves the audio or a reference video from a link the person pastes. Optional like faster-whisper: without it the editor asks for the file instead of a link.",
+    check: `${VENV_PATH} yt-dlp --version`,
+    installMac: ["brew install yt-dlp"],
+    installDebian: ["\"$HOME/.cache/nekter/venv/bin/pip\" install yt-dlp"],
+    windows: WSL,
+    note: "Optional. Install it only when the person pastes a link and says yes. Debian and Ubuntu use the same private folder as numpy (~/.cache/nekter/venv), so run it with the PATH line first.",
+  },
+  {
     name: "curl",
     why: "Downloads the skill and the music, and uploads the finished cut.",
     check: "curl --version | head -1",
@@ -102,9 +111,9 @@ export const getEditorSetup = defineTool({
       dependencies: DEPENDENCIES,
       verify: VERIFY,
       next: [
-        "Restart Claude Code, or start a new session, so the nekter-editor skill loads.",
-        'Then say: "Edit a reel for <brand> from <folder>", with the brand\'s name and the folder that holds the clips.',
-        "Run the dependency checks first and install only what is missing, after the person agrees.",
+        "Run the dependency checks first and install only what is missing, after the person agrees. faster-whisper and yt-dlp are optional.",
+        "Then read ~/.claude/skills/nekter-editor/first-run.md (it is in the skill you just installed) and take the person through it: a guided first session, one step at a time. A new session is not needed for that; read the file directly.",
+        'Later, the person says: "Edit a reel for <brand> from <folder>", with the brand\'s name and the folder that holds the clips, and a new session loads the nekter-editor skill by itself.',
       ],
     };
   },

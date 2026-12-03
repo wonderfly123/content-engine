@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { SKILL_DEFAULTS } from "@/lib/editor/skill-defaults.generated";
-import { LOCAL_SKILL_MD, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
+import { LOCAL_SKILL_FILES, LOCAL_SKILL_MD, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
 
 const state = vi.hoisted(() => ({ fail: false }));
 vi.mock("@/lib/editor/skill-store", () => ({
@@ -72,6 +72,7 @@ describe("skill bundle", () => {
   it("has the local skill, the guide and the scripts", async () => {
     const files = await buildSkillBundle();
     expect(files["SKILL.md"]).toBe(LOCAL_SKILL_MD);
+    for (const name of ["first-run.md", "links.md", "reference-copy.md", "voice-over.md"]) expect(files[name], name).toBe(LOCAL_SKILL_FILES[name]);
     expect(files["guide/SKILL.md"]).toBe(SKILL_DEFAULTS["SKILL.md"]);
     expect(files["guide/captions.md"]).toBe("edited captions");
     expect(files["guide/profiles/build.md"]).toBe(SKILL_DEFAULTS["profiles/build.md"]);
@@ -91,5 +92,6 @@ describe("skill bundle", () => {
     for (const p of parsed) expect(p.mode, p.name).toBe(modeFor(p.name));
     expect(parsed.filter((p) => p.mode === 0o755).every((p) => p.name.startsWith("scripts/"))).toBe(true);
     expect(parsed.some((p) => p.mode === 0o755)).toBe(true);
+    expect(parsed.map((p) => p.name)).toEqual(expect.arrayContaining(["SKILL.md", "first-run.md", "links.md", "reference-copy.md", "voice-over.md"]));
   });
 });
