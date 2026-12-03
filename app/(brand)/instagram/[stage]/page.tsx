@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CutLane, LazyVideo } from "@/components/reels/cut-lane";
 import { FinalReview, Scheduled } from "@/components/reels/final-review";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
 import { Player, Split, isUploaded, keyOf, mediaUrl } from "@/components/reels/shared";
@@ -97,14 +98,16 @@ export default function InstagramPipelinePage() {
       )}
 
       {jobs.map((job) => (
-      <section key={job} className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold">{job} <span className="font-normal text-muted-foreground">· {cuts.filter((c) => c.job === job).length}</span></h2>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-        {cuts.filter((c) => c.job === job).map((cut) => (
-          <Card key={keyOf(cut)} className="overflow-hidden">
+      <CutLane
+        key={job}
+        title={job}
+        items={cuts.filter((c) => c.job === job)}
+        itemKey={keyOf}
+        renderItem={(cut) => (
+          <Card className="overflow-hidden">
             <CardContent className="flex flex-col gap-2 p-3">
               <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="relative block w-full" aria-label={`Open ${cut.title}`}>
-                <video src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} muted playsInline preload="metadata" className="aspect-[9/16] w-full rounded-md bg-black object-cover" />
+                <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />
                 {/* The editor marked this cut for the reviewer's own voice and none is recorded yet. */}
                 {inFirstReview(cut) && cut.mode === "voice" && !cut.voiceover && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
               </button>
@@ -120,9 +123,8 @@ export default function InstagramPipelinePage() {
               <Button size="sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{TILE_ACTION[cut.stage] ?? "Open"}</Button>
             </CardContent>
           </Card>
-        ))}
-        </div>
-      </section>
+        )}
+      />
       ))}
 
       <Dialog open={Boolean(openCut)} onOpenChange={(o) => { if (!o) setOpenKey(null); }}>
