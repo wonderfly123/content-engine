@@ -71,6 +71,8 @@ export * from "./schema-media";
 export * from "./schema-editor";
 // Campaigns: one chat that plans and makes many videos (lib/campaigns).
 export * from "./schema-campaigns";
+// Cuts uploaded through the connector for the Reels review pipeline (lib/reels/stores/cloud.ts).
+export * from "./schema-reels";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });

@@ -1,15 +1,39 @@
 import { createReadStream, promises as fs } from "node:fs";
 import type { NextRequest } from "next/server";
-import { guard, requireLocalReels } from "@/lib/auth/workspace";
+import { guard, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { schema } from "@/lib/db";
 import { resolveInCuts, resolveInJob } from "@/lib/reels/store";
+import { uploadedMediaUrl } from "@/lib/reels/stores/cloud";
+import { MEDIA_FILES, type MediaFile } from "@/lib/reels/stores/types";
+import { StorageNotConfiguredError } from "@/lib/storage/r2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".jpg": "image/jpeg" };
 
+/**
+ * An uploaded cut's video (`ref`, and `file` = preview or final): a redirect to a link to R2 that works for a
+ * few minutes, made for this request. The storage key itself never comes from or goes to the browser.
+ */
+async function uploadedMedia(ref: string, file: string): Promise<Response> {
+  const access = await requireOwned(schema.reelCuts, ref);
+  if (!(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
+  let url: string | null;
+  try {
+    url = await uploadedMediaUrl(access, ref, file as MediaFile);
+  } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
+    throw err;
+  }
+  if (!url) return new Response("not found", { status: 404 });
+  return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
+}
+
 /** Streams a local review file (with Range support so the player can seek). */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
+  const ref = req.nextUrl.searchParams.get("ref");
+  if (ref !== null) return uploadedMedia(ref, req.nextUrl.searchParams.get("file") ?? "");
   await requireLocalReels();
   const job = req.nextUrl.searchParams.get("job") ?? "";
   const file = req.nextUrl.searchParams.get("file") ?? "";

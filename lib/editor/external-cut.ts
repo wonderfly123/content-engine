@@ -1,7 +1,13 @@
 /**
  * A cut finished on someone's own computer (a teammate's local Claude Code) and sent to the app for
- * review. From the moment it lands it is an ordinary finished cut: the thread plays it, a person
- * approves it and schedules it with the screens that already exist.
+ * review IN A CHATS THREAD. From the moment it lands it is an ordinary finished cut: the thread plays it,
+ * a person approves it and schedules it with the screens that already exist.
+ *
+ * The connector no longer starts these: start_cut_upload now sends every cut to the Reels review pipeline
+ * (lib/reels/uploads.ts), whether Chats is on or off. `finishExternalCut` stays so an upload started the
+ * old way can still be finished, and threads made this way stay readable (lib/editor/cut-list.ts).
+ * `startExternalCut` is kept with its tests but has no caller. The shared upload rules (`startSchema`,
+ * `withStorage`, `storedMusic`, `appBase`) are reused by lib/reels/uploads.ts.
  *
  *   start   { title, seconds, sizeBytes, ... } -> a one-hour link to PUT the mp4 to
  *   finish  { conversationId, jobId }          -> checks the file arrived whole, then shows the thread
@@ -85,16 +91,20 @@ export interface ExternalCutResult {
   reviewUrl: string;
 }
 
-/** The page where the thread is reviewed: the app's own address (APP_URL), else the production host. */
+/** The app's own address (APP_URL), else the production host. */
+export function appBase(): string {
+  return process.env.APP_URL?.trim() ? appUrl() : `https://${SITE.appHost}`;
+}
+
+/** The page where the thread is reviewed. */
 export function reviewUrlFor(conversationId: string): string {
-  const base = process.env.APP_URL?.trim() ? appUrl() : `https://${SITE.appHost}`;
-  return `${base}/chats/${conversationId}`;
+  return `${appBase()}/chats/${conversationId}`;
 }
 
 const refuse = (message: string) => new AccessError(403, message);
 
 /** Turns a storage failure into a sentence the connector can show. */
-async function withStorage<T>(work: () => Promise<T> | T): Promise<T> {
+export async function withStorage<T>(work: () => Promise<T> | T): Promise<T> {
   try {
     return await work();
   } catch (err) {
@@ -239,7 +249,7 @@ export async function finishExternalCut(access: BrandAccess, input: { conversati
 }
 
 /** The track an uploaded cut named, as the thread shows it. The library is untouched: the server never has the audio. */
-function storedMusic(m: UploadedMusic): StoredCutMusic {
+export function storedMusic(m: UploadedMusic): StoredCutMusic {
   return { title: m.title, start: m.start, silent: null, source: m.source, recordingId: m.recording_id.toLowerCase(), ...(m.artist ? { artist: m.artist } : {}) };
 }
 

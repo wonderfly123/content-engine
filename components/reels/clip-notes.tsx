@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT, clipNoteLabel, overallNotes, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { clipAt, clipStarts, outSeconds, type Clip } from "@/lib/reels/clips";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 import { patch } from "./shared";
 
 /** One-tap notes for the changes asked for most. */
@@ -171,7 +171,7 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
 export function RequestedChanges({ cut }: { cut: ReelCutView }) {
   const qc = useQueryClient();
   const remove = useMutation({
-    mutationFn: (note: { kind: "overall" | "clip"; index: number; text: string }) => patch({ job: cut.job, id: cut.id, action: "remove_note", remove: note }),
+    mutationFn: (note: { kind: "overall" | "clip"; index: number; text: string }) => patch(cut, { action: "remove_note", remove: note }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["reels"] }),
     onError: (e) => { toast.error((e as Error).message); void qc.invalidateQueries({ queryKey: ["reels"] }); },
   });

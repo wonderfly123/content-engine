@@ -1,7 +1,9 @@
 import { promises as fs } from "node:fs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { guard, requireLocalReels } from "@/lib/auth/workspace";
+import { guard, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { schema } from "@/lib/db";
+import { NOT_FOR_UPLOADED } from "@/lib/reels/stores/cloud-review";
 import { clipsProblem, formatEdl, parseEdl, totalSeconds, type Clip } from "@/lib/reels/clips";
 import { renderClips, sourceDuration } from "@/lib/reels/render";
 import { jobDir, readManifest, resolveInCuts, resolveInJob, updateCut } from "@/lib/reels/store";
@@ -26,8 +28,16 @@ async function sourceLengths(job: string, clips: Clip[]): Promise<Map<string, nu
   return lengths;
 }
 
+/** An uploaded cut has no clip list on the server: checked against its brand, then refused plainly. */
+async function refuseUploaded(ref: unknown): Promise<NextResponse> {
+  await requireOwned(schema.reelCuts, ref);
+  return NextResponse.json({ error: NOT_FOR_UPLOADED.clips }, { status: 400 });
+}
+
 /** The cut's clips, each with the length of its source file so the editor knows how far an edge can be dragged. */
 export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const ref = req.nextUrl.searchParams.get("ref");
+  if (ref !== null) return refuseUploaded(ref);
   await requireLocalReels();
   const job = req.nextUrl.searchParams.get("job") ?? "";
   const id = req.nextUrl.searchParams.get("id") ?? "";
@@ -62,8 +72,10 @@ const bodySchema = z.union([
  * The editor's own version is kept in `original`; `revert` goes back to it.
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  if (typeof (body as { ref?: unknown } | null)?.ref === "string") return refuseUploaded((body as { ref: string }).ref);
   await requireLocalReels();
-  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { job, id } = parsed.data;
   try {
