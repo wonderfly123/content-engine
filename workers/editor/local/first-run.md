@@ -89,5 +89,5 @@ Save progress after each one, including the ones skipped.
 Three lines, no more: what they can now ask for (a cut, several cuts, a change to a cut after notes, a
 different song, a cut to audio from a link, a copy of a reel, a video over their own voice); that notes in the
 Nekter chat are how they steer; and that what they teach you is kept in
-`~/nekter-jobs/_learned/<brand>.md` on this computer and nowhere else. Set `"finished": true` in the progress
-file.
+`~/nekter-jobs/_learned/<brand>.md` on this computer and nowhere else. Add one more line: jobs take up space, and
+saying "clean up" tidies them (`cleanup.md`). Set `"finished": true` in the progress file.
