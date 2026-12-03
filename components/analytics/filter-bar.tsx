@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +24,10 @@ export function FilterBar({
   enabledChannels,
   onRefresh,
   refreshing,
+  actions,
 }: {
+  /** Extra controls (the layout buttons) placed before the sync status. */
+  actions?: ReactNode;
   /** Pull fresh numbers from the platforms now. */
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -89,7 +92,8 @@ export function FilterBar({
         </SelectContent>
       </Select>
 
-      <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {actions}
         <span>Last synced: {lastSyncedAt ?? "—"}</span>
         {onRefresh && (
           <Button variant="outline" size="sm" className="h-7" onClick={onRefresh} disabled={refreshing}>
