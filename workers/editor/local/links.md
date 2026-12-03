@@ -29,9 +29,26 @@ Say this once, plainly, without lecturing, after the first cut with link audio:
 "This audio isn't licensed through Nekter, and the cut is timed to it. When you post, pick the same sound inside
 Instagram so it's the official one. A business account may not be offered every sound."
 
+### Worked example
+
+The person says: "Use this sound for the beach setup video" and pastes a YouTube link.
+
+You check yt-dlp, save the audio as `music/beach-sound.mp3`, and run `music.py info`: 64 seconds, 118 bpm,
+loudest from 22 s. You ask one thing: "Start at the drop around 22 seconds, or from the top?" They say the
+drop. You add the track to `job.json`, cut 32 seconds to it starting at 22 s, review, upload with no `music`
+object, give the review link, and say the licensing line above once.
+
 ## A link to a reel or short as a style reference
 
 1. `yt-dlp -o "work/reference/<name>.%(ext)s" "<url>"` (venv on PATH).
 2. Follow `reference-copy.md`. The downloaded file is for study only and never goes into a cut.
 
 If it is not clear whether a link is for its audio or as a style reference, ask in one short question.
+
+### Worked example
+
+The person pastes a reel link and says: "Make ours like this."
+
+You save it to `work/reference/`, study it (see `reference-copy.md`), and tell them what you found in two
+lines: "It's 14 seconds, 9 shots, a line of text that changes three times, cut to the song's beat." You ask
+one thing: "Same song, or one of yours?" Then you rebuild it with their clips, shot for shot, and upload.

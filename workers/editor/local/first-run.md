@@ -68,7 +68,7 @@ Read `epidemicSound` in the brief.
   title, artist and bpm. Let them pick one and name any they reject.
 - False: offer 3 to 5 of the brand's own tracks from the brief the same way.
 
-Remake one cut with the pick (SKILL.md, "Change the song") and upload it as a new version. Record the kept and
+Remake one cut with the pick (`guide/SKILL.md`, "Change the song") and upload it as a new version. Record the kept and
 rejected tracks in the learned file.
 
 ## Stages 6 to 8: three extras
