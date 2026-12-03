@@ -5,6 +5,7 @@
  * (brandVoice, brandStyleFile, musicForJob), so a change in Settings reaches both. Never returns storage keys.
  */
 import { eq } from "drizzle-orm";
+import { listCredentials } from "@/lib/credentials/store";
 import { db, schema } from "@/lib/db";
 import { brandVoice } from "@/lib/editor/brand-voice";
 import { musicForJob } from "@/lib/editor/submit";
@@ -48,6 +49,8 @@ export interface EditBrief {
   instructions: string;
   request: string | null;
   style: null | { text: string; saveAs: string; use: string };
+  /** True when the brand's workspace has an Epidemic Sound key that is not marked bad: search_music and get_music_download will work. */
+  epidemicSound: boolean;
   music: BriefTrack[];
   next: string;
 }
@@ -55,10 +58,12 @@ export interface EditBrief {
 export async function buildEditBrief(brand: { id: string; slug: string; name: string; workspaceId: string }, request?: string): Promise<EditBrief> {
   const [row] = await db.select().from(schema.brands).where(eq(schema.brands.id, brand.id)).limit(1);
   if (!row) throw new Error("A brand-scoped tool ran for a brand that no longer exists.");
-  const [style, tracks] = await Promise.all([
+  const [style, tracks, credentials] = await Promise.all([
     brandStyleFile(brand.id, row.name).catch(() => null),
     musicForJob(brand.id, brand.workspaceId, "mcp-brief", BRIEF_LINK_SECONDS),
+    listCredentials(brand.workspaceId).catch(() => []),
   ]);
+  const epidemic = credentials.find((c) => c.provider === "epidemic_sound");
   const music = tracks.slice(0, MAX_BRIEF_TRACKS).map((t, i) => ({
     file: musicFileName(i + 1, t.title, t.url),
     title: t.title,
@@ -80,6 +85,7 @@ export async function buildEditBrief(brand: { id: string; slug: string; name: st
           use: "Save this as style.md next to job.json and read it right after the brief. Where it differs from intake.md, hooks.md, captions.md or the profiles, it wins; the request still wins over it.",
         }
       : null,
+    epidemicSound: Boolean(epidemic?.connected && epidemic.status !== "failing"),
     music,
     next: music.length
       ? "Write job.json from this, then download each track: curl -fsSL -o music/<file> <downloadUrl> (links work for one hour). List in job.json only the tracks that arrived."

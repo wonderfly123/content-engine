@@ -151,6 +151,26 @@ export const workspaceInvites = pgTable(
 );
 
 /**
+ * What each person's connector (their own Claude) has spent of a shared outside account, so one
+ * person cannot use it all up: one row per use (kind "music_search" or "music_download"), counted
+ * over a rolling day by lib/mcp/usage.ts. The `events` audit log was not used because its rows carry
+ * no user. No foreign key on user_id, like invited_by above.
+ */
+export const connectorUsage = pgTable(
+  "connector_usage",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    kind: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("connector_usage_lookup_idx").on(t.workspaceId, t.userId, t.kind, t.createdAt)],
+);
+
+/**
  * Keys a workspace brings for outside services (AI, research). One row per service.
  * The secret is encrypted at rest and only ever read on the server at the moment of use
  * (lib/credentials/store.ts); it is never sent to the browser.

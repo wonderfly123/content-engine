@@ -4,6 +4,7 @@
  * upload, finishing twice, and what the thread shows afterwards. In-memory database; R2 is mocked.
  */
 import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { seedWorkspace, tableNames, type Seeded, type TestDb } from "@/app/api/__tests__/separation/world";
@@ -200,5 +201,40 @@ describe("the connector tools", () => {
     await finishExternalCut(accessOf(b), theirs);
     const listed = text(await listCutsTool.handler({ brand: a.slug } as never, ctxOf(a))).cuts as unknown[];
     expect(listed.some((c) => (c as { conversationId: string }).conversationId === theirs.conversationId)).toBe(false);
+  });
+});
+
+describe("an uploaded cut that names its Epidemic Sound track", () => {
+  const REC = "bc654f2f-4b61-4278-8f98-2cfb5c3aad7b";
+  const music = { source: "epidemic_sound" as const, recording_id: REC, title: "Summer Knot (Instrumental)", artist: "American Legion", file: "es-summer-knot-instrumental-bc654f2f.mp3", start: 12.5 };
+
+  it("shows the track on the cut and leaves the library alone (the server has no audio to keep)", async () => {
+    const before = await db.select().from(schema.musicTracks);
+    const r = await startExternalCut(accessOf(a), details({ music }));
+    await finishExternalCut(accessOf(a), r);
+    const { job } = await rowsOf(r.conversationId);
+    expect(job.manifest!.cuts[0]!.music).toEqual({ title: music.title, start: 12.5, silent: null, source: "epidemic_sound", recordingId: REC, artist: "American Legion" });
+    expect(await db.select().from(schema.musicTracks)).toEqual(before);
+    // The thread still loads, with the title and no "without music" copy.
+    const shown = await (await threadRoute(new NextRequest("http://localhost/api/x"), { params: Promise.resolve({ id: r.conversationId }) })).json();
+    expect(shown.messages[0].editor.cuts[0].music).toEqual({ title: music.title, silentId: null });
+  });
+
+  it("without music the cut has none, as before", async () => {
+    const r = await startExternalCut(accessOf(a), details());
+    await finishExternalCut(accessOf(a), r);
+    expect((await rowsOf(r.conversationId)).job.manifest!.cuts[0]!.music).toBeNull();
+  });
+
+  it("the tool checks the track: a recording id, a file that belongs to it, a source it knows", async () => {
+    const input = z.object(startCutUpload.input);
+    const base = { brand: "x", title: "t", seconds: 10, size_bytes: 5000, mode: "music" as const };
+    expect(input.safeParse({ ...base, music }).success).toBe(true);
+    expect(input.parse({ ...base, music: { ...music, start: undefined } }).music?.start).toBe(0);
+    for (const bad of [{ ...music, recording_id: "nope" }, { ...music, file: "es-other-11111111.mp3" }, { ...music, file: "../x.mp3" }, { ...music, source: "spotify" }]) {
+      expect(input.safeParse({ ...base, music: bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+    const out = (await startCutUpload.handler({ brand: a.slug, title: "t", seconds: 10, size_bytes: 5000, mode: "music", music } as never, ctxOf(a))) as { conversation_id: string };
+    expect((await rowsOf(out.conversation_id)).job.request).toContain(REC);
   });
 });

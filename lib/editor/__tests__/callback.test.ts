@@ -255,7 +255,7 @@ describe("music on a cut", () => {
     expect(music).toMatchObject({ trackId, title: "Summer Days", start: 41.25, silent: { key: key(id, "reel-15-nomusic.mp4") } });
     const rows = await previews();
     expect(rows.map((r) => r.r2Key).sort()).toEqual([key(id), key(id, "reel-15-nomusic.mp4")].sort());
-    expect(rows.find((r) => r.r2Key === key(id, "reel-15-nomusic.mp4"))?.id).toBe(music?.silent.mediaId);
+    expect(rows.find((r) => r.r2Key === key(id, "reel-15-nomusic.mp4"))?.id).toBe(music?.silent?.mediaId);
   });
 
   it("accepts the workspace's own track, and a silent cut (music null or absent)", async () => {
@@ -319,11 +319,11 @@ describe("music on a cut", () => {
     expect((await send(result(first, { manifest: { cuts: [withMusic(first, trackId)] } }))).status).toBe(200);
     const kept = (await job(first)).manifest!.cuts[0];
     const id = await runningJob();
-    const again = cut(id, { preview: { key: kept.preview.key }, music: { trackId, start: 41.25, silent: { key: kept.music!.silent.key } } });
+    const again = cut(id, { preview: { key: kept.preview.key }, music: { trackId, start: 41.25, silent: { key: kept.music!.silent!.key } } });
     expect((await send(result(id, { manifest: { cuts: [again] } }))).status).toBe(200);
     const j = await job(id);
     expect(j.status).toBe("done");
-    expect(j.manifest?.cuts[0].music?.silent.mediaId).toBe(kept.music!.silent.mediaId);
+    expect(j.manifest?.cuts[0].music?.silent?.mediaId).toBe(kept.music!.silent!.mediaId);
     expect(await previews()).toHaveLength(2);
   });
 });

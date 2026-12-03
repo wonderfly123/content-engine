@@ -125,6 +125,9 @@ describe("coverage", () => {
       "conversations", "conversation_messages", "member_phones",
       // An invitation belongs to the workspace that sent it (Settings > People, requireOwner), and names no brand until accepted.
       "workspace_invites",
+      // What one person's connector has used of the workspace's shared Epidemic Sound account: counted per workspace and
+      // user (lib/mcp/usage.ts), only ever read and written with the caller's own ids by the connector's music tools.
+      "connector_usage",
       // Media objects on R2 reach their workspace directly too (a clip can arrive before the thread
       // has a brand): by id through requireMedia (lib/media/access.ts), inside a thread through
       // requireConversation plus requireConversationMedia; their keys start with the workspace.

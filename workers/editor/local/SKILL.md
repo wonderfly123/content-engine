@@ -38,7 +38,7 @@ apply. Pass the person's request as `request`. Then write, in the job folder:
 - `job.json` in exactly the shape `guide/SKILL.md` describes: `kind` (`first_cut`, or `revision`),
   `videoKind` (`reel` or `story`), `brand` `{name, voice}`, `instructions`, `request`, `history` (earlier things
   the person asked for in this job, oldest first, else `[]`), `clips` (the file names in `footage/`),
-  `epidemicSound` (`false` unless the person has Epidemic Sound connected here) and `music` (one entry per
+  `epidemicSound` (the brief's value) and `music` (one entry per
   track: `file`, `title`, `seconds`, `bpm`, `firstBeat`, `beatStrength`, `loudestFrom`).
 - `style.md` next to `job.json`, only when the brief's `style` is not null. Read it right after the brief. Where it
   differs from `intake.md`, `hooks.md`, `captions.md` or the profiles, it wins (the request still wins over it).
@@ -58,7 +58,11 @@ are different here:
 - The `reviewer` step: if you can start subagents, give one the cut's `id`, `hookOptions` and `caption` and tell it
   to read `guide/review.md` and this job folder, then answer in that file's format. Otherwise do that review
   yourself, from `review.md`, one cut at a time. Two reviews at most per cut.
-- Skip `epidemic-sound.md` unless the person has Epidemic Sound connected on this computer.
+- Epidemic Sound: when the brief's `epidemicSound` is true, set `"epidemicSound": true` in `job.json` and follow
+  `guide/epidemic-sound.md`, except that the two tools are the Nekter connector's `search_music` and
+  `get_music_download` (pass `brand`; not `mcp__epidemic__*`), the track is saved with the `curl` line
+  `get_music_download` returns, and the track you use is passed as `music` to `start_cut_upload`. When it is
+  false, never mention Epidemic Sound.
 - Speech listening: set `NEKTER_WHISPER_DIR` to `~/.cache/nekter/whisper` for `listen.py`. Run it only after that
   folder holds the model: if the folder does not exist, create it by downloading the model first with
   `python3 -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root='$HOME/.cache/nekter/whisper')"`
@@ -74,7 +78,9 @@ For each finished cut in `out/manifest.json` (one at a time):
 
 1. Get the file's exact size: `wc -c < out/previews/<id>.mp4`.
 2. Call `start_cut_upload` with `brand`, `title`, `seconds`, `size_bytes`, `mode`, `caption` and `hook_options`
-   (all from the manifest cut; `seconds` is the cut's length).
+   (all from the manifest cut; `seconds` is the cut's length). If the cut uses an Epidemic Sound track, add `music`:
+   `{source: "epidemic_sound", recording_id, title, artist, file}` as `get_music_download` gave it, and `start`
+   (the manifest's `music.start`).
 3. Upload the file with the curl line it returns (`curl -X PUT --upload-file <path> -H "Content-Type: video/mp4" "<uploadUrl>"`).
    Add any `uploadHeaders` it lists.
 4. Call `finish_cut_upload` with the `conversation_id` and `job_id` it returned. Safe to call again if unsure.

@@ -7,7 +7,8 @@ import { brandTools } from "./brand";
 import { briefTools } from "./briefs";
 import { coreTools } from "./core";
 import { organicTools } from "./organic";
+import { musicTools } from "./music";
 import { reelsTools } from "./reels";
 import { setupTools } from "./setup";
 
-export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...setupTools, ...adsTools];
+export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...musicTools, ...setupTools, ...adsTools];

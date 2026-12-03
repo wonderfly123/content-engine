@@ -36,7 +36,7 @@ import { buildPreviewKey } from "@/lib/storage/keys";
 import { headObject, presignPut, StorageNotConfiguredError, StorageRequestError } from "@/lib/storage/r2";
 import { EXTERNAL_MODEL, UPLOAD_PENDING, UPLOAD_PENDING_REASON } from "./external-marks";
 import { MAX_FINAL_BYTES } from "./phone-final";
-import type { EditorManifest } from "./manifest";
+import { uploadedMusicSchema, type EditorManifest, type StoredCutMusic, type UploadedMusic } from "./manifest";
 
 const { conversations, editorJobs, mediaObjects } = schema;
 
@@ -64,6 +64,7 @@ export const startSchema = z.object({
   mode: z.enum(["music", "voice"]),
   caption: z.string().max(5000, "Keep the caption under 5000 characters.").default(""),
   hookOptions: z.array(z.string().max(500, "Keep each hook under 500 characters.")).max(20, "At most 20 hook options.").default([]),
+  music: uploadedMusicSchema.optional(),
   contentType: z.literal(UPLOAD_CONTENT_TYPE, { message: "Only mp4 video is accepted (content type video/mp4)." }).default(UPLOAD_CONTENT_TYPE),
 });
 export type StartExternalCutInput = z.input<typeof startSchema>;
@@ -228,13 +229,18 @@ export async function finishExternalCut(access: BrandAccess, input: { conversati
       })
       .returning({ id: mediaObjects.id });
     const manifest: EditorManifest = {
-      cuts: [{ id: CUT_ID, title: d.title, seconds: d.seconds, mode: d.mode, preview: { key, mediaId: media.id }, edl: [], hookOptions: d.hookOptions, caption: d.caption, script: null, coverAt: 0, music: null }],
+      cuts: [{ id: CUT_ID, title: d.title, seconds: d.seconds, mode: d.mode, preview: { key, mediaId: media.id }, edl: [], hookOptions: d.hookOptions, caption: d.caption, script: null, coverAt: 0, music: d.music ? storedMusic(d.music) : null }],
     };
     await tx.update(editorJobs).set({ manifest }).where(eq(editorJobs.id, job.id));
     await tx.update(conversations).set({ status: "open", closedReason: null, closedAt: null, updatedAt: now }).where(eq(conversations.id, job.conversationId));
     await addMessage({ conversationId: job.conversationId, direction: "out", channel: "app", body: READY_MESSAGE, editorJobId: job.id }, tx);
   });
   return result;
+}
+
+/** The track an uploaded cut named, as the thread shows it. The library is untouched: the server never has the audio. */
+function storedMusic(m: UploadedMusic): StoredCutMusic {
+  return { title: m.title, start: m.start, silent: null, source: m.source, recordingId: m.recording_id.toLowerCase(), ...(m.artist ? { artist: m.artist } : {}) };
 }
 
 function safeJson(text: string): unknown {

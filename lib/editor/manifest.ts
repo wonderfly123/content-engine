@@ -49,6 +49,23 @@ export const cutMusicSchema = z
   })
   .refine((m) => Boolean(m.trackId) !== Boolean(m.newTrack), { message: "music needs a trackId or a newTrack, not both" });
 
+/**
+ * The track a cut made on a teammate's computer says it used (start_cut_upload's `music`): one from the
+ * workspace's Epidemic Sound account, named the way get_music_download names the file. The server has
+ * no copy of the audio, so this is only shown in the thread; see lib/editor/external-cut.ts.
+ */
+export const uploadedMusicSchema = z
+  .object({
+    source: z.literal("epidemic_sound"),
+    recording_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "recording_id must be the track's id from search_music."),
+    title: text(200).min(1),
+    artist: text(100).optional(),
+    file: text(100).regex(/^es-[a-z0-9-]{1,40}-[0-9a-f]{8}\.mp3$/, "file must be the name get_music_download gave."),
+    start: z.number().nonnegative().max(MAX_MUSIC_START).default(0),
+  })
+  .refine((m) => m.file.endsWith(`-${m.recording_id.slice(0, 8).toLowerCase()}.mp3`), { message: "file does not belong to that recording_id." });
+export type UploadedMusic = z.infer<typeof uploadedMusicSchema>;
+
 export const cutSchema = z.object({
   id: text(100).min(1),
   title: text(3000),
@@ -101,12 +118,19 @@ export type EditorUsage = z.infer<typeof usageSchema>;
 export type WorkerCut = z.infer<typeof cutSchema>;
 export type WorkerManifest = z.infer<typeof manifestSchema>;
 
-/** A cut's music as stored: the track's title (when the cut was made) and the silent copy's media row id added. */
+/**
+ * A cut's music as stored: the track's title (when the cut was made) and the silent copy's media row id added.
+ * A cut uploaded from a computer names its track only (`source`, `recordingId`, `artist`): it has no library
+ * row and no copy without music, so `trackId` is absent and `silent` is null.
+ */
 export interface StoredCutMusic {
-  trackId: string;
+  trackId?: string;
   title: string;
   start: number;
-  silent: { key: string; mediaId: string };
+  silent: { key: string; mediaId: string } | null;
+  source?: "epidemic_sound";
+  recordingId?: string;
+  artist?: string;
 }
 
 /** A cut as stored: the worker's cut, with the preview's media row id added. */
