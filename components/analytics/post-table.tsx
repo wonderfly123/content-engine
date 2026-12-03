@@ -100,11 +100,12 @@ export function PostTable({
   }
 
   return (
-    <Card>
+    <Card className="h-full">
       <CardHeader>
         <CardTitle className="text-base">Posts</CardTitle>
       </CardHeader>
-      <CardContent>
+      {/* Scrolls inside its tile when the tile is shorter than the table. */}
+      <CardContent className="min-h-0 flex-1 overflow-auto">
         <Table>
           <TableHeader>
             <TableRow>

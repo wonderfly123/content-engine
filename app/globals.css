@@ -83,3 +83,54 @@
     color: var(--foreground);
   }
 }
+
+/* Analytics tile grid (react-grid-layout). Just the rules it needs, so no package CSS to import. */
+.react-grid-layout {
+  position: relative;
+  transition: height 200ms ease;
+}
+.react-grid-item {
+  transition: transform 200ms ease, width 200ms ease, height 200ms ease;
+}
+.react-grid-item.resizing {
+  transition: none;
+  z-index: 1;
+  will-change: width, height;
+}
+.react-grid-item.react-draggable-dragging {
+  transition: none;
+  z-index: 3;
+  will-change: transform;
+}
+.react-grid-item.react-grid-placeholder {
+  background: var(--primary);
+  opacity: 0.15;
+  border-radius: calc(var(--radius) + 4px);
+  transition-duration: 100ms;
+  z-index: 2;
+  user-select: none;
+}
+/* The library keeps the corner handle in the page even with resizing off; only show it in edit mode. */
+.react-grid-layout:not(.tile-grid-editing) .react-grid-item > .react-resizable-handle {
+  display: none;
+}
+.react-grid-item > .react-resizable-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  width: 24px;
+  height: 24px;
+  cursor: se-resize;
+  touch-action: none;
+}
+.react-grid-item > .react-resizable-handle::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--muted-foreground);
+  border-bottom: 2px solid var(--muted-foreground);
+}
