@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { accessFromClaims, bearerFrom, decideAccess, hostRedirect } from "@/lib/auth/access";
+import { accessFromClaims, bearerFrom, decideAccess, hostRedirect, isConnectorPath } from "@/lib/auth/access";
+import { loginRedirectSearch } from "@/lib/auth/return-path";
 import { SITE } from "@/lib/site";
 import { supabaseEnv } from "@/lib/supabase/env";
 
@@ -57,7 +58,9 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(target, 308);
   }
 
-  const blocked = basicAuthFailure(req);
+  // Claude's connector and OAuth discovery cannot answer a Basic prompt; they prove themselves with the
+  // OAuth bearer token (see the public prefixes in lib/auth/access.ts).
+  const blocked = isConnectorPath(req.nextUrl.pathname) ? null : basicAuthFailure(req);
   if (blocked) return blocked;
 
   const env = supabaseEnv();
@@ -97,7 +100,8 @@ export async function middleware(req: NextRequest) {
   }
   const url = req.nextUrl.clone();
   url.pathname = decision.to;
-  url.search = "";
+  // The query is dropped, except where we want to come back after signing in (the consent page).
+  url.search = decision.to === "/login" ? loginRedirectSearch(req.nextUrl.pathname, req.nextUrl.search) : "";
   const redirect = NextResponse.redirect(url);
   // Carry any refreshed session cookies onto the redirect.
   response.cookies.getAll().forEach((c) => redirect.cookies.set(c));

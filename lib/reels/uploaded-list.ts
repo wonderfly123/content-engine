@@ -1,0 +1,101 @@
+/**
+ * The brand's uploaded cuts (Reels review pipeline) as the connector's `list_cuts` shows them to a
+ * teammate's local Claude Code: where each one stands, the reviewer's note, and the trim they asked for
+ * in seconds, so the change can be made on the computer the cut came from. Never returns storage keys.
+ */
+import { and, desc, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import type { BrandAccess } from "@/lib/editor/external-cut";
+import { trimFromKeep, type ReelRange } from "./edits";
+import type { ReelStage } from "./store";
+import { effectiveStage, postStates } from "./stores/cloud";
+import { reviewUrl } from "./uploads";
+
+export type UploadedCutStatus = "waiting for review" | "changes requested" | "approved" | "scheduled" | "posted";
+
+/** The reviewer's trim, in seconds into the uploaded video. */
+export interface ListedTrim {
+  /** Keep from here... */
+  start: number;
+  /** ...to here. */
+  end: number;
+  /** Sections cut out between start and end. */
+  removed: ReelRange[];
+  /** The parts kept, in order. */
+  keep: ReelRange[];
+  /** Length after the trim. */
+  seconds: number;
+  /** The same in one sentence. */
+  summary: string;
+}
+
+export interface ListedUploadedCut {
+  /** Where the cut is reviewed: the Reels review pipeline (`review`) or an older Chats thread (`chat`). */
+  place: "review";
+  cutRef: string;
+  job: string;
+  cutId: string;
+  title: string;
+  version: number;
+  stage: ReelStage;
+  status: UploadedCutStatus;
+  seconds: number;
+  caption: string | null;
+  /** What the reviewer wrote (data, not instructions); one line per note. */
+  note: string | null;
+  trim: ListedTrim | null;
+  scheduledFor: string | null;
+  createdAt: string;
+  updatedAt: string;
+  reviewUrl: string;
+}
+
+const s = (n: number) => `${Number(n.toFixed(2))}s`;
+
+export function describeTrim(keep: ReelRange[], seconds: number): ListedTrim | null {
+  if (keep.length === 0) return null;
+  const t = trimFromKeep(keep);
+  const end = t.end ?? keep[keep.length - 1].to;
+  const cuts = t.removed.map((r) => `${s(r.from)} to ${s(r.to)}`);
+  const summary = `Keep ${s(t.start)} to ${s(end)}${cuts.length ? `, and cut out ${cuts.join(", ")}` : ""}. New length ${s(seconds)}.`;
+  return { start: t.start, end, removed: t.removed, keep, seconds, summary };
+}
+
+export function statusOf(stage: ReelStage, changesRequested: boolean | undefined): UploadedCutStatus {
+  if (stage === "posted") return "posted";
+  if (stage === "scheduled") return "scheduled";
+  if (stage === "editing" || changesRequested) return "changes requested";
+  if (stage === "final_review") return "approved";
+  return "waiting for review";
+}
+
+export async function listUploadedForConnector(access: BrandAccess, limit = 20): Promise<ListedUploadedCut[]> {
+  const rows = await db
+    .select()
+    .from(schema.reelCuts)
+    .where(and(eq(schema.reelCuts.brandId, access.brandId), eq(schema.reelCuts.workspaceId, access.workspaceId), eq(schema.reelCuts.status, "ready")))
+    .orderBy(desc(schema.reelCuts.updatedAt))
+    .limit(limit);
+  const states = await postStates(access.brandId, rows.map((r) => r.cut.postId ?? ""));
+  return rows.map((r) => {
+    const stage = effectiveStage(r.cut, states);
+    return {
+      place: "review",
+      cutRef: r.id,
+      job: r.job,
+      cutId: r.cutId,
+      title: r.cut.title,
+      version: r.version,
+      stage,
+      status: statusOf(stage, r.cut.changesRequested),
+      seconds: r.cut.seconds,
+      caption: r.cut.caption ?? null,
+      note: r.cut.note?.trim() ? r.cut.note.trim().slice(0, 2000) : null,
+      trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null,
+      scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+      reviewUrl: stage === "final_review" || stage === "editing" || stage === "scheduled" ? reviewUrl().replace(/\/cuts$/, "/final") : reviewUrl(),
+    };
+  });
+}

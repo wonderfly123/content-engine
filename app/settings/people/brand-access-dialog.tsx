@@ -39,9 +39,11 @@ export function BrandAccessDialog({ mode, who, brands, initial, busy, error, onC
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{mode === "add" ? "Add person" : `Brands for ${who ?? "this person"}`}</DialogTitle>
+          <DialogTitle>{mode === "add" ? "Add or invite a person" : `Brands for ${who ?? "this person"}`}</DialogTitle>
           <DialogDescription>
-            {mode === "add" ? "They join as staff and only see the brands you pick." : "They only see the brands you pick."}
+            {mode === "add"
+              ? "They join as staff and only see the brands you pick. If they have no account yet, they get an email invite and join when they sign in with Google."
+              : "They only see the brands you pick."}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -89,7 +91,7 @@ export function BrandAccessDialog({ mode, who, brands, initial, busy, error, onC
             </Button>
             <Button type="submit" disabled={busy || !ready}>
               {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />}
-              {mode === "add" ? "Add" : "Save"}
+              {mode === "add" ? "Add or invite" : "Save"}
             </Button>
           </DialogFooter>
         </form>

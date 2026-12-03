@@ -57,7 +57,8 @@ export default function DashboardPage() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {chatsOn && <NeedsReviewCard brandSlug={brand!.slug} />}
+          {/* Reels review (uploaded and local cuts) is separate from Chats, so it shows either way. */}
+          <NeedsReviewCard brandSlug={brand!.slug} />
           <AlertsCard brandId={brandId} />
           <TodayQueueCard brandId={brandId} />
           <WeekQueueCard brandId={brandId} />

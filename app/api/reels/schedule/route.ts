@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { AccessError, guard, requireBrandBySlug, requireLocalReels } from "@/lib/auth/workspace";
+import { AccessError, guard, requireBrandBySlug, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { schema } from "@/lib/db";
 import { REEL_MODES, scheduleCut } from "@/lib/reels/schedule";
+import { scheduleUploadedCut, unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
 import { readManifest, resolveInCuts, updateCut } from "@/lib/reels/store";
 
 export const runtime = "nodejs";
@@ -19,10 +21,30 @@ const bodySchema = z.object({
   hook: z.string().max(120).optional(),
 });
 
+const uploadedSchema = bodySchema.omit({ job: true, id: true }).extend({ ref: z.string().uuid() });
+
+/** Final approval of an uploaded cut (`ref`): straight from R2, no files on this machine (lib/reels/schedule-cloud.ts). */
+async function scheduleUploaded(body: unknown): Promise<NextResponse> {
+  const access = await requireOwned(schema.reelCuts, (body as { ref?: unknown }).ref);
+  const parsed = uploadedSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+  const { ref, caption, when, mode, coverAt, hook } = parsed.data;
+  try {
+    return NextResponse.json({ cut: await scheduleUploadedCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook }) });
+  } catch (err) {
+    if (err instanceof AccessError) throw err;
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+  }
+}
+
+const hasRef = (body: unknown): boolean => typeof (body as { ref?: unknown } | null)?.ref === "string";
+
 /** Final approval: hosts the finished file and queues it on the calendar. */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  if (hasRef(body)) return scheduleUploaded(body);
   await requireLocalReels();
-  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { job, id, caption, when, mode, coverAt } = parsed.data;
   const hook = (parsed.data.hook ?? "").trim();
@@ -67,6 +89,25 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
       c.trial = mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual";
     });
     return NextResponse.json({ cut: updated });
+  } catch (err) {
+    if (err instanceof AccessError) throw err;
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+  }
+});
+
+const unscheduleSchema = z.object({ ref: z.string().uuid() });
+
+/**
+ * Unschedule an uploaded cut: its post leaves the calendar (only before it starts publishing) and the cut goes back
+ * to Final review, so a new version can be uploaded. There is no disk counterpart; only `ref` is accepted.
+ */
+export const DELETE = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  const access = await requireOwned(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
+  const parsed = unscheduleSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+  try {
+    return NextResponse.json({ cut: await unscheduleUploadedCut(access, parsed.data.ref) });
   } catch (err) {
     if (err instanceof AccessError) throw err;
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });

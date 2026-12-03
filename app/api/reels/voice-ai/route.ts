@@ -1,8 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { guard, requireLocalReels } from "@/lib/auth/workspace";
+import { guard, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { schema } from "@/lib/db";
 import { generateVoiceover } from "@/lib/reels/ai-voice";
 import { readManifest } from "@/lib/reels/store";
+import { NOT_FOR_UPLOADED } from "@/lib/reels/stores/cloud-review";
 import { MAX_SPOKEN_CHARS, spokenTextProblem } from "@/lib/reels/voice-script";
 
 export const runtime = "nodejs";
@@ -21,8 +23,15 @@ const bodySchema = z.object({
  * Nothing is saved here: the reviewer listens, then the take is sent on accept exactly like a recorded one.
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  const ref = (body as { ref?: unknown } | null)?.ref;
+  if (typeof ref === "string") {
+    // An uploaded cut gets no voice-over in the app: checked against its brand, then refused plainly.
+    await requireOwned(schema.reelCuts, ref);
+    return NextResponse.json({ error: NOT_FOR_UPLOADED.voice }, { status: 400 });
+  }
   await requireLocalReels();
-  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { job, id } = parsed.data;
   const text = parsed.data.text.trim();

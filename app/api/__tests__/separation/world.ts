@@ -50,10 +50,14 @@ export interface Seeded {
   editorMessageId?: string;
   /** The member's confirmed mobile number (texts from it land in this workspace). */
   phone: string;
+  /** Set by `seedInvite`: an open invitation of the workspace (Settings > People), sent long ago. */
+  inviteId?: string;
   /** A pending editor-style suggestion for the brand (section "opener"). */
   styleSuggestionId: string;
   /** A track in the brand's music library (Settings > Music), titled "<label> track". */
   musicTrackId: string;
+  /** Set by `seedReelCut`: a cut uploaded through the connector, waiting on Review and edit (reel_cuts). */
+  reelCutId?: string;
 }
 
 /**
@@ -290,4 +294,40 @@ export async function seedRestrictedStaff(db: TestDb, owner: Seeded, userId: str
     .returning();
   await db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId, role: "staff", brandIds: [allowed.id] });
   return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active" } };
+}
+
+/**
+ * A cut uploaded through the connector for the Reels review pipeline (a `reel_cuts` row, version 1, waiting on
+ * Review and edit), with its file counted by a media row. `stage` puts it further along. Sets `reelCutId`.
+ */
+export async function seedReelCut(db: TestDb, s: Seeded, label: string, stage: "cut_review" | "final_review" = "cut_review"): Promise<string> {
+  const id = crypto.randomUUID();
+  const key = `ws/${s.workspaceId}/reels/${id}/v1-${crypto.randomUUID()}.mp4`;
+  const [media] = await db
+    .insert(schema.mediaObjects)
+    .values({ workspaceId: s.workspaceId, brandId: s.brandId, kind: "preview", r2Key: key, filename: `${label}-cut-v1.mp4`, contentType: "video/mp4", sizeBytes: 3000, status: "ready", uploadedBy: s.user.userId })
+    .returning({ id: schema.mediaObjects.id });
+  await db.insert(schema.reelCuts).values({
+    id,
+    workspaceId: s.workspaceId,
+    brandId: s.brandId,
+    job: `${s.slug}-job`,
+    cutId: "cut-1",
+    version: 1,
+    status: "ready",
+    uploadedBy: s.user.userId,
+    cut: { id: "cut-1", title: `${label} uploaded cut`, seconds: 20, mode: "music", stage, preview: key, final: key, hook: "", hookBurned: "", caption: `${label} uploaded caption`, coverAt: 1, mediaId: media.id },
+  });
+  s.reelCutId = id;
+  return id;
+}
+
+/** An open invitation of `s`'s workspace for an address that has no account, sent long ago (so resending is allowed). Sets `inviteId`. */
+export async function seedInvite(db: TestDb, s: Seeded): Promise<string> {
+  const [invite] = await db
+    .insert(schema.workspaceInvites)
+    .values({ workspaceId: s.workspaceId, email: `${s.slug}-invitee@example.test`, brandIds: [s.brandId], invitedBy: s.user.userId, createdAt: new Date("2026-01-01T00:00:00Z"), lastSentAt: new Date("2026-01-01T00:00:00Z") })
+    .returning({ id: schema.workspaceInvites.id });
+  s.inviteId = invite.id;
+  return invite.id;
 }

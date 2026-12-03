@@ -1,0 +1,50 @@
+# From final edit to posted
+
+You never accept, approve, schedule, unschedule or post. The person does all of it in Nekter. Your part is to
+tell them the next click. Find out where a cut stands with `list_cuts`: its status is `waiting for review`,
+`changes requested`, `approved`, `scheduled` or `posted`.
+
+## Accept, then approve and schedule
+
+1. The review link opens Review and edit. They press "Review and edit" on the cut, watch it and press Accept.
+   With no trim it moves to Final review. A trim or a note comes back to you instead (`list_cuts` shows it).
+2. They open Final review: on the Organic social page, the "Final review" column, or on the dashboard, "Finished
+   videos to approve and schedule". They press "Review and schedule" on the cut.
+3. Cover: pause the video on the frame they want and press "Use current frame", or press "Confirm cover" to keep
+   the one suggested.
+4. They check the "Post caption", pick the date and time, and pick the Reel type: Trial Reel, Trial,
+   auto-graduate, or Normal Reel.
+5. They press "Approve and schedule". The cut shows as Scheduled and the post appears on the brand's Calendar.
+
+Nothing posts until they press Approve and schedule.
+
+## Change the time, or take it off the schedule
+
+In Final review, they press "Scheduled" on the cut, then Unschedule. It leaves the Calendar and goes back to Final
+review, where they can pick a new time and press Approve and schedule again. Unschedule works until the post
+starts going out.
+
+## Change the video after it is scheduled
+
+A new version replaces the old one in place, but Nekter refuses an upload while the cut is scheduled. So when
+the person asks for a change to a cut whose status is `scheduled`:
+
+1. Before you start, say: "That one's scheduled. In Final review press Scheduled on it, then Unschedule, and I'll
+   send the new version." Wait until `list_cuts` no longer shows it as `scheduled`.
+2. Make the new version and upload it with the same `job` and `cut_id`. It goes back to Review and edit.
+3. Tell them to accept it, then approve and schedule it again in Final review.
+
+If `start_cut_upload` refuses because the cut is scheduled, say the same thing and wait.
+
+## After it is posted
+
+A posted video cannot be unscheduled or replaced. To take a posted video down, the person deletes it in
+Instagram itself. A fix means a new cut (a new `cut_id`), reviewed and scheduled as a new post.
+
+## Worked example
+
+The person scheduled "Beach setup" for Friday 7 PM. On Thursday they say: "Swap the last shot." `list_cuts` shows
+it as `scheduled`. You say: "That one's scheduled for Friday. In Final review press Scheduled on it, then
+Unschedule, and I'll send the new version." They do. You make the change, upload it with the same job and cut id, and give the
+link. They press Accept, then in Final review confirm the cover and press Approve and schedule for Friday 7 PM.
+You check `list_cuts`: it is `scheduled`. You tell them it's set.

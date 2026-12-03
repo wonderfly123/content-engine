@@ -7,6 +7,7 @@
  *   ws/<workspaceId>/conv/<conversationId>/preview/<jobId>/<sanitised filename>   (the editor's output for one job)
  *
  *   ws/<workspaceId>/library/<assetId>-<sanitised filename>                        (a bulk-imported library original)
+ *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uuid>.mp4                        (a cut uploaded for Reels review)
  *
  * `incoming` is a key area only, not a media kind: an uploaded clip is a `raw` clip wherever its
  * bytes sit, and the optimizer moves it from incoming/ to raw/ (lib/media/optimize.ts).
@@ -126,6 +127,18 @@ export function buildLibraryKey({ workspaceId, assetId, filename }: { workspaceI
     if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
   }
   return `ws/${workspaceId.toLowerCase()}/library/${assetId.toLowerCase()}-${sanitiseFilename(filename)}`;
+}
+
+/**
+ * One version of a cut uploaded for the Reels review pipeline: `ws/<workspaceId>/reels/<rowId>/v<version>-<uuid>.mp4`
+ * (the row is `reel_cuts`; derived here, never taken from the uploader).
+ */
+export function buildReelCutKey({ workspaceId, rowId, version }: { workspaceId: string; rowId: string; version: number }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["cut", rowId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  if (!Number.isInteger(version) || version < 1) throw new InvalidMediaKeyError("Invalid version.");
+  return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${randomUUID()}.mp4`;
 }
 
 /** Where an asset's contact sheet (the tagging picture, up to 1280px) and thumbnail live: ws/<workspace>/frames/<asset>-sheet.jpg. */

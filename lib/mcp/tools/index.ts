@@ -1,0 +1,14 @@
+/** Every tool the connector offers. To add a tool file, import its list here and spread it in. */
+import type { ToolDefinition } from "../registry";
+import { adsTools } from "./ads";
+import { analyticsTools } from "./analytics";
+import { assetTools } from "./assets";
+import { brandTools } from "./brand";
+import { briefTools } from "./briefs";
+import { coreTools } from "./core";
+import { organicTools } from "./organic";
+import { musicTools } from "./music";
+import { reelsTools } from "./reels";
+import { setupTools } from "./setup";
+
+export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...musicTools, ...setupTools, ...adsTools];

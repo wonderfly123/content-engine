@@ -44,3 +44,14 @@ export async function emailsFor(userIds: string[]): Promise<Map<string, string>>
   }
   return out;
 }
+
+/** The name on someone's account (their Google name), or null when it has none or Supabase can't be asked. Used in invitation emails. */
+export async function displayNameFor(userId: string): Promise<string | null> {
+  try {
+    const { data } = await (await admin()).auth.admin.getUserById(userId);
+    const name = data?.user?.user_metadata?.full_name;
+    return typeof name === "string" && name.trim() ? name.trim() : null;
+  } catch {
+    return null;
+  }
+}

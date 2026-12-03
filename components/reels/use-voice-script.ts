@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 import { speakableScript } from "@/lib/reels/voice-script";
-import { patch } from "./shared";
+import { isUploaded, patch } from "./shared";
 
 const SAVE_AFTER_MS = 700;
 
@@ -17,11 +17,12 @@ async function requestScript(job: string, id: string, force: boolean): Promise<s
 /**
  * Cuts waiting for review get their AI voice script written once, in the background, one at a time.
  * Each cut is asked for once per page load; the server keeps the script, so it is never written twice.
+ * Uploaded cuts are skipped: they get no voice-over in the app.
  */
 export function useWriteMissingScripts(cuts: ReelCutView[], onWritten: () => void): void {
   const asked = useRef(new Set<string>());
   const running = useRef(false);
-  const waiting = cuts.filter((c) => (c.stage === "cut_review" || c.stage === "voiceover") && !c.voiceScript?.trim() && !asked.current.has(`${c.job}/${c.id}`));
+  const waiting = cuts.filter((c) => !isUploaded(c) && (c.stage === "cut_review" || c.stage === "voiceover") && !c.voiceScript?.trim() && !asked.current.has(`${c.job}/${c.id}`));
   const signature = waiting.map((c) => `${c.job}/${c.id}`).join("|");
   useEffect(() => {
     if (!signature || running.current) return;
@@ -64,7 +65,7 @@ export function useVoiceScript(cut: ReelCutView): VoiceScript {
     if (unsaved.current === null) return;
     const voiceScript = unsaved.current;
     unsaved.current = null;
-    void patch({ job: cut.job, id: cut.id, action: "save_voice_script", voiceScript }).catch(() => setError("Your changes to the script could not be saved."));
+    void patch(cut, { action: "save_voice_script", voiceScript }).catch(() => setError("Your changes to the script could not be saved."));
   };
   const setText = (next: string) => {
     touched.current = true;
@@ -92,7 +93,8 @@ export function useVoiceScript(cut: ReelCutView): VoiceScript {
   };
 
   useEffect(() => {
-    if (!cut.voiceScript?.trim()) void write(false);
+    // An uploaded cut has no voice-over step, so nothing is written for it.
+    if (!cut.voiceScript?.trim() && !isUploaded(cut)) void write(false);
     return save;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -1,20 +1,61 @@
 import { promises as fs } from "node:fs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { guard, requireBrandBySlug, requireLocalReels } from "@/lib/auth/workspace";
+import { AccessError, guard, requireBrandBySlug, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { schema } from "@/lib/db";
 import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT, addClipNotes, addOverallNote, overallNotes, pinClipNotes, type ClipNote } from "@/lib/reels/clip-notes";
 import { parseEdl } from "@/lib/reels/clips";
 import { deleteCut, listCuts, readManifest, resolveInCuts, updateCut } from "@/lib/reels/store";
+import { asDiskView, type ReelCutView } from "@/lib/reels/stores";
+import { listUploadedCuts } from "@/lib/reels/stores/cloud";
+import { deleteUploadedCut, patchUploadedCut } from "@/lib/reels/stores/cloud-review";
 import { MAX_SPOKEN_CHARS } from "@/lib/reels/voice-script";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** True for the platform admin (who may read the jobs on this machine's disk), false for anyone else signed in. */
+async function readsLocalReels(): Promise<boolean> {
+  try {
+    await requireLocalReels();
+    return true;
+  } catch (err) {
+    if (err instanceof AccessError && err.status === 404) return false;
+    throw err;
+  }
+}
+
+/**
+ * The brand's cuts in review. Uploaded cuts go to any member who reaches the brand; the jobs on this
+ * machine's disk are added only for the platform admin. Without `brand`, only the admin's disk jobs (as before).
+ */
 export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
-  await requireLocalReels();
   const brand = req.nextUrl.searchParams.get("brand") ?? undefined;
-  if (brand) await requireBrandBySlug(brand);
-  return NextResponse.json({ cuts: await listCuts(brand) });
+  if (!brand) {
+    await requireLocalReels();
+    return NextResponse.json({ cuts: (await listCuts()).map(asDiskView) });
+  }
+  const access = await requireBrandBySlug(brand);
+  const uploaded = await listUploadedCuts(access);
+  const disk = (await readsLocalReels()) ? (await listCuts(brand)).map(asDiskView) : [];
+  const cuts: ReelCutView[] = [...disk, ...uploaded];
+  return NextResponse.json({ cuts });
+});
+
+/** An uploaded cut is named by its row id; the rest of the request is checked by each route as for a disk cut. */
+const refOf = (body: unknown): string | null => {
+  const ref = (body as { ref?: unknown } | null)?.ref;
+  return typeof ref === "string" ? ref : null;
+};
+
+const uploadedPatchSchema = z.object({
+  ref: z.string().uuid(),
+  action: z.enum(["request_changes", "remove_note", "save_caption", "save_voice_script"]),
+  remove: z.object({ kind: z.enum(["overall", "clip"]), index: z.number().int().min(0), text: z.string().min(1) }).optional(),
+  note: z.string().max(2000).optional(),
+  clipNotes: z.array(z.unknown()).max(MAX_CLIP_NOTES).optional(),
+  caption: z.string().max(2200).optional(),
+  voiceScript: z.string().max(MAX_SPOKEN_CHARS).optional(),
 });
 
 const patchSchema = z.object({
@@ -31,8 +72,19 @@ const patchSchema = z.object({
 });
 
 export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  if (refOf(body) !== null) {
+    const access = await requireOwned(schema.reelCuts, refOf(body));
+    const uploaded = uploadedPatchSchema.safeParse(body);
+    if (!uploaded.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+    try {
+      return NextResponse.json({ cut: await patchUploadedCut(access, uploaded.data.ref, uploaded.data) });
+    } catch (err) {
+      return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+    }
+  }
   await requireLocalReels();
-  const parsed = patchSchema.safeParse(await req.json().catch(() => null));
+  const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { job, id, action, note, caption, voiceScript, clipNotes, remove } = parsed.data;
   try {
@@ -87,8 +139,18 @@ const deleteSchema = z.object({ job: z.string().min(1), id: z.string().min(1) })
 
 /** Deletes a cut from the first review. The cut moves to the manifest's `deleted` list; no file is removed. */
 export const DELETE = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  if (refOf(body) !== null) {
+    const access = await requireOwned(schema.reelCuts, refOf(body));
+    try {
+      await deleteUploadedCut(access, refOf(body)!);
+      return NextResponse.json({ ok: true });
+    } catch (err) {
+      return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+    }
+  }
   await requireLocalReels();
-  const parsed = deleteSchema.safeParse(await req.json().catch(() => null));
+  const parsed = deleteSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   try {
     await deleteCut(parsed.data.job, parsed.data.id, ["cut_review", "voiceover"]);

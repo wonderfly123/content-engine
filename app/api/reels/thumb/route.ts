@@ -1,15 +1,23 @@
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { NextRequest } from "next/server";
-import { guard, requireLocalReels } from "@/lib/auth/workspace";
+import { guard, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { schema } from "@/lib/db";
 import { writeThumb } from "@/lib/reels/render";
 import { resolveInCuts, resolveInJob } from "@/lib/reels/store";
+import { NOT_FOR_UPLOADED } from "@/lib/reels/stores/cloud-review";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** One small frame of a clip's source file, for the blocks on the clip editor's timeline. Cached in the job's _cuts/.thumbs. */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
+  const ref = req.nextUrl.searchParams.get("ref");
+  if (ref !== null) {
+    // An uploaded cut has no source clips on the server: checked against its brand, then refused plainly.
+    await requireOwned(schema.reelCuts, ref);
+    return new Response(NOT_FOR_UPLOADED.thumb, { status: 400 });
+  }
   await requireLocalReels();
   const job = req.nextUrl.searchParams.get("job") ?? "";
   const file = req.nextUrl.searchParams.get("file") ?? "";

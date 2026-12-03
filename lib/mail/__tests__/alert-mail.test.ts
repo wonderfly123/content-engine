@@ -27,6 +27,16 @@ describe("sendAlertEmail", () => {
     expect(JSON.stringify(mail)).not.toContain("pw-never-in-bodies");
   });
 
+  it("sends to the addresses a mail names itself, and then needs no ALERT_EMAIL_TO", async () => {
+    const sendMail = vi.fn(async () => undefined);
+    const { ALERT_EMAIL_TO: _unused, ...withoutTo } = env;
+    void _unused;
+    expect(await sendAlertEmail({ subject: "s", lines: ["a"], to: ["admin@example.test"] }, { env: withoutTo, createTransport: transportWith(sendMail) })).toEqual({ sent: true });
+    expect((sendMail.mock.calls[0] as unknown as [Record<string, string>])[0].to).toBe("admin@example.test");
+    // Without its own recipients it still needs ALERT_EMAIL_TO.
+    expect(await sendAlertEmail({ subject: "s", lines: ["a"] }, { env: withoutTo, createTransport: transportWith(sendMail) })).toEqual({ sent: false, reason: "ALERT_EMAIL_TO is not set." });
+  });
+
   it("never throws: a failed send returns a short reason without secrets", async () => {
     const boom = transportWith(async () => {
       throw Object.assign(new Error("Invalid login: pw-never-in-bodies"), { code: "EAUTH", responseCode: 535 });

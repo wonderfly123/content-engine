@@ -3,9 +3,10 @@
  * proved who is asking (`requireConversation` / `requireBrand` in the app, a confirmed phone number
  * for texts). Every query is scoped by the workspace the caller was checked against.
  */
-import { and, asc, desc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ConversationKind, MessageChannel, MessageDirection } from "@/lib/db/enums";
+import { UPLOAD_PENDING_REASON } from "@/lib/editor/external-marks";
 import { BRAND_QUESTION_PREFIX, type BrandRef } from "./router";
 
 const { conversations, conversationMessages, brands } = schema;
@@ -214,14 +215,21 @@ export interface ThreadSummary {
 /**
  * Threads for one brand, newest first, plus the workspace's threads that have no brand yet
  * (so a thread waiting on "Which brand?" does not disappear). A viewer limited to some brands
- * (`onlyOwnUnbranded`) sees only the brandless threads they started.
+ * (`onlyOwnUnbranded`) sees only the brandless threads they started. A thread waiting for a cut that
+ * is still being uploaded from someone's computer (lib/editor/external-cut.ts) is left out.
  */
 export async function listThreads(workspaceId: string, brandId: string, viewerId: string, limit = 100, onlyOwnUnbranded = false): Promise<ThreadSummary[]> {
   const unbranded = onlyOwnUnbranded ? and(isNull(conversations.brandId), eq(conversations.startedBy, viewerId)) : isNull(conversations.brandId);
   const rows = await db
     .select()
     .from(conversations)
-    .where(and(eq(conversations.workspaceId, workspaceId), or(eq(conversations.brandId, brandId), unbranded)))
+    .where(
+      and(
+        eq(conversations.workspaceId, workspaceId),
+        or(eq(conversations.brandId, brandId), unbranded),
+        or(isNull(conversations.closedReason), ne(conversations.closedReason, UPLOAD_PENDING_REASON)),
+      ),
+    )
     .orderBy(desc(conversations.createdAt))
     .limit(limit);
   if (rows.length === 0) return [];

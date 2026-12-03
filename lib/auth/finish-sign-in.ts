@@ -7,19 +7,29 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ROLE_KEY, STATUS_KEY } from "./access";
 import { provisionUser, type UserAdmin } from "./provision";
+import { safeNext } from "./return-path";
 
 function supabaseUserAdmin(): UserAdmin {
   const admin = createAdminClient();
+  /** The email of every active admin (their count decides who is the first account). */
+  async function activeAdmins(): Promise<string[]> {
+    const out: string[] = [];
+    for (let page = 1; page <= 50; page++) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+      if (error) throw error;
+      for (const u of data.users) if (u.app_metadata?.[ROLE_KEY] === "admin" && u.app_metadata?.[STATUS_KEY] === "active") out.push(u.email ?? "");
+      if (data.users.length < 200) break;
+    }
+    return out;
+  }
   return {
     async countActiveAdmins() {
-      let admins = 0;
-      for (let page = 1; page <= 50; page++) {
-        const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
-        if (error) throw error;
-        admins += data.users.filter((u) => u.app_metadata?.[ROLE_KEY] === "admin" && u.app_metadata?.[STATUS_KEY] === "active").length;
-        if (data.users.length < 200) break;
-      }
-      return admins;
+      return (await activeAdmins()).length;
+    },
+    async getAppMetadata(userId) {
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      if (error || !data.user) throw error ?? new Error("user not found");
+      return { ...(data.user.app_metadata ?? {}) };
     },
     async setAppMetadata(userId, appMetadata) {
       const { error } = await admin.auth.admin.updateUserById(userId, { app_metadata: appMetadata });
@@ -28,17 +38,18 @@ function supabaseUserAdmin(): UserAdmin {
   };
 }
 
-/** Only same-site paths; anything else falls back to the dashboard. */
-export function safeNext(next: string | null): string {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/dashboard";
-}
-
-/** Returns the path to send the user to, or null when set-up failed. */
+/**
+ * Returns the path to send the user to (it may carry a query string), or null when set-up failed.
+ * A brand-new account with a workspace of its own starts at onboarding; someone who joined a
+ * workspace by invitation, and everyone else, goes where they were headed.
+ */
 export async function finishSignIn(supabase: SupabaseClient, user: User, next: string | null): Promise<string | null> {
   try {
     const result = await provisionUser(user, supabaseUserAdmin());
-    // Re-issue the session so the new role and status are inside the token straight away.
-    if (result.refreshSession) await supabase.auth.refreshSession();
+    // Re-issue the session so the new role and status are inside the token straight away. Done on every
+    // sign-in, not only when something changed: a token that is older than the stored status would
+    // otherwise send the person round /auth/welcome again.
+    await supabase.auth.refreshSession();
     // A brand-new account has no brand yet: start with adding one.
     return result.isNew ? "/onboarding" : safeNext(next);
   } catch (err) {

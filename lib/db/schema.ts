@@ -71,6 +71,8 @@ export * from "./schema-media";
 export * from "./schema-editor";
 // Campaigns: one chat that plans and makes many videos (lib/campaigns).
 export * from "./schema-campaigns";
+// Cuts uploaded through the connector for the Reels review pipeline (lib/reels/stores/cloud.ts).
+export * from "./schema-reels";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });
@@ -89,6 +91,8 @@ export const workspaces = pgTable("workspaces", {
   status: workspaceStatusEnum().notNull().default("active"),
   /** Storage allowance in bytes; null means the default (lib/limits/storage.ts). Set by the platform admin. */
   storageLimitBytes: bigint("storage_limit_bytes", { mode: "number" }),
+  /** What Claude (the MCP connector) may do here: a level per feature; null means the defaults (lib/mcp/access.ts). */
+  mcpAccess: jsonb("mcp_access").$type<Record<string, string>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -113,6 +117,59 @@ export const workspaceMembers = pgTable(
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index("workspace_members_user_idx").on(t.userId),
   ],
+);
+
+/**
+ * An invitation to join a workspace as staff, for someone who has not signed in yet (lib/auth/invites.ts).
+ * The email (lowercased) is the key: when that address signs in with a verified email, the invite is accepted.
+ * At most one open invite (neither accepted nor revoked) per workspace and email.
+ */
+export const workspaceInvites = pgTable(
+  "workspace_invites",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Stored trimmed and lowercased. */
+    email: text().notNull(),
+    /** The brands the person will reach; null means every brand. */
+    brandIds: uuid("brand_ids").array(),
+    /** Supabase auth user id of the owner who invited them. */
+    invitedBy: uuid("invited_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    /** When the invitation email was last sent (or attempted); resending waits a minute from here. */
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }).defaultNow().notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("workspace_invites_open_unique")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+    index("workspace_invites_email_idx").on(t.email),
+  ],
+);
+
+/**
+ * What each person's connector (their own Claude) has spent of a shared outside account, so one
+ * person cannot use it all up: one row per use (kind "music_search" or "music_download"), counted
+ * over a rolling day by lib/mcp/usage.ts. The `events` audit log was not used because its rows carry
+ * no user. No foreign key on user_id, like invited_by above.
+ */
+export const connectorUsage = pgTable(
+  "connector_usage",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    kind: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("connector_usage_lookup_idx").on(t.workspaceId, t.userId, t.kind, t.createdAt)],
 );
 
 /**

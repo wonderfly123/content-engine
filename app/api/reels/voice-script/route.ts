@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { guard, requireBrandBySlug, requireLocalReels } from "@/lib/auth/workspace";
+import { guard, requireBrandBySlug, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
 import { getCredentialForBrand } from "@/lib/credentials/store";
+import { schema } from "@/lib/db";
+import { NOT_FOR_UPLOADED } from "@/lib/reels/stores/cloud-review";
 import { sampleFrames } from "@/lib/reels/render";
 import { readManifest, resolveInCuts, updateCut } from "@/lib/reels/store";
 import { readScriptSources, writeVoiceScript } from "@/lib/reels/voice-script-writer";
@@ -20,8 +22,15 @@ const writing = new Map<string, Promise<string>>();
  * already has one gets that one back; only `force` (Regenerate script) writes it again.
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  const ref = (body as { ref?: unknown } | null)?.ref;
+  if (typeof ref === "string") {
+    // An uploaded cut gets no voice-over in the app, so no script is written for it: checked, then refused plainly.
+    await requireOwned(schema.reelCuts, ref);
+    return NextResponse.json({ error: NOT_FOR_UPLOADED.voice }, { status: 400 });
+  }
   await requireLocalReels();
-  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { job, id, force } = parsed.data;
 
