@@ -103,6 +103,7 @@ export function TileGrid({ tiles, layout, onLayoutChange, editing }: TileGridPro
     >
       {desktop ? (
         <ReactGridLayout
+          className={canEdit ? "tile-grid-editing" : undefined}
           width={width}
           layout={items}
           gridConfig={{ cols: GRID_COLS, rowHeight: ROW_HEIGHT, margin: [GRID_GAP, GRID_GAP], containerPadding: [0, 0] }}

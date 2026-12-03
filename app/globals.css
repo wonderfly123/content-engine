@@ -110,6 +110,10 @@
   z-index: 2;
   user-select: none;
 }
+/* The library keeps the corner handle in the page even with resizing off; only show it in edit mode. */
+.react-grid-layout:not(.tile-grid-editing) .react-grid-item > .react-resizable-handle {
+  display: none;
+}
 .react-grid-item > .react-resizable-handle {
   position: absolute;
   right: 0;
