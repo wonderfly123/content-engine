@@ -48,6 +48,9 @@ export interface ReelCut {
   hookOptions?: string[];
   hook?: string;
   hookBurned?: string;
+  /** How long the opening text shows from the start (seconds) and where its centre sits (percent of the frame). Unset means 3 s at 50/20. */
+  hookSeconds?: number;
+  hookPos?: { x: number; y: number };
   /** Set when the reviewer approved with opening text that is not on the video yet: the editor adds the text, then schedules with exactly these details. */
   approval?: { when: string; mode: "trial-manual" | "trial-auto" | "normal"; coverAt: number };
   scheduledFor?: string;

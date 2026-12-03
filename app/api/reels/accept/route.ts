@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { guard, requireLocalReels } from "@/lib/auth/workspace";
 import { isValidKeep, keptSeconds } from "@/lib/reels/edits";
+import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
 import { readManifest, resolveInCuts, updateCut } from "@/lib/reels/store";
 
 export const runtime = "nodejs";
@@ -21,6 +22,10 @@ const fieldsSchema = z.object({
   voice: z.enum(["0", "1"]),
   /** Opening on-screen text; empty means none. */
   hook: z.string().max(120),
+  /** Opening text timing and position (optional; clamped below): seconds on screen, centre x and y as a percent of the frame. */
+  hookSeconds: z.coerce.number().finite().optional(),
+  hookX: z.coerce.number().finite().optional(),
+  hookY: z.coerce.number().finite().optional(),
 });
 
 /**
@@ -31,7 +36,8 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   await requireLocalReels();
   const form = await req.formData().catch(() => null);
   const text = (name: string) => { const v = form?.get(name); return typeof v === "string" ? v : ""; };
-  const fields = fieldsSchema.safeParse({ job: text("job"), id: text("id"), voice: text("voice"), hook: text("hook").trim() });
+  const num = (name: string) => (text(name).trim() === "" ? undefined : text(name));
+  const fields = fieldsSchema.safeParse({ job: text("job"), id: text("id"), voice: text("voice"), hook: text("hook").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY") });
   if (!fields.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { job, id, hook } = fields.data;
   const voice = fields.data.voice === "1";
@@ -73,17 +79,24 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
       recording = `vo/${name}`;
     }
 
+    // Placement is optional; when sent it replaces the stored one, and a change means the editor has to redraw the text.
+    const sent = fields.data.hookSeconds === undefined || fields.data.hookX === undefined || fields.data.hookY === undefined
+      ? null
+      : parseHookPlacement({ seconds: fields.data.hookSeconds, x: fields.data.hookX, y: fields.data.hookY }, cut.seconds);
+    const placementChanged = Boolean(hook) && sent !== null && !samePlacement(sent, placementOf(cut, cut.seconds));
+
     const updated = await updateCut(job, id, (c) => {
       c.mode = voice ? "voice" : "music";
       if (recording) c.voiceover = recording; else delete c.voiceover;
       if (keep) c.edits = { keep, seconds: keptSeconds(keep) }; else delete c.edits;
       c.hook = hook;
+      if (sent) { c.hookSeconds = sent.seconds; c.hookPos = { x: sent.x, y: sent.y }; }
       c.changesRequested = false;
       c.note = "";
       delete c.clipNotes;
       // Straight to final review only when the editor has nothing to do: no edits, no recording to mix and caption,
       // and the opening text already matches what is on a finished file.
-      const editorWork = voice || Boolean(keep) || hook !== (c.hookBurned ?? "") || !c.final;
+      const editorWork = voice || Boolean(keep) || hook !== (c.hookBurned ?? "") || placementChanged || !c.final;
       c.stage = editorWork ? "editing" : "final_review";
     });
     return NextResponse.json({ cut: updated });

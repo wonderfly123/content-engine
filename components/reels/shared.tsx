@@ -26,16 +26,20 @@ export function Split({ video, children }: { video: React.ReactNode; children: R
   );
 }
 
-export function Player({ cut, file, videoRef }: { cut: ReelCutView; file: string; videoRef?: React.RefObject<HTMLVideoElement | null> }) {
+/** `children` are drawn over the video (the opening text), scaled with the frame via container query units. */
+export function Player({ cut, file, videoRef, children }: { cut: ReelCutView; file: string; videoRef?: React.RefObject<HTMLVideoElement | null>; children?: React.ReactNode }) {
   return (
-    <video
-      ref={videoRef}
-      src={mediaUrl(cut, file)}
-      controls
-      playsInline
-      preload="metadata"
-      className="aspect-[9/16] w-full rounded-md bg-black object-contain"
-    />
+    <div className="relative w-full" style={{ containerType: "inline-size" }}>
+      <video
+        ref={videoRef}
+        src={mediaUrl(cut, file)}
+        controls
+        playsInline
+        preload="metadata"
+        className="aspect-[9/16] w-full rounded-md bg-black object-contain"
+      />
+      {children}
+    </div>
   );
 }
 

@@ -21,4 +21,10 @@ describe("the asset page's tags", () => {
   it("does not treat tags as the event when the asset has none", () => {
     expect(splitTags(["pouring"], { name: null, month: null }, null, terms)).toEqual({ lead: [], attr: [], picked: ["pouring"], other: [] });
   });
+  it("lists a timelapse tag as a pick the person can remove, even when the stored camera is the legacy timelapse", () => {
+    const legacy = { motion: "timelapse" } as AssetAiMeta;
+    const t = new Set(["pouring", "timelapse"]);
+    expect(splitTags(["timelapse", "static"], {}, legacy, t)).toEqual({ lead: [], attr: ["static"], picked: ["timelapse"], other: [] });
+    expect(splitTags(["timelapse"], {}, { motion: "static" } as AssetAiMeta, t).picked).toEqual(["timelapse"]);
+  });
 });

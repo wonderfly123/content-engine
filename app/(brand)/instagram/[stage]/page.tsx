@@ -61,7 +61,10 @@ export default function InstagramPipelinePage() {
   });
 
   useWriteMissingScripts(data ?? [], refresh);
-  const cuts = (data ?? []).filter((c) => (stage.show as readonly string[]).includes(c.stage));
+  // A cut sent back from the first review is with the editor: it leaves this list until the editor clears the notes.
+  const sentBack = (c: ReelCutView) => inFirstReview(c) && Boolean(c.changesRequested);
+  const withEditor = stageKey === "cuts" ? (data ?? []).filter(sentBack).length : 0;
+  const cuts = (data ?? []).filter((c) => (stage.show as readonly string[]).includes(c.stage) && !sentBack(c));
   const order = (c: ReelCutView) => stage.show.indexOf(c.stage as never);
   // Stage first, then job; within a job the cuts keep the order the editor listed them in (the sort is stable).
   cuts.sort((a, b) => order(a) - order(b) || a.job.localeCompare(b.job));
@@ -78,6 +81,7 @@ export default function InstagramPipelinePage() {
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Review Pipeline · Instagram Reels</p>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
         <p className="text-sm text-muted-foreground">{stage.blurb}</p>
+        {withEditor > 0 && <p className="mt-1 text-sm text-muted-foreground">{withEditor} sent back and with the editor. {withEditor > 1 ? "They return" : "It returns"} here when the changes are made.</p>}
       </header>
 
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -96,8 +100,10 @@ export default function InstagramPipelinePage() {
         {cuts.filter((c) => c.job === job).map((cut) => (
           <Card key={keyOf(cut)} className="overflow-hidden">
             <CardContent className="flex flex-col gap-2 p-3">
-              <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="block w-full" aria-label={`Open ${cut.title}`}>
+              <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="relative block w-full" aria-label={`Open ${cut.title}`}>
                 <video src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} muted playsInline preload="metadata" className="aspect-[9/16] w-full rounded-md bg-black object-cover" />
+                {/* The editor marked this cut for the reviewer's own voice and none is recorded yet. */}
+                {inFirstReview(cut) && cut.mode === "voice" && !cut.voiceover && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

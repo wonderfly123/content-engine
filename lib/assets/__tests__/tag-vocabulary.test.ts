@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import windandsea from "@/config/tagging/windandsea.json";
 import { applyBrandSpelling, buildSystemPrompt, PROMPT_VERSION, stripBrandName, TITLE_RULES, tagVersion } from "../tag-prompt";
 import { DEFAULT_VOCABULARY, parseVocabulary, vocabularyFor, vocabularySlugs } from "../tag-vocabulary";
-import { buildRecordSchema, normaliseTag, parseRecord } from "../tagging";
+import { buildRecordSchema, costUsd, normaliseTag, parseRecord, tagAsset } from "../tagging";
 
 const good = {
   title: "Pouring Fresh Coconuts",
@@ -20,9 +20,9 @@ const good = {
 describe("the Windandsea tag list", () => {
   const v = vocabularyFor("windandsea");
 
-  it("is the tight list the owner chose: 19 lowercase terms in five groups, no synonyms", () => {
+  it("is the tight list the owner chose: 20 lowercase terms in five groups, no synonyms", () => {
     expect(Object.keys(v.groups)).toEqual(["product", "look", "people", "action", "place"]);
-    expect(v.terms.length).toBe(19);
+    expect(v.terms.length).toBe(20);
     expect(new Set(v.terms).size).toBe(v.terms.length);
     for (const t of v.terms) expect(normaliseTag(t), t).toBe(t); // already in the stored form
   });
@@ -178,5 +178,77 @@ describe("stripBrandName: the backstop for the title rule", () => {
     expect(stripBrandName("Tarte Booth Sampling", "Windandsea Coconuts")).toBe("Tarte Booth Sampling");
     expect(stripBrandName("Windandsea", "Windandsea Coconuts")).toBe("Windandsea");
     expect(stripBrandName("Booth", null)).toBe("Booth");
+  });
+});
+
+describe("the shared evidence rules for any brand", () => {
+  it("name no Windandsea word for a brand on the generic list, and carry the brand's own name", () => {
+    const prompt = buildSystemPrompt("Acme Drinks", DEFAULT_VOCABULARY);
+    expect(prompt).toContain("EVIDENCE.");
+    expect(prompt).toContain("Acme Drinks' product");
+    expect(prompt).toContain("use the b-roll tag");
+    expect(prompt).not.toMatch(/windandsea|coconut|pumpkin|\bcart\b|apron/i);
+    expect(buildSystemPrompt(null, DEFAULT_VOCABULARY)).not.toMatch(/windandsea|coconut|pumpkin|\bcart\b|apron/i);
+  });
+
+  it("offers timelapse as a tag to every brand, never as a camera movement, and names the tag only when the list has it", () => {
+    expect(DEFAULT_VOCABULARY.has("timelapse")).toBe(true);
+    expect(vocabularyFor("windandsea").has("timelapse")).toBe(true);
+    for (const v of [DEFAULT_VOCABULARY, vocabularyFor("windandsea")]) {
+      const prompt = buildSystemPrompt("Acme", v);
+      expect(prompt).toContain("The timelapse tag only when motion is visibly sped up");
+      expect(prompt).toContain("camera movement is static, handheld, pan or tracking");
+      expect(prompt).not.toMatch(/timelapse \(tag and camera movement\)/i);
+    }
+    const bare = parseVocabulary({ version: 1, groups: { place: ["bar"] } });
+    const prompt = buildSystemPrompt("Acme", bare);
+    expect(prompt).not.toMatch(/timelapse/i);
+    expect(prompt).toContain("camera movement is static, handheld, pan or tracking");
+    expect(buildRecordSchema(true, bare).properties).toMatchObject({ motion: { enum: expect.not.arrayContaining(["timelapse"]) } });
+  });
+
+  it("keeps the Windandsea specifics in its own tag meanings and changes the version", () => {
+    const w = vocabularyFor("windandsea");
+    expect(w.meaningOf("branded")).toMatch(/stamped/);
+    expect(w.meaningOf("staff")).toMatch(/apron/);
+    expect(w.has("b-roll")).toBe(true);
+    expect(tagVersion(w)).not.toBe(tagVersion(DEFAULT_VOCABULARY));
+  });
+});
+
+describe("the tagging model override", () => {
+  const prev = process.env.ASSET_TAG_MODEL;
+  afterEach(() => {
+    if (prev === undefined) delete process.env.ASSET_TAG_MODEL;
+    else process.env.ASSET_TAG_MODEL = prev;
+  });
+
+  it("leaves the version alone by default and changes it for another model", () => {
+    delete process.env.ASSET_TAG_MODEL;
+    const base = tagVersion(DEFAULT_VOCABULARY);
+    expect(base).toBe(`${PROMPT_VERSION}-${DEFAULT_VOCABULARY.hash}`);
+    process.env.ASSET_TAG_MODEL = "claude-sonnet-5-5";
+    expect(tagVersion(DEFAULT_VOCABULARY)).toBe(`${base}-claude-sonnet-5-5`);
+  });
+
+  it("prices the chosen model, with the default's price kept", () => {
+    expect(costUsd(1_000_000, 1_000_000)).toBe(6);
+    expect(costUsd(1_000_000, 1_000_000, "claude-sonnet-5-5")).toBe(12);
+    expect(costUsd(1_000_000, 1_000_000, "claude-fable-5-2")).toBe(48);
+    expect(costUsd(1_000_000, 1_000_000, "claude-unknown-9")).toBe(48);
+  });
+
+  it("asks a newer model for the tool in words, not by forcing it", async () => {
+    process.env.ASSET_TAG_MODEL = "claude-sonnet-5-5";
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ stop_reason: "end_turn", usage: {}, content: [] }), { status: 200 }));
+    await tagAsset("k", { type: "base64", data: "AAAA" }, { brandName: "B", sheet: false }, false, { fetchImpl: fetchImpl as unknown as typeof fetch, allowRetry: () => false });
+    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.model).toBe("claude-sonnet-5-5");
+    expect(body.tool_choice).toEqual({ type: "auto" });
+    expect(body.max_tokens).toBeGreaterThan(1000);
+    delete process.env.ASSET_TAG_MODEL;
+    await tagAsset("k", { type: "base64", data: "AAAA" }, { brandName: "B", sheet: false }, false, { fetchImpl: fetchImpl as unknown as typeof fetch, allowRetry: () => false });
+    const base = JSON.parse((fetchImpl.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(base.tool_choice).toEqual({ type: "tool", name: "record_asset" });
   });
 });

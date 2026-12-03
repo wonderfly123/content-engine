@@ -7,8 +7,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { MIN_OUT, clipAt, duplicateClip, flatten, outSeconds, overlayInto, splitAt, totalSeconds, type Clip, type CutState, type EditorClip, type OverClip } from "@/lib/reels/clips";
+import { clampHookSeconds, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/store";
 import { ClipTimeline } from "./clip-timeline";
+import { HookOverlay } from "./hook-overlay";
 import { useClipPlayer } from "./use-clip-player";
 
 interface ClipEditorProps {
@@ -17,10 +19,14 @@ interface ClipEditorProps {
   onClose: () => void;
   /** Called after a save or revert, once the cut has a new preview. */
   onSaved: () => void;
+  /** The opening text, and where and how long it shows. Placement is kept by the review dialog, not saved with the clips. */
+  hook: string;
+  placement: HookPlacement;
+  onPlacement: (placement: HookPlacement) => void;
 }
 
 /** Full-screen clip editor. Opens over the review dialog; nothing changes on disk until Save. */
-export function ClipEditor({ cut, open, onClose, onSaved }: ClipEditorProps) {
+export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement }: ClipEditorProps) {
   const clipsQ = useQuery({
     queryKey: ["reel-clips", cut.job, cut.id, cut.edl],
     queryFn: async () => {
@@ -44,7 +50,7 @@ export function ClipEditor({ cut, open, onClose, onSaved }: ClipEditorProps) {
       >
         <DialogDescription className="sr-only">Trim, extend, reorder, split and delete the clips in this cut.</DialogDescription>
         {clipsQ.data ? (
-          <EditorBody cut={cut} initial={clipsQ.data} onClose={onClose} onSaved={onSaved} />
+          <EditorBody cut={cut} initial={clipsQ.data} onClose={onClose} onSaved={onSaved} hook={hook} placement={placement} onPlacement={onPlacement} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
             <DialogTitle className="text-base">Edit clips · {cut.title}</DialogTitle>
@@ -59,7 +65,7 @@ export function ClipEditor({ cut, open, onClose, onSaved }: ClipEditorProps) {
 
 interface History { past: CutState[]; present: CutState; future: CutState[] }
 
-function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void }) {
+function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlacement }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void; hook: string; placement: HookPlacement; onPlacement: (p: HookPlacement) => void }) {
   const [hist, setHist] = useState<History>({ past: [], present: { main: initial, over: [] }, future: [] });
   // A drag in progress: shown and played, but not in the undo history until it lands.
   const [draft, setDraft] = useState<CutState | null>(null);
@@ -191,9 +197,10 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
       </header>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
-        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" onClick={player.toggle} role="presentation">
+        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" style={{ containerType: "inline-size" }} onClick={player.toggle} role="presentation">
           <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
           <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
+          {hook && player.time < placement.seconds && <HookOverlay text={hook} x={placement.x} y={placement.y} onMove={(x, y) => onPlacement({ ...placement, x, y })} />}
         </div>
         {save.isPending && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-center text-sm text-white">
@@ -228,6 +235,13 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
           thumbOf={thumbOf}
           onSeek={(t) => { player.pause(); player.seek(t); }}
           onSelect={setSelected}
+          hook={hook ? {
+            text: hook,
+            seconds: placement.seconds,
+            max: total,
+            // Pause and show a frame just before the end, so the text is on screen while its length is dragged.
+            onChange: (seconds) => { onPlacement({ ...placement, seconds: clampHookSeconds(seconds, total) }); player.pause(); player.seek(Math.max(0, clampHookSeconds(seconds, total) - 0.1)); },
+          } : undefined}
           onChange={(next, phase, at) => {
             if (at !== undefined) { player.pause(); showAfterEdit.current = at; }
             if (phase === "live") setDraft(next);

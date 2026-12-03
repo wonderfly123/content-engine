@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { HookLane } from "./hook-lane";
 import { clipStarts, moveClip, outSeconds, snapTo, totalSeconds, trimLeft, trimRight, type CutState, type EditorClip, type OverClip } from "@/lib/reels/clips";
 
 /** Space before the first clip and after the last, in pixels. */
@@ -41,6 +42,8 @@ interface ClipTimelineProps {
   onSelect: (key: string | null) => void;
   /** "live" while a drag is in progress (not yet in history), "commit" when it lands. `at` is the frame to show. */
   onChange: (state: CutState, phase: "live" | "commit" | "cancel", at?: number) => void;
+  /** The opening text's lane above the clips; left out when there is no opening text. */
+  hook?: { text: string; seconds: number; max: number; onChange: (seconds: number) => void };
 }
 
 /**
@@ -48,7 +51,7 @@ interface ClipTimelineProps {
  * The top lane holds clips laid over the cut: they go anywhere, snap to cut points, and are what shows on screen.
  * Drag a clip up or down to change lanes.
  */
-export function ClipTimeline({ state, pps, time, follow, selected, thumbOf, onSeek, onSelect, onChange }: ClipTimelineProps) {
+export function ClipTimeline({ state, pps, time, follow, selected, thumbOf, onSeek, onSelect, onChange, hook }: ClipTimelineProps) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const inner = useRef<HTMLDivElement | null>(null);
   const mainLane = useRef<HTMLDivElement | null>(null);
@@ -257,6 +260,7 @@ export function ClipTimeline({ state, pps, time, follow, selected, thumbOf, onSe
             </div>
           ))}
         </div>
+        {hook && <HookLane {...hook} pad={PAD} pps={pps} />}
         <div className="relative mt-2 h-16 rounded-md bg-muted/40" onPointerDown={clearOnEmpty}>
           {over.length === 0 && <p className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Top lane · drag a clip up here to lay it over the cut. Whatever is on top is what shows.</p>}
           {over.map((clip, i) => block(clip, i, true))}

@@ -64,6 +64,25 @@ describe("POST /api/reels/accept", () => {
     expect(await saved()).toMatchObject({ stage: "editing", hook: "Watch this", edits: { keep: [{ from: 2, to: 10 }, { from: 14, to: 28 }], seconds: 22 } });
   });
 
+  it("saves the opening text placement", async () => {
+    await seed({ final: "previews/a.mp4" });
+    const res = await accept({ hook: "Watch this", hookSeconds: "5", hookX: "30.04", hookY: "70" });
+    expect(res.status).toBe(200);
+    expect(await saved()).toMatchObject({ hookSeconds: 5, hookPos: { x: 30, y: 70 } });
+  });
+
+  it("sends a changed placement back to the editor even when the burned text is unchanged", async () => {
+    await seed({ final: "previews/a.mp4", hookBurned: "Watch this", hookSeconds: 3, hookPos: { x: 50, y: 20 } });
+    expect((await accept({ hook: "Watch this", hookSeconds: "3", hookX: "50", hookY: "40" })).status).toBe(200);
+    expect(await saved()).toMatchObject({ stage: "editing", hookPos: { x: 50, y: 40 } });
+  });
+
+  it("keeps the old behaviour when the placement is the same (missing stored values count as the defaults)", async () => {
+    await seed({ final: "previews/a.mp4", hookBurned: "Watch this" });
+    expect((await accept({ hook: "Watch this", hookSeconds: "3", hookX: "50", hookY: "20" })).status).toBe(200);
+    expect(await saved()).toMatchObject({ stage: "final_review" });
+  });
+
   it("saves a voice-over and marks the cut voice-led", async () => {
     await seed({ stage: "voiceover", mode: "voice" });
     const res = await accept({ voice: "1" }, new Blob(["audio"], { type: "audio/webm;codecs=opus" }));

@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
+import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/store";
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
+import { HookOverlay } from "./hook-overlay";
 import { HookPicker, Player, Split, patch, send } from "./shared";
 import { TrimEditor } from "./trim-editor";
 import { useEditedPlayback } from "./use-edited-playback";
@@ -45,6 +47,8 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
+  const burnedIn = !cut.original && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned;
+  const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Cuts that come with their clip list open in the full-screen clip editor; older ones only get the simple trim.
@@ -60,6 +64,9 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       form.set("id", cut.id);
       form.set("voice", voice ? "1" : "0");
       form.set("hook", hook.trim());
+      form.set("hookSeconds", String(placement.seconds));
+      form.set("hookX", String(placement.x));
+      form.set("hookY", String(placement.y));
       if (isEdited(keep, duration)) form.set("edits", JSON.stringify(keep));
       if (voice && take) form.set("audio", take, "voiceover");
       return send("/api/reels/accept", { method: "POST", body: form });
@@ -69,7 +76,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   });
   const sendBack = useMutation({
     mutationFn: () => patch({ job: cut.job, id: cut.id, action: "request_changes", note, clipNotes }),
-    onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); setNote(""); setClipNotes([]); onDone(); },
+    onSuccess: () => { toast.success("Sent back. It returns here when the editor is done."); setNote(""); setClipNotes([]); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -100,7 +107,12 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   return (
     <Split video={
       <>
-        <Player cut={cut} file={cut.preview} videoRef={videoRef} />
+        {/* The text is drawn here while the playhead is inside its window; drag it to move it. A preview that already has this text burned in (the editor's own render, not a clip edit) is left alone. */}
+        <Player cut={cut} file={cut.preview} videoRef={videoRef}>
+          {hook.trim() && !burnedIn && time < placement.seconds && (
+            <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} onMove={(x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) }))} />
+          )}
+        </Player>
         {cut.edl ? (
           <>
             <Button variant="outline" disabled={takeLocksEdit || busy} onClick={() => { videoRef.current?.pause(); setEditingClips(true); }}>
@@ -111,7 +123,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
                 {takeLocksEdit ? "Your voice-over is timed to this cut. Redo the take to edit the clips." : "This is your edit of the cut."}
               </p>
             )}
-            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} />
+            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook.trim()} placement={placement} onPlacement={setPlacement} />
           </>
         ) : (
           <TrimEditor videoRef={videoRef} time={time} duration={duration} keep={keep} trim={trim} onChange={setTrim} locked={takeLocksEdit} />
@@ -134,6 +146,8 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       <Step n={3} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
+        {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
+        {hook.trim() && !burnedIn && <p className="text-xs text-muted-foreground">Shows for {placement.seconds.toFixed(1)}s. Drag the text on the video to move it; change how long it shows in Edit clips.</p>}
       </Step>
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{accept.isPending ? "Saving…" : "Accept"}
