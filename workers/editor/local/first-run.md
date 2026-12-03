@@ -71,23 +71,32 @@ Read `epidemicSound` in the brief.
 Remake one cut with the pick (`guide/SKILL.md`, "Change the song") and upload it as a new version. Record the kept and
 rejected tracks in the learned file.
 
-## Stages 6 to 8: three extras
+## Stage 6: from final edit to posted
+
+Follow `posting.md`. Take them through it on one of their approved cuts, one click at a time: Approve, then
+"When should it post?". Say first that this is practice and they do not have to post anything: they can pick a
+time a few days out, see it on the Calendar, then press Unschedule to take it off. Do not suggest Now for a
+practice cut. Then tell them the one thing to remember: a new version never replaces a scheduled one, so the
+old one must be unscheduled.
+
+## Stages 7 to 9: three extras
 
 Offer each in one line. On a no, skip it without comment.
 
-6. Audio from a link. Say: "You can paste a YouTube link and I'll cut a video to that audio. Want to try?"
+7. Audio from a link. Say: "You can paste a YouTube link and I'll cut a video to that audio. Want to try?"
    If yes, ask for the link and follow `links.md`.
-7. Copy a reference reel. Say: "You can paste a reel you like and I'll remake it with your footage. Want to
+8. Copy a reference reel. Say: "You can paste a reel you like and I'll remake it with your footage. Want to
    try?" If yes, ask for the link and follow `links.md`, then `reference-copy.md`.
-8. Voice-over. Say: "You can record your own voice over a video and I'll cut to it. Want to try?" If yes,
+9. Voice-over. Say: "You can record your own voice over a video and I'll cut to it. Want to try?" If yes,
    follow `voice-over.md`.
 
 Save progress after each one, including the ones skipped.
 
-## Stage 9: wrap up
+## Stage 10: wrap up
 
 Three lines, no more: what they can now ask for (a cut, several cuts, a change to a cut after notes, a
-different song, a cut to audio from a link, a copy of a reel, a video over their own voice); that notes in the
+different song, a cut to audio from a link, a copy of a reel, a video over their own voice, help with
+scheduling or unscheduling); that notes in the
 Nekter chat are how they steer; and that what they teach you is kept in
 `~/nekter-jobs/_learned/<brand>.md` on this computer and nowhere else. Add one more line: jobs take up space, and
 saying "clean up" tidies them (`cleanup.md`). Set `"finished": true` in the progress file.
