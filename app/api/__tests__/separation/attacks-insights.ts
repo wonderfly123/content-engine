@@ -10,6 +10,11 @@ const LOCAL_REELS = "local reel jobs are platform-admin only until cloud jobs ex
 const byBrand = (victim: Seeded): RouteRequest => ({ query: { brandId: victim.brandId } });
 /** A reel job as the local workflow names them; the cut is one a reviewer would act on. */
 const cut = { job: "demo", id: "a" };
+/** The victim's uploaded cut (seeded by seedReelCut). */
+const uploaded = (victim: Seeded): string => {
+  if (!victim.reelCutId) throw new Error("seedReelCut was not run for the victim");
+  return victim.reelCutId;
+};
 
 export const routes: RouteAttack[] = [
   // Analytics
@@ -93,8 +98,9 @@ export const routes: RouteAttack[] = [
   },
   { route: "app/api/admin/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 
-  // Reels (jobs on the machine's disk)
-  { route: "app/api/reels/route.ts", method: "GET", build: (victim) => ({ query: { brand: victim.slug } }), skipOwnerControl: LOCAL_REELS },
+  // Reels (jobs on the machine's disk). With `brand`, any member gets the brand's uploaded cuts (the disk jobs only
+  // for the platform admin), so the victim's own request must pass.
+  { route: "app/api/reels/route.ts", method: "GET", build: (victim) => ({ query: { brand: victim.slug } }) },
   { route: "app/api/reels/route.ts", method: "GET", name: "every job", build: () => ({}), skipOwnerControl: LOCAL_REELS },
   {
     route: "app/api/reels/route.ts",
@@ -143,4 +149,32 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: LOCAL_REELS,
   },
   { route: "app/api/reels/thumb/route.ts", method: "GET", build: () => ({ query: { job: cut.job, file: "IMG_0001.MOV", t: "0" } }), skipOwnerControl: LOCAL_REELS },
+
+  // Reels uploaded through the connector (reel_cuts rows), named by `ref`: checked against the row's brand.
+  { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim), action: "save_caption", caption: "taken over" } }) },
+  { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut, send back", build: (victim) => ({ body: { ref: uploaded(victim), action: "request_changes", note: "taken over" } }) },
+  { route: "app/api/reels/route.ts", method: "DELETE", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
+  { route: "app/api/reels/accept/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ form: { ref: uploaded(victim), voice: "0", hook: "" } }) },
+  {
+    route: "app/api/reels/accept/route.ts",
+    method: "POST",
+    name: "uploaded cut, trimmed",
+    build: (victim) => ({ form: { ref: uploaded(victim), voice: "0", hook: "", edits: JSON.stringify([{ from: 1, to: 10 }]) } }),
+  },
+  { route: "app/api/reels/media/route.ts", method: "GET", name: "uploaded cut", build: (victim) => ({ query: { ref: uploaded(victim), file: "preview" } }) },
+  {
+    route: "app/api/reels/schedule/route.ts",
+    method: "POST",
+    name: "uploaded cut",
+    build: (victim) => ({
+      body: { ref: uploaded(victim), caption: "taken over", when: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), mode: "trial-manual", coverAt: 1, hook: "" },
+    }),
+  },
+  { route: "app/api/reels/schedule/route.ts", method: "DELETE", name: "unschedule an uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
+  // Routes an uploaded cut cannot use: still checked against its brand before the plain refusal.
+  { route: "app/api/reels/clips/route.ts", method: "GET", name: "uploaded cut", build: (victim) => ({ query: { ref: uploaded(victim) } }) },
+  { route: "app/api/reels/clips/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim), revert: true } }) },
+  { route: "app/api/reels/thumb/route.ts", method: "GET", name: "uploaded cut", build: (victim) => ({ query: { ref: uploaded(victim), file: "a.mov", t: "0" } }) },
+  { route: "app/api/reels/voice-ai/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim), text: "Hello." } }) },
+  { route: "app/api/reels/voice-script/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
 ];

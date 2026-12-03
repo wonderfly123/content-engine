@@ -1,19 +1,26 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 
-export const keyOf = (cut: ReelCutView) => `${cut.job}/${cut.id}`;
+/** True for a cut a teammate uploaded through the connector (it lives on the server, not on this machine's disk). */
+export const isUploaded = (cut: ReelCutView) => cut.source === "uploaded" && Boolean(cut.ref);
 
-export const mediaUrl = (cut: ReelCutView, file: string) => `/api/reels/media?job=${encodeURIComponent(cut.job)}&file=${encodeURIComponent(file)}`;
+export const keyOf = (cut: ReelCutView) => (isUploaded(cut) ? `ref:${cut.ref}` : `${cut.job}/${cut.id}`);
+
+/** How a request names the cut: an uploaded cut by its `ref`, a disk cut by job and id. */
+export const cutIds = (cut: ReelCutView): Record<string, string> => (isUploaded(cut) ? { ref: cut.ref! } : { job: cut.job, id: cut.id });
+
+/** An uploaded cut's `file` is "preview" or "final"; the server turns it into a short link. */
+export const mediaUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), file }).toString()}`;
 
 export async function send(url: string, init: RequestInit): Promise<void> {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
 }
 
-export const patch = (body: Record<string, unknown>) =>
-  send("/api/reels", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const patch = (cut: ReelCutView, body: Record<string, unknown>) =>
+  send("/api/reels", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...cutIds(cut), ...body }) });
 
 /** Video on the left, everything else on the right; stacks on a narrow screen. */
 export function Split({ video, children }: { video: React.ReactNode; children: React.ReactNode }) {

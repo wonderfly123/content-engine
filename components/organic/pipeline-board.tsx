@@ -6,13 +6,15 @@ import { subDays } from "date-fns";
 import { ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 import { buildPipeline, type PipelineColumn, type PipelinePost } from "@/lib/organic/pipeline";
-import { useChatsEnabled } from "@/lib/stores/brand-store";
 
 const MAX_CARDS = 6;
 
-/** Reels come from local review files that only the admin can read; any failure means "not available here", not "empty". */
+/**
+ * Reels in review: cuts teammates uploaded (every member of the brand) plus, for the platform admin, the local jobs
+ * on this machine. Any failure means "not available here", not "empty".
+ */
 async function fetchCuts(brandSlug: string): Promise<ReelCutView[] | null> {
   const res = await fetch(`/api/reels?brand=${encodeURIComponent(brandSlug)}`, { cache: "no-store" });
   if (!res.ok) return null;
@@ -79,14 +81,12 @@ function Column({ col }: { col: PipelineColumn }) {
 
 /** Stage columns for the brand: reels in review, then scheduled and published posts. */
 export function PipelineBoard({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
-  // With Chats off for the brand, the two review columns (Review and edit, Final review) are left out:
-  // they are the way into the editor's cuts. Scheduled and Published stay.
-  const chatsOn = useChatsEnabled();
+  // The two review columns (Review and edit, Final review) are the way into the review pages; they show
+  // whether Chats is on or off for the brand.
   const cutsQ = useQuery({
     queryKey: ["organic-reels", brandSlug],
     queryFn: () => fetchCuts(brandSlug),
     refetchInterval: 30_000,
-    enabled: chatsOn,
   });
   const postsQ = useQuery({
     queryKey: ["organic-posts", brandId],
@@ -94,18 +94,17 @@ export function PipelineBoard({ brandId, brandSlug }: { brandId: string; brandSl
     refetchInterval: 60_000,
   });
 
-  const cols = chatsOn ? 4 : 2;
-  const gridClass = cn("grid grid-cols-1 gap-3", chatsOn ? "md:grid-cols-4" : "md:grid-cols-2");
-  if ((chatsOn && cutsQ.isLoading) || postsQ.isLoading) {
+  const gridClass = "grid grid-cols-1 gap-3 md:grid-cols-4";
+  if (cutsQ.isLoading || postsQ.isLoading) {
     return (
       <div className={gridClass}>
-        {Array.from({ length: cols }).map((_, i) => (
+        {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-24 w-full" />
         ))}
       </div>
     );
   }
-  const columns = buildPipeline(cutsQ.data ?? null, postsQ.data ?? null).filter((c) => chatsOn || (c.key !== "review" && c.key !== "final"));
+  const columns = buildPipeline(cutsQ.data ?? null, postsQ.data ?? null);
   return (
     <div className={gridClass}>
       {columns.map((col) => (

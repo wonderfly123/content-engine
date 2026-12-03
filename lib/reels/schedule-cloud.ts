@@ -1,0 +1,159 @@
+/**
+ * Final approval of an uploaded cut, from the server (no local files, no ffmpeg): the counterpart of
+ * lib/reels/schedule.ts for cuts on R2, modelled on lib/editor/schedule.ts.
+ *
+ *   scheduleUploadedCut   -> asset (video at r2://<final key>) -> brief -> draft -> post (queued), and the
+ *                            cut moves to `scheduled`, all in one transaction with the row locked.
+ *   unscheduleUploadedCut -> takes the post off the calendar if it has not started publishing; the cut goes
+ *                            back to Final review.
+ *
+ * The publish cron presigns the r2:// video when it hands it to Instagram (lib/storage/r2.ts
+ * resolveStorageUrl), and the cover is `metaJson.coverAtMs` (Instagram `thumb_offset`,
+ * lib/pipelines/publish.ts). The caller has already checked access to the row's brand (`requireOwned`).
+ * The asset's size is left empty: the file is already counted against storage by its media_objects row.
+ */
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { cancelScheduledPost } from "@/lib/editor/schedule";
+import { REEL_MODES, type ReelMode } from "@/lib/reels/schedule";
+import { R2_URI_PREFIX } from "@/lib/storage/r2";
+import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
+import { NOT_FOR_UPLOADED } from "./stores/cloud-review";
+import type { CutScope, ReelCutView, UploadedCut } from "./stores/types";
+
+const { assets, briefs, channelConnections, draftAssets, drafts, posts, reelCuts } = schema;
+
+/** A refusal the reviewer can act on; the route answers it with 400. */
+export class CloudScheduleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CloudScheduleError";
+  }
+}
+
+export interface ScheduleUploadedInput {
+  caption: string;
+  when: Date;
+  mode: ReelMode;
+  /** Seconds into the video of the frame the reviewer confirmed as the cover. */
+  coverAt: number;
+  /** Opening text the reviewer chose; an uploaded cut can only go out with none. */
+  hook?: string;
+}
+
+export async function scheduleUploadedCut(scope: CutScope, ref: string, input: ScheduleUploadedInput): Promise<ReelCutView> {
+  const caption = input.caption.trim();
+  const { when, mode, coverAt } = input;
+  if (!caption) throw new CloudScheduleError("caption is empty");
+  if (Number.isNaN(when.getTime())) throw new CloudScheduleError("cannot read the scheduled time");
+  if (when.getTime() < Date.now() + 60_000) throw new CloudScheduleError("the scheduled time is in the past; scheduled posts publish as soon as they are due");
+  if (!REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
+  if ((input.hook ?? "").trim()) throw new CloudScheduleError(NOT_FOR_UPLOADED.hook);
+
+  const [brand] = await db
+    .select({ id: schema.brands.id, name: schema.brands.name })
+    .from(schema.brands)
+    .where(and(eq(schema.brands.id, scope.brandId), eq(schema.brands.workspaceId, scope.workspaceId)))
+    .limit(1);
+  if (!brand) throw new Error("cut not found");
+  const [conn] = await db
+    .select({ status: channelConnections.status })
+    .from(channelConnections)
+    .where(and(eq(channelConnections.brandId, brand.id), eq(channelConnections.channel, "instagram")))
+    .limit(1);
+  if (!conn || conn.status !== "connected") throw new CloudScheduleError(`${brand.name} has no connected Instagram account.`);
+
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(reelCuts).where(and(inScope(scope, ref), eq(reelCuts.status, "ready"))).for("update");
+    if (!row) throw new Error("cut not found");
+    const cut: UploadedCut = structuredClone(row.cut);
+    await settleSchedule(tx, scope.brandId, cut);
+    if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
+    if (!Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5) throw new CloudScheduleError("the cover frame is outside the video");
+
+    const title = `${row.job} · ${cut.title}`;
+    const [asset] = await tx
+      .insert(assets)
+      .values({
+        brandId: brand.id,
+        kind: "video",
+        label: title,
+        tags: ["finished-cut", "uploaded-cut"],
+        storageUrl: `${R2_URI_PREFIX}${cut.final}`,
+        thumbnailUrl: null,
+        durationSec: Math.round(cut.seconds),
+        mimeType: "video/mp4",
+        source: "uploaded",
+        section: "finished_edits",
+        notes: `uploaded cut ${row.job}/${row.cutId}, version ${row.version}`,
+      })
+      .returning({ id: assets.id });
+    const [brief] = await tx
+      .insert(briefs)
+      .values({ brandId: brand.id, channel: "instagram", format: "reel", title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
+      .returning({ id: briefs.id });
+    const [draft] = await tx
+      .insert(drafts)
+      .values({
+        briefId: brief.id,
+        brandId: brand.id,
+        channel: "instagram",
+        format: "reel",
+        caption,
+        status: "scheduled",
+        reviewedAt: new Date(),
+        metaJson: {
+          title,
+          reelCutId: row.id,
+          version: row.version,
+          coverAtMs: Math.round(Math.max(0, coverAt) * 1000),
+          trialReel: mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual",
+        },
+      })
+      .returning({ id: drafts.id });
+    await tx.insert(draftAssets).values({ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" });
+    const [post] = await tx
+      .insert(posts)
+      .values({ draftId: draft.id, brandId: brand.id, channel: "instagram", status: "queued", scheduledFor: when })
+      .returning({ id: posts.id });
+
+    cut.stage = "scheduled";
+    cut.caption = caption;
+    cut.scheduledFor = when.toISOString();
+    cut.postId = post.id;
+    cut.coverAt = coverAt;
+    cut.hook = "";
+    cut.trial = mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual";
+    const now = new Date();
+    cut.updatedAt = now.toISOString();
+    const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
+    return toView(saved, scope.slug);
+  });
+}
+
+/** Takes a scheduled uploaded cut off the calendar (only before it starts publishing); it goes back to Final review. */
+export async function unscheduleUploadedCut(scope: CutScope, ref: string): Promise<ReelCutView> {
+  const [row] = await db.select().from(reelCuts).where(and(inScope(scope, ref), eq(reelCuts.status, "ready"))).limit(1);
+  if (!row) throw new Error("cut not found");
+  const postId = row.cut.postId;
+  if (row.cut.stage !== "scheduled" || !postId) throw new CloudScheduleError("this cut is not scheduled");
+  const state = (await postStates(scope.brandId, [postId])).get(postId);
+  if (state === "posted") throw new CloudScheduleError("this cut is already posted");
+  if (state === "scheduled" && !(await cancelScheduledPost(postId, scope.workspaceId))) {
+    throw new CloudScheduleError("it's already posting, so it can't be stopped now");
+  }
+  return db.transaction(async (tx) => {
+    const [locked]: ReelCutRow[] = await tx.select().from(reelCuts).where(inScope(scope, row.id)).for("update");
+    if (!locked) throw new Error("cut not found");
+    const cut: UploadedCut = structuredClone(locked.cut);
+    if (cut.postId === postId) {
+      cut.stage = "final_review";
+      delete cut.postId;
+      delete cut.scheduledFor;
+    }
+    const now = new Date();
+    cut.updatedAt = now.toISOString();
+    const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
+    return toView(saved, scope.slug);
+  });
+}

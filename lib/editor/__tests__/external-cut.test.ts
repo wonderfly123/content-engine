@@ -178,18 +178,23 @@ describe("finishing an upload", () => {
 describe("the connector tools", () => {
   const text = (v: unknown) => v as Record<string, unknown>;
 
-  it("upload and list a cut end to end, with the reviewer's notes", async () => {
+  it("start_cut_upload no longer makes a thread, even with Chats on (lib/reels/__tests__/uploads.test.ts covers the new flow)", async () => {
     const started = text(await startCutUpload.handler({ brand: a.slug, title: "Opening day", seconds: 20, size_bytes: 5000, mode: "voice" } as never, ctxOf(a)));
-    expect(started.uploadUrl).toMatch(/^https:\/\/r2\.test\/put\//);
-    expect(String(started.next)).toContain("curl -X PUT --upload-file");
-    const done = text(await finishCutUpload.handler({ brand: a.slug, conversation_id: started.conversation_id, job_id: started.job_id } as never, ctxOf(a)));
-    expect(done.review_url).toBe(`https://app.nekter.io/chats/${started.conversation_id}`);
+    expect(started.cut_ref).toEqual(expect.any(String));
+    expect(started).not.toHaveProperty("conversation_id");
+    expect((await db.select().from(schema.conversations).where(eq(schema.conversations.workspaceId, a.workspaceId))).filter((c) => c.closedReason === "upload_pending")).toHaveLength(0);
+  });
+
+  it("an upload started the old way (a thread) can still be finished and listed, with the reviewer's notes", async () => {
+    const started = await startExternalCut(accessOf(a), { ...details(), title: "Opening day", mode: "voice" });
+    const done = text(await finishCutUpload.handler({ brand: a.slug, conversation_id: started.conversationId, job_id: started.jobId } as never, ctxOf(a)));
+    expect(done.review_url).toBe(`https://app.nekter.io/chats/${started.conversationId}`);
 
     let listed = text(await listCutsTool.handler({ brand: a.slug } as never, ctxOf(a))).cuts as Array<Record<string, unknown>>;
-    expect(listed[0]).toMatchObject({ conversationId: started.conversation_id, source: "uploaded", status: "waiting for review", title: "Opening day", notes: [] });
+    expect(listed[0]).toMatchObject({ place: "chat", conversationId: started.conversationId, source: "uploaded", status: "waiting for review", title: "Opening day", notes: [] });
     expect(JSON.stringify(listed)).not.toMatch(/ws\/|r2Key|preview\//);
 
-    await db.insert(schema.conversationMessages).values({ conversationId: started.conversation_id as string, direction: "in", channel: "app", body: "Cut the first two seconds", authorUserId: a.user.userId, createdAt: new Date(Date.now() + 1000) });
+    await db.insert(schema.conversationMessages).values({ conversationId: started.conversationId, direction: "in", channel: "app", body: "Cut the first two seconds", authorUserId: a.user.userId, createdAt: new Date(Date.now() + 1000) });
     listed = text(await listCutsTool.handler({ brand: a.slug } as never, ctxOf(a))).cuts as Array<Record<string, unknown>>;
     expect(listed[0]).toMatchObject({ status: "changes requested", notes: [{ text: "Cut the first two seconds" }] });
   });
@@ -234,7 +239,8 @@ describe("an uploaded cut that names its Epidemic Sound track", () => {
     for (const bad of [{ ...music, recording_id: "nope" }, { ...music, file: "es-other-11111111.mp3" }, { ...music, file: "../x.mp3" }, { ...music, source: "spotify" }]) {
       expect(input.safeParse({ ...base, music: bad }).success, JSON.stringify(bad)).toBe(false);
     }
-    const out = (await startCutUpload.handler({ brand: a.slug, title: "t", seconds: 10, size_bytes: 5000, mode: "music", music } as never, ctxOf(a))) as { conversation_id: string };
-    expect((await rowsOf(out.conversation_id)).job.request).toContain(REC);
+    const out = (await startCutUpload.handler({ brand: a.slug, title: "t", seconds: 10, size_bytes: 5000, mode: "music", music } as never, ctxOf(a))) as { cut_ref: string };
+    const [row] = await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, out.cut_ref));
+    expect(row.pending?.music).toMatchObject({ recordingId: REC, title: music.title });
   });
 });

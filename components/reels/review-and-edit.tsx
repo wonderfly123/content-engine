@@ -8,10 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
-import { HookPicker, Player, Split, patch, send } from "./shared";
+import { HookPicker, Player, Split, cutIds, isUploaded, patch, send } from "./shared";
 import { TrimEditor } from "./trim-editor";
 import { useEditedPlayback } from "./use-edited-playback";
 import { useVoiceScript } from "./use-voice-script";
@@ -29,14 +29,18 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 /**
  * The first review, all in one place: watch and lightly edit the cut, record a voice-over or choose none,
  * pick the opening text, then accept. Everything is sent together on accept.
+ *
+ * A cut a teammate uploaded (`isUploaded`) has no clip list, no voice-over made here and no opening text the app
+ * can add: it gets watch, the simple trim, Send back, Delete cut and Accept.
  */
 export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+  const uploaded = isUploaded(cut);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const onEnd = useRef<(() => void) | null>(null);
   const [trim, setTrim] = useState<TrimState>(() => (cut.edits ? trimFromKeep(cut.edits.keep) : NO_TRIM));
   const { time, duration, keep } = useEditedPlayback(videoRef, trim, onEnd);
   // The editor's suggestion is only a starting point; the reviewer decides here.
-  const [voice, setVoice] = useState(cut.mode === "voice");
+  const [voice, setVoice] = useState(!uploaded && cut.mode === "voice");
   const [method, setMethod] = useState<"record" | "ai">("record");
   // A recording and an AI take are kept side by side: switching options shows the other one, and only Redo discards one.
   const [takes, setTakes] = useState<{ record: Blob | null; ai: Blob | null }>({ record: null, ai: null });
@@ -56,8 +60,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const accept = useMutation({
     mutationFn: () => {
       const form = new FormData();
-      form.set("job", cut.job);
-      form.set("id", cut.id);
+      for (const [k, v] of Object.entries(cutIds(cut))) form.set(k, v);
       form.set("voice", voice ? "1" : "0");
       form.set("hook", hook.trim());
       if (isEdited(keep, duration)) form.set("edits", JSON.stringify(keep));
@@ -68,13 +71,13 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const sendBack = useMutation({
-    mutationFn: () => patch({ job: cut.job, id: cut.id, action: "request_changes", note, clipNotes }),
+    mutationFn: () => patch(cut, { action: "request_changes", note, clipNotes }),
     onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); setNote(""); setClipNotes([]); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation({
-    mutationFn: () => send("/api/reels", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: cut.job, id: cut.id }) }),
+    mutationFn: () => send("/api/reels", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cutIds(cut)) }),
     onSuccess: () => { toast.success("Cut deleted"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -122,7 +125,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       <Step n={1} title="Watch and edit">
         <p className="text-xs text-muted-foreground">{cut.edl ? "Use Edit clips under the video to change any clip. Skip this if the cut is good as it is." : "Trim the start or end, or cut a section out, with the buttons under the video. Skip this if the cut is good as it is."}</p>
       </Step>
-      <Step n={2} title="Voice-over">
+      {!uploaded && <Step n={2} title="Voice-over">
         <div className="flex gap-2" role="radiogroup" aria-label="Voice-over">
           {choice(true, "Record voice-over")}
           {choice(false, "No voice-over")}
@@ -130,17 +133,17 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
         {voice && (
           <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={method} job={cut.job} cutId={cut.id} take={take} onTake={setTake} onRecordingChange={setRecording} disabled={busy || duration <= 0 || keep.length === 0} />
         )}
-      </Step>
-      <Step n={3} title="Opening text">
+      </Step>}
+      {!uploaded && <Step n={3} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
-      </Step>
+      </Step>}
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{accept.isPending ? "Saving…" : "Accept"}
       </Button>
       {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
       <section className="flex flex-col gap-2 border-t pt-3">
-        <h3 className="text-sm font-semibold">Or send it back to the editor</h3>
+        <h3 className="text-sm font-semibold">{uploaded ? "Or send it back to whoever made it" : "Or send it back to the editor"}</h3>
         {cut.edl && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy || recording} />}
         <div className="flex gap-2">
           <Input placeholder={cut.edl ? "Overall: music, pacing, anything about the whole cut" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
@@ -149,7 +152,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       </section>
       {confirmDelete ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 p-2">
-          <p className="min-w-0 flex-1 text-sm">Delete this cut? It leaves review; the video file stays on the drive.</p>
+          <p className="min-w-0 flex-1 text-sm">Delete this cut? It leaves review; {uploaded ? "the video file is kept" : "the video file stays on the drive"}.</p>
           <Button size="sm" variant="destructive" onClick={() => remove.mutate()} disabled={busy}>{remove.isPending ? "Deleting…" : "Delete"}</Button>
           <Button size="sm" variant="outline" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep</Button>
         </div>

@@ -4,21 +4,22 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Maximize2 } from "lucide-react";
-import { useBrandStore, useChatsEnabled } from "@/lib/stores/brand-store";
-import { ChatsOffNotice } from "@/components/conversations/chats-off";
+import { useBrandStore } from "@/lib/stores/brand-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FinalReview } from "@/components/reels/final-review";
+import { FinalReview, Scheduled } from "@/components/reels/final-review";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
-import { Player, Split, keyOf, mediaUrl } from "@/components/reels/shared";
+import { Player, Split, isUploaded, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 
+// The review pipeline for every brand, whether Chats is on or off: the owner's local cuts (platform admin) and the
+// cuts teammates upload through the connector (any member who reaches the brand).
 const STAGES = {
   // "voiceover" is the old separate recording stage; cuts left there finish in the same combined step.
-  cuts: { title: "Review and edit", blurb: "Watch each cut and trim it if needed. Add a voice-over or choose none, pick the opening text, then accept.", show: ["cut_review", "voiceover"] },
+  cuts: { title: "Review and edit", blurb: "Watch each cut and trim it if needed, or send it back with a note. Where offered, add a voice-over or choose none and pick the opening text. Then accept.", show: ["cut_review", "voiceover"] },
   final: { title: "Final review", blurb: "Finished videos. Confirm the cover and caption, then pick a time to put them on the calendar.", show: ["final_review", "editing", "scheduled"] },
 } as const;
 type StageKey = keyof typeof STAGES;
@@ -26,9 +27,14 @@ type StageKey = keyof typeof STAGES;
 const TILE_ACTION: Record<string, string> = { cut_review: "Review and edit", voiceover: "Review and edit", final_review: "Review and schedule", editing: "With the editor", scheduled: "Scheduled" };
 const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.stage === "voiceover";
 const modeLabel = (cut: ReelCutView) => (cut.mode === "voice" ? "voice-over" : "no voice-over");
+const versionLabel = (cut: ReelCutView) => (isUploaded(cut) && (cut.version ?? 1) > 1 ? ` · v${cut.version}` : "");
 
 /** What the editor is working on for a cut that was accepted and handed over. */
 function editorStatus(cut: ReelCutView): string {
+  if (isUploaded(cut)) {
+    if (cut.note) return `Changes requested: ${cut.note.replace(/\n/g, " · ")}. Whoever made it sends a new version.`;
+    return cut.edits ? "Waiting for a new version with your trim." : "Waiting for a new version.";
+  }
   const pinned = cut.clipNotes?.length ?? 0;
   if (cut.note || pinned) return `Changes requested: ${[cut.note?.replace(/\n/g, " · "), pinned && `${pinned} clip note${pinned > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}`;
   const todo = [
@@ -44,7 +50,6 @@ export default function InstagramPipelinePage() {
   const stageKey: StageKey = params.stage in STAGES ? (params.stage as StageKey) : "cuts";
   const stage = STAGES[stageKey];
   const brand = useBrandStore((s) => s.active);
-  const chatsOn = useChatsEnabled();
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["reels"] });
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -56,7 +61,7 @@ export default function InstagramPipelinePage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return ((await res.json()) as { cuts: ReelCutView[] }).cuts;
     },
-    enabled: Boolean(brand?.slug) && chatsOn,
+    enabled: Boolean(brand?.slug),
     refetchInterval: 15_000,
   });
 
@@ -70,8 +75,6 @@ export default function InstagramPipelinePage() {
   // One section per job (project), never per video length.
   const jobs = [...new Set(cuts.map((c) => c.job))].sort((x, y) => x.localeCompare(y));
 
-  if (!chatsOn) return <ChatsOffNotice />;
-
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
       <header>
@@ -84,7 +87,7 @@ export default function InstagramPipelinePage() {
       {!isLoading && cuts.length === 0 && (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            Nothing here for {brand?.name ?? "this brand"}. Cuts appear when the video skill adds them to a job.
+            Nothing here for {brand?.name ?? "this brand"} yet. Cuts show up here when they are sent for review.
           </CardContent>
         </Card>
       )}
@@ -102,7 +105,7 @@ export default function InstagramPipelinePage() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{cut.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{cut.seconds}s{inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}</p>
+                  <p className="truncate text-xs text-muted-foreground">{cut.seconds}s{versionLabel(cut)}{inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}</p>
                 </div>
                 <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Expand ${cut.title}`}>
                   <Maximize2 className="h-4 w-4" aria-hidden="true" />
@@ -122,7 +125,7 @@ export default function InstagramPipelinePage() {
             <>
               <DialogHeader>
                 <DialogTitle>{openCut.title}</DialogTitle>
-                <DialogDescription>{openCut.job} · {openCut.seconds}s{inFirstReview(openCut) ? "" : ` · ${modeLabel(openCut)}`}</DialogDescription>
+                <DialogDescription>{openCut.job} · {openCut.seconds}s{versionLabel(openCut)}{inFirstReview(openCut) ? "" : ` · ${modeLabel(openCut)}`}</DialogDescription>
               </DialogHeader>
               {inFirstReview(openCut) && <ReviewAndEdit key={keyOf(openCut)} cut={openCut} onDone={refresh} />}
               {openCut.stage === "final_review" && <FinalReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />}
@@ -132,15 +135,7 @@ export default function InstagramPipelinePage() {
                   <p className="text-sm text-muted-foreground">{editorStatus(openCut)}</p>
                 </Split>
               )}
-              {openCut.stage === "scheduled" && (
-                <Split video={<Player cut={openCut} file={openCut.final ?? openCut.preview} />}>
-                  <Badge className="w-fit">Scheduled</Badge>
-                  <p className="text-sm text-muted-foreground">
-                    {openCut.scheduledFor ? new Date(openCut.scheduledFor).toLocaleString() : ""} · {openCut.trial ? "trial Reel" : "normal Reel"}. See the Calendar.
-                  </p>
-                  {openCut.caption && <p className="whitespace-pre-wrap text-sm">{openCut.caption}</p>}
-                </Split>
-              )}
+              {openCut.stage === "scheduled" && <Scheduled key={keyOf(openCut)} cut={openCut} onDone={refresh} />}
             </>
           )}
         </DialogContent>

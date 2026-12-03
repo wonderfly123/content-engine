@@ -47,7 +47,7 @@ Say: "Calendar shows what's scheduled and what's been posted, by day."
 Task, read the next two weeks:
 1. `list_posts` from today to 14 days ahead, and once more for the last 7 days.
 2. Tell them, by day: what is scheduled, which days have nothing, and anything with status `failed`.
-3. Suggest where the cuts they already approved could go. They do the scheduling, from each cut's page
+3. Suggest where the cuts they already accepted could go. They do the scheduling, in Final review
    (`posting.md`). For a failed post, tell them to open Calendar in Nekter and look at it there.
 
 ## Worked example
