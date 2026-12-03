@@ -1,6 +1,6 @@
 ---
 name: nekter-editor
-description: Use when editing or cutting reels or stories for a Nekter brand from video clips on this computer, when revising a cut after review notes or when the person says "check my notes", when uploading a finished cut to Nekter, when the person pastes a video or audio link, wants a reference reel copied, or wants a voice-over, when starting the guided first session, or when asked to clean up or remove Nekter editing files.
+description: Use when editing or cutting reels or stories for a Nekter brand from video clips on this computer, when revising a cut after review notes or when the person says "check my notes", when uploading a finished cut to Nekter, when the person pastes a video or audio link, wants a reference reel copied, or wants a voice-over, when starting the guided first session, when asked to clean up or remove Nekter editing files, or when asked about the brand's Assets, Organic social drafts or Calendar.
 ---
 
 # Editing for Nekter on this computer
@@ -48,6 +48,7 @@ tools or files.
 - "Copy this reel": `links.md` to save it, then `reference-copy.md`. A copy may be under 30 seconds.
 - "I'll record my voice": `voice-over.md`. Never generate or clone a voice.
 - "How do I post this", "change the time", "take it off the calendar", "it's already scheduled": `posting.md`.
+- "Use the clips in Assets", "find footage of <x>", "fix this draft's caption", "what's on the calendar": `tour.md`.
 - Guided first session: `first-run.md`.
 - "Clean up", "free up space", "remove Nekter", and the one-line offer after a cut is approved: `cleanup.md`.
   Never delete job files any other way.
