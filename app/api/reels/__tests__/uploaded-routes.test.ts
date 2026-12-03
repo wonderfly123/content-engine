@@ -123,6 +123,25 @@ describe("a ref is checked against the row's brand", () => {
     expect((await rowOf()).cut.stage).toBe("final_review");
   });
 
+  it("keeps a caption saved in the first review through accept, with or without a trim", async () => {
+    const saveCaption = await patchRoute(json("/api/reels", "PATCH", { ref, action: "save_caption", caption: "  Caption from review  " }));
+    expect(saveCaption.status).toBe(200);
+    expect((await rowOf()).cut.caption).toBe("Caption from review");
+
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ ref, voice: "0", hook: "", edits: JSON.stringify([{ from: 0, to: 5 }]) })) form.set(k, v);
+    const accepted = await acceptRoute(new NextRequest("http://localhost/api/reels/accept", { method: "POST", body: form }));
+    expect(accepted.status).toBe(200);
+    expect((await rowOf()).cut).toMatchObject({ stage: "editing", caption: "Caption from review" });
+  });
+
+  it("refuses a caption over 2200 characters and leaves the saved one", async () => {
+    await patchRoute(json("/api/reels", "PATCH", { ref, action: "save_caption", caption: "Short" }));
+    const res = await patchRoute(json("/api/reels", "PATCH", { ref, action: "save_caption", caption: "x".repeat(2201) }));
+    expect(res.status).toBe(400);
+    expect((await rowOf()).cut.caption).toBe("Short");
+  });
+
   it("redirects media to a short link made for the request", async () => {
     const res = await mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview`));
     expect(res.status).toBe(302);
