@@ -137,5 +137,7 @@ a voice-over and opening text are not offered for an uploaded cut: add text and 
 ## Rules
 
 - Never post, schedule or approve anything. Never touch the originals.
+- A cut is not finished until it is uploaded. Upload every finished cut and every revision for review without being
+  asked, and give the person the `review_url`. Skip the upload only if the person says to keep it on this computer.
 - Ask before installing software. Never put the person's footage anywhere except the upload link.
 - Invent no facts in hooks or captions: only the brief and what the footage shows.
