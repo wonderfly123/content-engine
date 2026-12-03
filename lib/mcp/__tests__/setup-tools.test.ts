@@ -27,6 +27,7 @@ describe("setup tools", () => {
       skill: { name: string; installDir: string; downloadUrl: string; expiresAt: string };
       install: string[];
       dependencies: typeof DEPENDENCIES;
+      next: string[];
     };
     expect(out.skill).toMatchObject({ name: "nekter-editor", installDir: "~/.claude/skills/nekter-editor" });
     expect(out.skill.downloadUrl).toMatch(/^https:\/\/app\.nekter\.io\/api\/mcp\/skill\?token=[A-Za-z0-9_-]{43}$/);
@@ -34,7 +35,13 @@ describe("setup tools", () => {
     expect(out.install[1]).toContain(out.skill.downloadUrl);
     expect(out.install[1]).toContain("tar -xz");
     const names = out.dependencies.map((d) => d.name);
-    expect(names).toEqual(expect.arrayContaining(["ffmpeg and ffprobe", "numpy", "faster-whisper", "curl"]));
+    expect(names).toEqual(expect.arrayContaining(["ffmpeg and ffprobe", "numpy", "faster-whisper", "yt-dlp", "curl"]));
+    const ytdlp = out.dependencies.find((d) => d.name === "yt-dlp")!;
+    expect(ytdlp.why).toMatch(/Optional like faster-whisper/);
+    expect(ytdlp.check).toContain("yt-dlp --version");
+    expect(ytdlp.installMac).toEqual(["brew install yt-dlp"]);
+    expect(ytdlp.installDebian).toEqual(['"$HOME/.cache/nekter/venv/bin/pip" install yt-dlp']);
+    expect(out.next.join(" ")).toContain("first-run.md");
     for (const d of out.dependencies) expect(d.windows).toMatch(/WSL/);
     const ffmpeg = DEPENDENCIES[0];
     for (const needle of ["libx264", "tile", "sidechaincompress"]) expect(ffmpeg.check).toContain(needle);
@@ -52,15 +59,23 @@ describe("edit brief music names", () => {
 });
 
 describe("setup prompt", () => {
-  it("names the host, the user-scope command and the three steps", () => {
+  it("names the host, the user-scope command and the four steps", () => {
     const p = setupPrompt("app.nekter.io");
     expect(p).toContain("claude mcp add --transport http --scope user nekter https://app.nekter.io/api/mcp");
-    // A running session never lists a newly added server: the prompt says to reopen Claude, and the desktop fallback.
-    expect(p).toContain("if nekter is not listed, tell me to quit and reopen Claude and start a new session");
+    // Claude starts the sign-in itself: login in the shell, the printed link as a fallback, then confirm.
+    expect(p).toContain("run `claude mcp login nekter` in the shell");
+    expect(p).toContain("If the browser didn't open, visit: <url>");
+    expect(p).toContain("sign in with Google and press Approve");
+    expect(p).toContain("run `claude mcp get nekter` and check it says Connected");
+    // A running session never lists a newly added server: start a new session and paste again; /mcp is only the fallback.
+    expect(p).toContain("start a new session and paste this whole message again");
+    expect(p).toContain("Only if the login command is missing or fails, tell me to type /mcp, choose nekter and Authenticate");
     expect(p).toContain("run `claude`, and use /mcp there");
-    expect(p).not.toContain("restart Claude Code");
+    expect(p).not.toContain("tell me to type /mcp, choose nekter and sign in");
     expect(addConnectorCommand("h")).toBe("claude mcp add --transport http --scope user nekter https://h/api/mcp");
     expect(p).toMatch(/^Set up Nekter for me\./);
-    for (const s of ["1. ", "2. ", "3. ", "get_editor_setup", "whoami and list_brands"]) expect(p).toContain(s);
+    for (const s of ["1. ", "2. ", "3. ", "4. ", "get_editor_setup", "whoami and list_brands"]) expect(p).toContain(s);
+    expect(p).toContain("4. Read ~/.claude/skills/nekter-editor/first-run.md and take me through it, starting now.");
+    expect(p.split("\n").length).toBeLessThanOrEqual(14);
   });
 });

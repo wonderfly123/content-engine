@@ -2,13 +2,14 @@
  * The nekter-editor skill as a person installs it on their own computer (~/.claude/skills/nekter-editor):
  *
  *   SKILL.md          the local skill (workers/editor/local/SKILL.md)
+ *   first-run.md, ... the local skill's other files (every other .md in workers/editor/local)
  *   guide/<path>      the cloud editor's guide: the current text of every editable file (Admin > Editor skill)
  *   scripts/<name>    the editing scripts, executable
  *
  * `buildSkillBundle` is the files; `skillArchive` packs them for GET /api/mcp/skill.
  */
 import { SKILL_DEFAULTS } from "@/lib/editor/skill-defaults.generated";
-import { LOCAL_SKILL_MD, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
+import { LOCAL_SKILL_FILES, LOCAL_SKILL_MD, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
 import { currentSkillFiles } from "@/lib/editor/skill-store";
 import { tarGz, type TarEntry } from "./tar";
 
@@ -25,6 +26,7 @@ export async function buildSkillBundle(): Promise<Record<string, string>> {
     guide = { ...SKILL_DEFAULTS };
   }
   const out: Record<string, string> = { "SKILL.md": LOCAL_SKILL_MD };
+  for (const [name, text] of Object.entries(LOCAL_SKILL_FILES)) out[name] = text;
   for (const [p, text] of Object.entries(guide)) out[`guide/${p}`] = text;
   for (const [name, text] of Object.entries(SKILL_SCRIPTS)) out[`scripts/${name}`] = text;
   return out;
