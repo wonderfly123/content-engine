@@ -14,7 +14,7 @@ export interface CutView {
   hookOptions: string[];
   caption: string;
   /** The track under the cut and the same cut without it; null (or absent, older cuts) when silent. */
-  music?: { title: string; silentId: string } | null;
+  music?: { title: string; silentId: string | null } | null;
 }
 
 export interface Step {
@@ -174,7 +174,7 @@ function Cut({ cut, compact, story }: { cut: CutView; compact: boolean; story: b
           <Download className="h-3.5 w-3.5" aria-hidden="true" />
           Download
         </a>
-        {cut.music && (
+        {cut.music?.silentId && (
           <a
             href={`/api/media/${cut.music.silentId}?download=1`}
             className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"

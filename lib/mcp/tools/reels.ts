@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { listCuts } from "@/lib/editor/cut-list";
+import { uploadedMusicSchema } from "@/lib/editor/manifest";
 import { finishExternalCut, startExternalCut } from "@/lib/editor/external-cut";
 import { defineTool } from "../registry";
 import type { ToolContext } from "../run-tool";
@@ -24,7 +25,7 @@ export const startCutUpload = defineTool({
     "Step 1 of sending a finished video cut (an mp4 made on this computer) to the app, where a person reviews, approves and schedules it. " +
     "Declare the file, then upload it yourself: run `curl -X PUT --upload-file <path> -H \"Content-Type: video/mp4\" \"<uploadUrl>\"` from the shell " +
     "(the link works for one hour), then call finish_cut_upload with the returned conversation_id and job_id. " +
-    "Nothing is visible in the app until finish_cut_upload succeeds. Limits: mp4 only, at most 500 MB and 600 seconds.",
+    "Pass `music` when the cut uses a track from search_music, so the thread shows which one. Nothing is visible in the app until finish_cut_upload succeeds. Limits: mp4 only, at most 500 MB and 600 seconds.",
   feature: "reels",
   mode: "write",
   brandScoped: true,
@@ -35,6 +36,7 @@ export const startCutUpload = defineTool({
     mode: z.enum(["music", "voice"]).describe("`music` for a cut set to music, `voice` for one with a voice-over."),
     caption: z.string().max(5000).optional().describe("The post caption to start from."),
     hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines for the on-screen hook."),
+    music: uploadedMusicSchema.optional().describe("The Epidemic Sound track the cut uses, exactly as get_music_download returned it (recording_id, title, artist, file); leave out for any other music."),
   },
   handler: async (args, ctx) => {
     const r = await startExternalCut(access(ctx), {
@@ -44,6 +46,7 @@ export const startCutUpload = defineTool({
       mode: args.mode,
       caption: args.caption,
       hookOptions: args.hook_options,
+      music: args.music,
     });
     return {
       conversation_id: r.conversationId,

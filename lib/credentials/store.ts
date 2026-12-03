@@ -70,6 +70,16 @@ export async function getCredential(workspaceId: string, provider: CredentialPro
   return row?.secret ?? null;
 }
 
+/** The decrypted key and whether the last check marked it bad, or null when not connected. Server use only. */
+export async function getCredentialState(workspaceId: string, provider: CredentialProvider): Promise<{ secret: string; failing: boolean } | null> {
+  const [row] = await db
+    .select({ secret: schema.workspaceCredentials.secret, status: schema.workspaceCredentials.status })
+    .from(schema.workspaceCredentials)
+    .where(mine(workspaceId, provider))
+    .limit(1);
+  return row ? { secret: row.secret, failing: row.status === "failing" } : null;
+}
+
 /** The decrypted key for the workspace that owns `brandId`, or null. Server use only. */
 export async function getCredentialForBrand(brandId: string, provider: CredentialProvider): Promise<string | null> {
   const [row] = await db
