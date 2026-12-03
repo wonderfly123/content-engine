@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
 import { HookPicker, Player, Split, cutIds, isUploaded, patch, send } from "./shared";
@@ -49,6 +50,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
+  const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Cuts that come with their clip list open in the full-screen clip editor; older ones only get the simple trim.
@@ -58,7 +60,8 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   useEffect(() => { if (videoRef.current) videoRef.current.muted = voice; }, [voice, cut.preview, editingClips]);
 
   const accept = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      await caption.save();
       const form = new FormData();
       for (const [k, v] of Object.entries(cutIds(cut))) form.set(k, v);
       form.set("voice", voice ? "1" : "0");
@@ -71,7 +74,10 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const sendBack = useMutation({
-    mutationFn: () => patch(cut, { action: "request_changes", note, clipNotes }),
+    mutationFn: async () => {
+      await caption.save();
+      return patch(cut, { action: "request_changes", note, clipNotes });
+    },
     onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); setNote(""); setClipNotes([]); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -82,7 +88,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const busy = accept.isPending || sendBack.isPending || remove.isPending;
-  const blocked = duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : null;
+  const blocked = duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 
   const choose = (on: boolean, how: "record" | "ai" = method) => {
     if (on) setMethod(how);
@@ -138,6 +144,10 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
       </Step>}
+      {/* Uploaded cuts hide steps 2 and 3, so Caption is 2 there and 4 otherwise: the visible numbers stay consecutive. */}
+      <Step n={uploaded ? 2 : 4} title="Caption">
+        <CaptionField draft={caption} disabled={busy} />
+      </Step>
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{accept.isPending ? "Saving…" : "Accept"}
       </Button>
