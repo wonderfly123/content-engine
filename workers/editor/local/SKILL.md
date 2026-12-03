@@ -47,6 +47,7 @@ tools or files.
 - Pasted video or audio link, "use this song": `links.md`.
 - "Copy this reel": `links.md` to save it, then `reference-copy.md`. A copy may be under 30 seconds.
 - "I'll record my voice": `voice-over.md`. Never generate or clone a voice.
+- "How do I post this", "change the time", "take it off the calendar", "it's already scheduled": `posting.md`.
 - Guided first session: `first-run.md`.
 - "Clean up", "free up space", "remove Nekter", and the one-line offer after a cut is approved: `cleanup.md`.
   Never delete job files any other way.
@@ -118,6 +119,8 @@ approve and schedule it in Nekter. If a step fails, say which, and retry once be
   put the notes in `request` and earlier requests in `history`, then follow the guide's Revisions section.
 - If the folder is gone, ask the person for the footage again and start a new job folder.
 - Upload only cuts that changed. The new version has the same title plus " v2", then " v3", and so on.
+- A new version never replaces the old one in Nekter. If the earlier version's status is `scheduled`, tell the
+  person to unschedule it before you start and again after you upload: `posting.md`.
 
 ## Rules
 
