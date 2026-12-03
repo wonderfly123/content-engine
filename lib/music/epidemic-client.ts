@@ -108,8 +108,7 @@ export function trackFilename(title: string, recordingId: string): string {
       .replace(/[^A-Za-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .toLowerCase()
-      .slice(0, 40)
-      .replace(/-+$/, "") || "track";
+      .slice(0, 40) || "track";
   return `es-${stem}-${recordingId.slice(0, 8).toLowerCase()}.mp3`;
 }
 
