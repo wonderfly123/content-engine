@@ -36,8 +36,26 @@ describe("bundled skill scripts", () => {
       expect(text, n).not.toContain("—");
     }
   });
+  it("the first session is a training that starts by default: a welcome, three core steps, extras after, skipped only in words", () => {
+    expect(LOCAL_SKILL_MD).toMatch(/No such file: this person has not been\s+welcomed/);
+    expect(LOCAL_SKILL_MD).toMatch(/`welcome\.md`[^\n]*BEFORE anything else/);
+    const welcome = LOCAL_SKILL_FILES["welcome.md"];
+    expect(welcome).toMatch(/Before we send you off on your own, let's go through a short training/);
+    expect(welcome).toMatch(/it is the default, not an offer/);
+    expect(welcome).toMatch(/nothing is ever posted from here/);
+    expect(welcome).toMatch(/write `first-run\.json` right away/);
+    expect(welcome).toMatch(/"guided": "skipped", "finished": true/);
+    expect(welcome).toMatch(/is NOT a skip/);
+    const run = LOCAL_SKILL_FILES["first-run.md"];
+    expect(run).toMatch(/The core is Stages 1 to 3/);
+    expect(run).toMatch(/Stages 4 to 10 are extras/);
+    expect(run).toMatch(/"core": true/);
+    expect(run).toMatch(/`request` in the progress file/);
+    expect(run).toMatch(/Go find a reel you like/);
+    expect(run).not.toMatch(/Never\s+list the stages ahead of time/);
+  });
   it("SKILL.md points at each walkthrough file and the learned file", () => {
-    for (const n of ["first-run.md", "links.md", "reference-copy.md", "voice-over.md", "_learned/<brand-slug>.md"]) expect(LOCAL_SKILL_MD).toContain(n);
+    for (const n of ["welcome.md", "first-run.md", "links.md", "reference-copy.md", "voice-over.md", "_learned/<brand-slug>.md"]) expect(LOCAL_SKILL_MD).toContain(n);
     expect(LOCAL_SKILL_MD).toMatch(/description: .*check my notes/);
   });
 });

@@ -5,9 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { frameTimes as appFrameTimes, sheetShape } from "@/lib/assets/sheet";
+import { displayedSizeOf as appDisplayedSizeOf } from "@/lib/assets/video-size";
 import { isValidWorkerSignature, signWorkerBody } from "@/lib/media/worker-signature";
 import {
-  bearerMatches, callbackBody, durationOf, FRAME_BOX, FRAME_BOX_LONG, frameArgs, frameTimes, instanceType, planFrames, poolSize, probeArgs, retryDelayMs, runnerName, safeMessage, signBody, thumbArgs, tileArgs, validFramesJob,
+  bearerMatches, callbackBody, displayedSizeOf, durationOf, FRAME_BOX, FRAME_BOX_LONG, frameArgs, frameTimes, instanceType, planFrames, poolSize, probeArgs, retryDelayMs, runnerName, safeMessage, signBody, thumbArgs, tileArgs, validFramesJob,
 } from "../src/plan";
 
 const job = {
@@ -110,6 +111,20 @@ describe("secrets", () => {
     expect(JSON.parse(callbackBody(job, { ok: false }))).toMatchObject({ ok: false, error: "Taking frames failed." });
   });
 
+  it("appends the displayed size after the existing keys, only when both are whole positive numbers", () => {
+    const body = callbackBody(job, { ok: true, durationSec: 7, width: 1080, height: 1920 });
+    expect(body).toBe(JSON.stringify({ jobId: job.jobId, assetId: job.assetId, ok: true, durationSec: 7, width: 1080, height: 1920 }));
+    expect(JSON.parse(callbackBody(job, { ok: true, durationSec: 7, width: 1080 }))).not.toHaveProperty("width");
+    expect(JSON.parse(callbackBody(job, { ok: true, width: 0, height: 1920 }))).not.toHaveProperty("height");
+    expect(JSON.parse(callbackBody(job, { ok: true, width: 10.5, height: 20 }))).not.toHaveProperty("width");
+    expect(JSON.parse(callbackBody(job, { ok: false, error: "x", width: 1080, height: 1920 }))).not.toHaveProperty("width");
+  });
+
+  it("signs a body that carries the size over its exact bytes", async () => {
+    const body = callbackBody(job, { ok: true, durationSec: 7, width: 1080, height: 1920 });
+    expect(isValidWorkerSignature("shared-secret", body, await signBody("shared-secret", body))).toBe(true);
+  });
+
   it("never lets a link into a message", () => {
     expect(safeMessage(`${job.sourceUrl}: Server returned 403 Forbidden`)).toBe("[link]: Server returned 403 Forbidden");
     expect(safeMessage("x".repeat(300))).toHaveLength(200);
@@ -136,4 +151,31 @@ describe("runners and retries", () => {
     expect([1, 2, 3].map(retryDelayMs)).toEqual([2000, 4000, 8000]);
     expect(retryDelayMs(20)).toBe(300_000);
   });
+});
+
+describe("displayed size (rotation applied), the same rule in the Worker and the app", () => {
+  const video = (width: number, height: number, extra: Record<string, unknown> = {}) => ({ codec_type: "video", width, height, ...extra });
+  const cases: Array<[string, unknown, { width: number; height: number } | null]> = [
+    ["no rotation", { streams: [video(1920, 1080)] }, { width: 1920, height: 1080 }],
+    ["display matrix 90", { streams: [video(1920, 1080, { side_data_list: [{ side_data_type: "Display Matrix", rotation: 90 }] })] }, { width: 1080, height: 1920 }],
+    ["display matrix -90 (an iPhone portrait clip)", { streams: [video(1920, 1080, { side_data_list: [{ rotation: -90 }] })] }, { width: 1080, height: 1920 }],
+    ["display matrix 270", { streams: [video(1920, 1080, { side_data_list: [{ rotation: 270 }] })] }, { width: 1080, height: 1920 }],
+    ["display matrix 180 keeps the size", { streams: [video(1920, 1080, { side_data_list: [{ rotation: 180 }] })] }, { width: 1920, height: 1080 }],
+    ["display matrix -180 keeps the size", { streams: [video(1920, 1080, { side_data_list: [{ rotation: -180 }] })] }, { width: 1920, height: 1080 }],
+    ["old rotate tag 90", { streams: [video(1280, 720, { tags: { rotate: "90" } })] }, { width: 720, height: 1280 }],
+    ["old rotate tag 270", { streams: [video(1280, 720, { tags: { rotate: "270" } })] }, { width: 720, height: 1280 }],
+    ["old rotate tag 0", { streams: [video(1280, 720, { tags: { rotate: "0" } })] }, { width: 1280, height: 720 }],
+    ["side data wins over the tag", { streams: [video(1280, 720, { tags: { rotate: "90" }, side_data_list: [{ rotation: 0 }] })] }, { width: 1280, height: 720 }],
+    ["skips an audio stream before the video", { streams: [{ codec_type: "audio" }, video(640, 480)] }, { width: 640, height: 480 }],
+    ["no video stream", { streams: [{ codec_type: "audio" }] }, null],
+    ["a stream with no size", { streams: [{ codec_type: "video" }] }, null],
+    ["no streams at all", {}, null],
+    ["not an object", null, null],
+  ];
+  for (const [name, probe, expected] of cases) {
+    it(`${name}: ${JSON.stringify(expected)}`, () => {
+      expect(displayedSizeOf(probe)).toEqual(expected);
+      expect(appDisplayedSizeOf(probe)).toEqual(expected);
+    });
+  }
 });
