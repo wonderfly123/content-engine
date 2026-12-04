@@ -36,7 +36,7 @@ sys.path.insert(0, HERE)
 import core  # noqa: E402  (after the path is set)
 
 MANIFEST = os.path.join(HERE, "models.json")
-# Pictures larger than this on their long side are made smaller before detection (footage frames arrive at about 720).
+# Pictures larger than this on their long side are made smaller before detection (footage frames arrive at about 1280).
 MAX_SIDE = 1280
 
 
