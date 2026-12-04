@@ -1,7 +1,7 @@
 # Copying a reference video
 
 The person has a reel they like and wants the same thing made with their own footage. You rebuild its
-structure. You never use its footage. `SK` is `~/.claude/skills/nekter-editor/scripts`, as in SKILL.md.
+structure. You never use its footage. `SK` is `~/.claude/skills/nekter-editor/scripts`, as in `editing.md`.
 
 ## 1. Study the reference
 
@@ -34,7 +34,7 @@ the original alone.
   as usual.
 - Invent no facts: words on screen come from the brief and what the footage shows, never from the reference's
   claims about its own subject.
-- Then review and upload as in SKILL.md.
+- Then review as in `editing.md` and upload as in `upload.md`.
 
 ## 3. After
 
