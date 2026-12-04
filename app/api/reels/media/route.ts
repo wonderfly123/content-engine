@@ -1,9 +1,10 @@
 import { createReadStream, promises as fs } from "node:fs";
 import type { NextRequest } from "next/server";
-import { guard, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { guard, requireOwned } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
 import { resolveInCuts, resolveInJob } from "@/lib/reels/store";
-import { uploadedMediaUrl } from "@/lib/reels/stores/cloud";
+import { getUploadedRow, uploadedMediaUrl } from "@/lib/reels/stores/cloud";
+import { capabilityOf, readsLocalReels } from "@/lib/reels/stores/local-files";
 import { MEDIA_FILES, type MediaFile } from "@/lib/reels/stores/types";
 import { StorageNotConfiguredError } from "@/lib/storage/r2";
 
@@ -12,16 +13,11 @@ export const dynamic = "force-dynamic";
 
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".jpg": "image/jpeg" };
 
-/**
- * An uploaded cut's video (`ref`, and `file` = preview or final): a redirect to a link to R2 that works for a
- * few minutes, made for this request. The storage key itself never comes from or goes to the browser.
- */
-async function uploadedMedia(ref: string, file: string): Promise<Response> {
-  const access = await requireOwned(schema.reelCuts, ref);
-  if (!(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
+/** A redirect to a link to R2 that works for a few minutes, made for this request. The storage key never comes from or goes to the browser. */
+async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: MediaFile): Promise<Response> {
   let url: string | null;
   try {
-    url = await uploadedMediaUrl(access, ref, file as MediaFile);
+    url = await uploadedMediaUrl(access, ref, file);
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
     throw err;
@@ -30,35 +26,48 @@ async function uploadedMedia(ref: string, file: string): Promise<Response> {
   return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
 }
 
-/** Streams a local review file (with Range support so the player can seek). */
+/**
+ * A cut's video (`ref`, and `file` = preview or final). When the cut's local files are on this server the local
+ * file is streamed (with Range support so the player can seek); otherwise a redirect to a short R2 link.
+ * `footage=1&file=<path>` serves a clip's source file from the job folder, for the clip editor; that needs the
+ * cut's local files.
+ */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const ref = req.nextUrl.searchParams.get("ref");
-  if (ref !== null) return uploadedMedia(ref, req.nextUrl.searchParams.get("file") ?? "");
-  await requireLocalReels();
-  const job = req.nextUrl.searchParams.get("job") ?? "";
+  const access = await requireOwned(schema.reelCuts, ref);
   const file = req.nextUrl.searchParams.get("file") ?? "";
-  // footage=1 serves a clip's source file from the job folder (video only), for the clip editor.
   const footage = req.nextUrl.searchParams.get("footage") === "1";
+  if (!footage && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
+  const row = await getUploadedRow(access, ref as string);
+  if (!row) return new Response("not found", { status: 404 });
+  const cap = await capabilityOf(row, await readsLocalReels());
+  if (!cap.local) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);
+
+  const relative = footage ? file : row.cut.local?.[file as MediaFile];
   let full: string;
   try {
-    full = footage ? resolveInJob(job, file) : resolveInCuts(job, file);
+    if (!relative) throw new Error("no local file");
+    full = footage ? resolveInJob(row.job, relative) : resolveInCuts(row.job, relative);
   } catch {
-    return new Response("bad path", { status: 400 });
+    return footage ? new Response("bad path", { status: 400 }) : cloudMedia(access, row.id, file as MediaFile);
   }
   const ext = full.slice(full.lastIndexOf(".")).toLowerCase();
   // Phone footage is .MOV; browsers are happier playing it when it is labelled as mp4.
   const type = footage ? (ext === ".mov" || ext === ".mp4" || ext === ".m4v" ? "video/mp4" : undefined) : TYPES[ext];
   const stat = await fs.stat(full).catch(() => null);
-  if (!type || !stat?.isFile()) return new Response("not found", { status: 404 });
+  if (!type || !stat?.isFile()) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);
+  return streamFile(full, stat.size, type, req.headers.get("range"));
+});
 
-  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "");
+function streamFile(full: string, size: number, type: string, rangeHeader: string | null): Response {
+  const range = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader ?? "");
   let start = 0;
-  let end = stat.size - 1;
+  let end = size - 1;
   if (range) {
     if (range[1]) start = Number(range[1]);
     if (range[2]) end = Math.min(Number(range[2]), end);
-    if (!range[1] && range[2]) { start = Math.max(stat.size - Number(range[2]), 0); end = stat.size - 1; }
-    if (start > end) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${stat.size}` } });
+    if (!range[1] && range[2]) { start = Math.max(size - Number(range[2]), 0); end = size - 1; }
+    if (start > end) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
   }
   // Players abort range requests constantly while seeking; stop reading the file when they do
   // instead of pushing into a stream the browser has already closed.
@@ -98,7 +107,7 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
       "Content-Length": String(end - start + 1),
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
-      ...(range ? { "Content-Range": `bytes ${start}-${end}/${stat.size}` } : {}),
+      ...(range ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
     },
   });
-});
+}

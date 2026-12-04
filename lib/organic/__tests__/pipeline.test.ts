@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 import { buildPipeline, lightMetrics, type PipelinePost } from "../pipeline";
 
 const cut = (over: Partial<ReelCutView>): ReelCutView =>

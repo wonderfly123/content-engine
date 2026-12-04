@@ -1,11 +1,13 @@
 /**
- * The brand's uploaded cuts (Reels review pipeline) as the connector's `list_cuts` shows them to a
- * teammate's local Claude Code: where each one stands, the reviewer's note, and the trim they asked for
- * in seconds, so the change can be made on the computer the cut came from. Never returns storage keys.
+ * The brand's cuts in the Reels review pipeline as the connector's `list_cuts` shows them to a local Claude
+ * Code: where each one stands, the reviewer's note (including notes pinned to clips), and the trim they asked
+ * for in seconds, so the change can be made on the computer the cut came from. One entry per cut (one
+ * `reel_cuts` row). Never returns storage keys; a clip note names its footage file relative to the job folder.
  */
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { BrandAccess } from "@/lib/editor/external-cut";
+import { clipNoteLabel, type ClipNote } from "./clip-notes";
 import { trimFromKeep, type ReelRange } from "./edits";
 import type { ReelStage } from "./store";
 import { effectiveStage, postStates } from "./stores/cloud";
@@ -61,6 +63,15 @@ export function describeTrim(keep: ReelRange[], seconds: number): ListedTrim | n
   return { start: t.start, end, removed: t.removed, keep, seconds, summary };
 }
 
+/** The overall note and the notes pinned to clips, one line each; null when there are none. */
+export function notesText(note: string | undefined, clipNotes: ClipNote[] | undefined): string | null {
+  const lines = [
+    ...(note ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
+    ...(clipNotes ?? []).map((n) => `${clipNoteLabel(n)} (${n.file}, ${n.from.toFixed(1)}s to ${n.to.toFixed(1)}s of the footage): ${n.text}`),
+  ];
+  return lines.length ? lines.join("\n").slice(0, 4000) : null;
+}
+
 export function statusOf(stage: ReelStage, changesRequested: boolean | undefined): UploadedCutStatus {
   if (stage === "posted") return "posted";
   if (stage === "scheduled") return "scheduled";
@@ -90,7 +101,7 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       status: statusOf(stage, r.cut.changesRequested),
       seconds: r.cut.seconds,
       caption: r.cut.caption ?? null,
-      note: r.cut.note?.trim() ? r.cut.note.trim().slice(0, 2000) : null,
+      note: notesText(r.cut.note, r.cut.clipNotes),
       trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null,
       scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
       createdAt: r.createdAt.toISOString(),

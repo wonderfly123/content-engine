@@ -1,8 +1,7 @@
 /**
- * The reels routes with an uploaded cut (`ref`) and without one (today's disk path): a member who reaches the
- * brand works on its uploaded cuts without being platform admin; the disk jobs stay admin-only; a member of
- * another workspace, or one whose brand list leaves the brand out, gets 404 for the same ref. In-memory
- * database and a temporary jobs folder; R2 is mocked.
+ * The reels routes with a cut a teammate uploaded (`ref`, no local files): a member who reaches the brand works
+ * on it without being platform admin; a member of another workspace, or one whose brand list leaves the brand
+ * out, gets 404 for the same ref. In-memory database and a temporary jobs folder; R2 is mocked.
  */
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -54,11 +53,10 @@ beforeEach(async () => {
   b = await seedWorkspace(db, "Beta", "00000000-0000-4000-8000-00000000000b");
   ref = await seedReelCut(db, a, "Alpha");
   await seedReelCut(db, b, "Beta");
-  // One disk job for brand "alpha", which only the platform admin may read.
+  // A job folder with the uploaded cut's job name: without `cut.local` on the row it does not count.
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "reels-uploaded-"));
   process.env.VIDEO_JOBS_DIR = dir;
-  await fs.mkdir(path.join(dir, "disk-job", "_cuts"), { recursive: true });
-  await fs.writeFile(path.join(dir, "disk-job", "_cuts", "review.json"), JSON.stringify({ job: "disk-job", brand: "alpha", cuts: [{ id: "d1", title: "Disk cut", seconds: 30, mode: "music", stage: "cut_review", preview: "previews/d1.mp4" }] }));
+  await fs.mkdir(path.join(dir, "alpha-job", "_cuts"), { recursive: true });
   as(a.user);
   vi.clearAllMocks();
 });
@@ -69,28 +67,26 @@ afterEach(async () => {
 });
 
 describe("GET /api/reels", () => {
-  it("gives a member (not platform admin) the brand's uploaded cuts and no disk jobs, with no storage keys", async () => {
+  it("gives a member (not platform admin) the brand's cuts, one each, with no storage keys", async () => {
     const res = await listRoute(get(`/api/reels?brand=${a.slug}`));
     expect(res.status).toBe(200);
     const text = await res.text();
     const { cuts } = JSON.parse(text) as { cuts: Array<Record<string, unknown>> };
-    expect(cuts).toEqual([expect.objectContaining({ source: "uploaded", ref, preview: "preview", brand: "alpha" })]);
+    expect(cuts).toEqual([expect.objectContaining({ ref, preview: "preview", brand: "alpha", local: false, clips: false, localOrigin: false })]);
     expect(text).not.toContain("ws/");
     expect(text).not.toContain("Beta");
   });
 
-  it("adds the disk jobs for the platform admin, marked as disk", async () => {
+  it("gives the platform admin the same single tile: an uploaded cut has no local files even where its job folder exists", async () => {
     as({ ...a.user, role: "admin" });
     const { cuts } = (await (await listRoute(get(`/api/reels?brand=${a.slug}`))).json()) as { cuts: Array<Record<string, unknown>> };
-    expect(cuts.map((c) => [c.source, c.id])).toEqual([["disk", "d1"], ["uploaded", "cut-1"]]);
-    expect(cuts[0].ref).toBeUndefined();
+    expect(cuts.map((c) => [c.ref, c.local, c.clips])).toEqual([[ref, false, false]]);
   });
 
-  it("without a brand, stays the admin's disk listing (404 for anyone else)", async () => {
+  it("needs a brand (404 without one, for everyone)", async () => {
     expect((await listRoute(get("/api/reels"))).status).toBe(404);
     as({ ...a.user, role: "admin" });
-    const { cuts } = (await (await listRoute(get("/api/reels"))).json()) as { cuts: Array<Record<string, unknown>> };
-    expect(cuts.map((c) => [c.source, c.id])).toEqual([["disk", "d1"]]);
+    expect((await listRoute(get("/api/reels"))).status).toBe(404);
   });
 
   it("answers 404 for a brand of another workspace, and for a brand left off a member's brand list", async () => {
@@ -175,11 +171,10 @@ describe("a ref is checked against the row's brand", () => {
     expect(r2.presignGet).not.toHaveBeenCalled();
   });
 
-  it("does not open the disk path: a ref with a disk job's name is still an uploaded-cut request", async () => {
+  it("has no job+id form any more: a request without a valid ref is 404, even for the platform admin", async () => {
     as({ ...a.user, role: "admin" });
-    const res = await patchRoute(json("/api/reels", "PATCH", { ref: "disk-job", job: "disk-job", id: "d1", action: "save_caption", caption: "x" }));
-    expect(res.status).toBe(404);
-    const manifest = JSON.parse(await fs.readFile(path.join(dir, "disk-job", "_cuts", "review.json"), "utf8")) as { cuts: Array<{ caption?: string }> };
-    expect(manifest.cuts[0].caption).toBeUndefined();
+    expect((await patchRoute(json("/api/reels", "PATCH", { ref: "alpha-job", action: "save_caption", caption: "x" }))).status).toBe(404);
+    expect((await patchRoute(json("/api/reels", "PATCH", { job: "alpha-job", id: "cut-1", action: "save_caption", caption: "x" }))).status).toBe(404);
+    expect((await rowOf()).cut.caption).toBe("Alpha uploaded caption");
   });
 });

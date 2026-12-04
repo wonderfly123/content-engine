@@ -4,7 +4,7 @@
  * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
  */
 import type { ToplineMetrics } from "@/components/analytics/topline-cards";
-import type { ReelCutView } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 
 export interface PipelineCard {
   id: string;

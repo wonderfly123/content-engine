@@ -10,7 +10,7 @@ import { Slider } from "@/components/ui/slider";
 import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT, clipNoteLabel, overallNotes, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { clipAt, clipStarts, outSeconds, type Clip } from "@/lib/reels/clips";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { patch } from "./shared";
+import { patch, thumbUrl } from "./shared";
 
 /** One-tap notes for the changes asked for most. */
 const QUICK = [
@@ -39,9 +39,9 @@ interface ClipNotesProps {
  */
 export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNotesProps) {
   const clipsQ = useQuery({
-    queryKey: ["reel-clip-list", cut.job, cut.id, cut.edl],
+    queryKey: ["reel-clip-list", cut.ref, cut.version, cut.updatedAt],
     queryFn: async () => {
-      const res = await fetch(`/api/reels/clips?job=${encodeURIComponent(cut.job)}&id=${encodeURIComponent(cut.id)}`, { cache: "no-store" });
+      const res = await fetch(`/api/reels/clips?ref=${encodeURIComponent(cut.ref)}`, { cache: "no-store" });
       const body = (await res.json().catch(() => ({}))) as { clips?: Clip[]; error?: string };
       if (!res.ok || !body.clips) throw new Error(body.error ?? `HTTP ${res.status}`);
       return body.clips;
@@ -86,7 +86,7 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
     onChange([...notes, { clip: selected + 1, from: whole ? start : range[0], to: whole ? end : range[1], text: noteText.trim() }]);
     setText("");
   };
-  const thumb = (c: Clip) => `/api/reels/thumb?job=${encodeURIComponent(cut.job)}&file=${encodeURIComponent(c.file)}&t=${(Math.round((c.in + c.dur / 2) * 2) / 2).toFixed(1)}`;
+  const thumb = (c: Clip) => thumbUrl(cut, c.file, Math.round((c.in + c.dur / 2) * 2) / 2);
   const labelOf = (n: ClipNoteDraft) => {
     const s = starts[n.clip - 1] ?? 0;
     const e = s + (clips[n.clip - 1] ? outSeconds(clips[n.clip - 1]) : 0);

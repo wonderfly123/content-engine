@@ -1,6 +1,6 @@
 /**
- * Final approval of an uploaded cut, from the server (no local files, no ffmpeg): the counterpart of
- * lib/reels/schedule.ts for cuts on R2, modelled on lib/editor/schedule.ts.
+ * Final approval of a cut from its cloud file, on a server without the cut's local files (no ffmpeg): the
+ * counterpart of lib/reels/schedule.ts (used when the files are here), modelled on lib/editor/schedule.ts.
  *
  *   scheduleUploadedCut   -> asset (video at r2://<final key>) -> brief -> draft -> post (queued), and the
  *                            cut moves to `scheduled`, all in one transaction with the row locked.
@@ -18,7 +18,7 @@ import { cancelScheduledPost } from "@/lib/editor/schedule";
 import { REEL_MODES, type ReelMode } from "@/lib/reels/schedule";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
-import { NOT_FOR_UPLOADED } from "./stores/cloud-review";
+import { NEEDS_LOCAL } from "./stores/review";
 import type { CutScope, ReelCutView, UploadedCut } from "./stores/types";
 
 const { assets, briefs, channelConnections, draftAssets, drafts, posts, reelCuts } = schema;
@@ -37,7 +37,7 @@ export interface ScheduleUploadedInput {
   mode: ReelMode;
   /** Seconds into the video of the frame the reviewer confirmed as the cover. */
   coverAt: number;
-  /** Opening text the reviewer chose; an uploaded cut can only go out with none. */
+  /** Opening text the reviewer chose; from here it can only be the text already on the video. */
   hook?: string;
 }
 
@@ -48,7 +48,6 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   if (Number.isNaN(when.getTime())) throw new CloudScheduleError("cannot read the scheduled time");
   if (when.getTime() < Date.now() + 60_000) throw new CloudScheduleError("the scheduled time is in the past; scheduled posts publish as soon as they are due");
   if (!REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
-  if ((input.hook ?? "").trim()) throw new CloudScheduleError(NOT_FOR_UPLOADED.hook);
 
   const [brand] = await db
     .select({ id: schema.brands.id, name: schema.brands.name })
@@ -69,6 +68,8 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
+    if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
+    if (cut.cloudStale?.final) throw new CloudScheduleError("The finished file in the cloud is older than the one on the editing computer. Schedule it from that computer, or sync it first.");
     if (!Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5) throw new CloudScheduleError("the cover frame is outside the video");
 
     const title = `${row.job} · ${cut.title}`;
@@ -122,7 +123,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     cut.scheduledFor = when.toISOString();
     cut.postId = post.id;
     cut.coverAt = coverAt;
-    cut.hook = "";
+    cut.hook = cut.hookBurned ?? "";
     cut.trial = mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual";
     const now = new Date();
     cut.updatedAt = now.toISOString();

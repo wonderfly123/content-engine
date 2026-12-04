@@ -115,7 +115,7 @@ export const listCutsTool = defineTool({
   title: "List cuts",
   description:
     "The brand's recent cuts. Cuts uploaded for review (`place: review`) show title, version, stage, a plain status " +
-    "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's note, the trim they asked for " +
+    "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file and seconds), the trim they asked for " +
     "(`trim`: start, end and removed sections in seconds into the uploaded video, plus a one-line summary) and when it is scheduled. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +
     "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted.",

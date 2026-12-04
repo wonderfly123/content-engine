@@ -3,33 +3,44 @@
  * Scheduling IS the approval: the publish cron posts it at the scheduled time.
  *
  * Usage:
- *   npx tsx scripts/schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal] ["<title>"]
+ *   npx tsx scripts/schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal] ["<title>"] [--job <job> --cut <cut id>] [--env <file>]
  *   <cover-seconds> is the frame the user confirmed as the cover (thumbnail), in seconds into the video.
  *   <when> is anything Date can parse in local time, e.g. "2026-11-12 09:00".
+ *   --job/--cut name the review cut this is: its finished video is filed once with its source clips, and the cut's
+ *   row in review moves to `scheduled` with the post's id and time (no hand edit of review.json needed).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { config as loadEnv } from "dotenv";
+import { startCli } from "./lib/cli-env";
 
 async function main(): Promise<void> {
-  loadEnv({ path: ".env.local", quiet: true });
-  const { scheduleCut, REEL_MODES } = await import("@/lib/reels/schedule");
-  // Optional `--job <job> --cut <cut id>` (anywhere): the review cut this is, so its finished video is filed once with its source clips.
   const argv = process.argv.slice(2);
+  startCli(argv);
+  const { scheduleCut, REEL_MODES } = await import("@/lib/reels/schedule");
+  const { recordScheduled, rowByName } = await import("@/lib/reels/schedule-row");
   const flag = (name: string): string | undefined => { const i = argv.indexOf(name); return i < 0 ? undefined : argv.splice(i, 2)[1]; };
   const job = flag("--job");
   const cutId = flag("--cut");
   const [slug, videoArg, captionArg, whenArg, coverArg, modeArg = "trial-manual", title] = argv;
   const mode = REEL_MODES.find((m) => m === modeArg);
   const coverAt = Number(coverArg);
-  if (!slug || !videoArg || !captionArg || !whenArg || !mode || !coverArg || !Number.isFinite(coverAt)) {
-    console.error('Usage: schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal] ["<title>"]');
+  if (!slug || !videoArg || !captionArg || !whenArg || !mode || !coverArg || !Number.isFinite(coverAt) || Boolean(job) !== Boolean(cutId)) {
+    console.error('Usage: schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal] ["<title>"] [--job <job> --cut <cut id>] [--env <file>]');
     process.exit(1);
   }
   const caption = existsSync(captionArg) ? readFileSync(captionArg, "utf8") : captionArg;
-  const done = await scheduleCut({ brandSlug: slug, video: resolve(videoArg), caption, when: new Date(whenArg), mode, coverAt, title, job, cutId });
+  // The cut in review, found before anything is posted so a wrong name stops here.
+  const found = job && cutId ? await rowByName(slug, job, cutId) : null;
+  if (job && cutId && !found) throw new Error(`no cut ${job}/${cutId} in review for brand "${slug}"; run reel:sync push first if it is new`);
+  const done = await scheduleCut({
+    brandSlug: slug, workspaceId: found?.scope.workspaceId, video: resolve(videoArg), caption, when: new Date(whenArg), mode, coverAt, title, job, cutId, edl: found?.row.cut.local?.edl,
+  });
   console.log(`scheduled "${done.title}" for ${done.when.toLocaleString()} on ${done.brandName} Instagram (${mode})`);
   console.log(`post ${done.postId}`);
+  if (found) {
+    await recordScheduled(found.scope, found.row.id, { postId: done.postId, when: done.when, caption, coverAt, mode });
+    console.log(`cut ${job}/${cutId} is now scheduled in review (run reel:sync pull to refresh review.json)`);
+  }
   // The finished video is tagged by the AI after the post is made: wait for it so the process does not stop first.
   if (done.tagging) await done.tagging.catch(() => undefined);
 }

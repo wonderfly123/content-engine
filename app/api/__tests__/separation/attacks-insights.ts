@@ -5,11 +5,11 @@ import type { RouteAttack, RouteRequest } from "./attacks";
 import type { Seeded } from "./world";
 
 const ADMIN_ONLY = "platform admin only";
-const LOCAL_REELS = "local reel jobs are platform-admin only until cloud jobs exist";
+const NO_REF = "every reels request names a cut by its row id (ref); without one it is refused for everyone, the owner included";
 
 const byBrand = (victim: Seeded): RouteRequest => ({ query: { brandId: victim.brandId } });
-/** A reel job as the local workflow names them; the cut is one a reviewer would act on. */
-const cut = { job: "demo", id: "a" };
+/** A cut named the old way (job folder and cut id), which no route accepts any more. */
+const diskCut = { job: "demo", id: "a" };
 /** The victim's uploaded cut (seeded by seedReelCut). */
 const uploaded = (victim: Seeded): string => {
   if (!victim.reelCutId) throw new Error("seedReelCut was not run for the victim");
@@ -98,57 +98,26 @@ export const routes: RouteAttack[] = [
   },
   { route: "app/api/admin/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 
-  // Reels (jobs on the machine's disk). With `brand`, any member gets the brand's uploaded cuts (the disk jobs only
-  // for the platform admin), so the victim's own request must pass.
+  // Reels: every cut is a reel_cuts row named by `ref` and checked against the row's brand. With `brand`, any member
+  // gets the brand's cuts, so the victim's own request must pass.
   { route: "app/api/reels/route.ts", method: "GET", build: (victim) => ({ query: { brand: victim.slug } }) },
-  { route: "app/api/reels/route.ts", method: "GET", name: "every job", build: () => ({}), skipOwnerControl: LOCAL_REELS },
-  {
-    route: "app/api/reels/route.ts",
-    method: "PATCH",
-    build: () => ({ body: { ...cut, action: "save_caption", caption: "taken over" } }),
-    skipOwnerControl: LOCAL_REELS,
-  },
-  {
-    route: "app/api/reels/accept/route.ts",
-    method: "POST",
-    build: () => ({ form: { ...cut, voice: "0", hook: "taken over" } }),
-    skipOwnerControl: LOCAL_REELS,
-  },
+  { route: "app/api/reels/route.ts", method: "GET", name: "without a brand", build: () => ({}), skipOwnerControl: NO_REF },
+  // The old job+id form is gone: refused for everyone.
+  { route: "app/api/reels/route.ts", method: "PATCH", name: "job and id, no ref", build: () => ({ body: { ...diskCut, action: "save_caption", caption: "taken over" } }), skipOwnerControl: NO_REF },
+  { route: "app/api/reels/clips/route.ts", method: "GET", name: "job and id, no ref", build: () => ({ query: diskCut }), skipOwnerControl: NO_REF },
+  { route: "app/api/reels/media/route.ts", method: "GET", name: "job and file, no ref", build: () => ({ query: { job: diskCut.job, file: "previews/a.mp4" } }), skipOwnerControl: NO_REF },
+  // Local-file actions named by ref: checked against the row's brand first; the victim (not platform admin, no files
+  // on this server) then gets the plain refusal, never the files.
+  { route: "app/api/reels/accept/route.ts", method: "POST", name: "uploaded cut, opening text", build: (victim) => ({ form: { ref: uploaded(victim), voice: "0", hook: "taken over" } }) },
   {
     route: "app/api/reels/accept/route.ts",
     method: "POST",
-    name: "with a recording",
-    build: () => ({ form: { ...cut, voice: "1", hook: "", audio: new Blob(["audio"], { type: "audio/webm" }) } }),
-    skipOwnerControl: LOCAL_REELS,
+    name: "uploaded cut, with a recording",
+    build: (victim) => ({ form: { ref: uploaded(victim), voice: "1", hook: "", audio: new Blob(["audio"], { type: "audio/webm" }) } }),
   },
-  { route: "app/api/reels/route.ts", method: "DELETE", build: () => ({ body: cut }), skipOwnerControl: LOCAL_REELS },
-  { route: "app/api/reels/voice-script/route.ts", method: "POST", build: () => ({ body: cut }), skipOwnerControl: LOCAL_REELS },
-  { route: "app/api/reels/voice-ai/route.ts", method: "POST", build: () => ({ body: { ...cut, text: "Hello." } }), skipOwnerControl: LOCAL_REELS },
-  { route: "app/api/reels/clips/route.ts", method: "GET", build: () => ({ query: cut }), skipOwnerControl: LOCAL_REELS },
-  {
-    route: "app/api/reels/clips/route.ts",
-    method: "POST",
-    build: () => ({ body: { ...cut, clips: [{ file: "IMG_0001.MOV", in: 0, dur: 2, speed: 1 }] } }),
-    skipOwnerControl: LOCAL_REELS,
-  },
-  { route: "app/api/reels/clips/route.ts", method: "POST", name: "revert", build: () => ({ body: { ...cut, revert: true } }), skipOwnerControl: LOCAL_REELS },
-  { route: "app/api/reels/media/route.ts", method: "GET", build: () => ({ query: { job: cut.job, file: "previews/a.mp4" } }), skipOwnerControl: LOCAL_REELS },
-  {
-    route: "app/api/reels/media/route.ts",
-    method: "GET",
-    name: "source footage",
-    build: () => ({ query: { job: cut.job, file: "IMG_0001.MOV", footage: "1" } }),
-    skipOwnerControl: LOCAL_REELS,
-  },
-  {
-    route: "app/api/reels/schedule/route.ts",
-    method: "POST",
-    build: () => ({
-      body: { ...cut, caption: "taken over", when: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), mode: "trial-manual", coverAt: 1, hook: "" },
-    }),
-    skipOwnerControl: LOCAL_REELS,
-  },
-  { route: "app/api/reels/thumb/route.ts", method: "GET", build: () => ({ query: { job: cut.job, file: "IMG_0001.MOV", t: "0" } }), skipOwnerControl: LOCAL_REELS },
+  { route: "app/api/reels/clips/route.ts", method: "POST", name: "uploaded cut, save clips", build: (victim) => ({ body: { ref: uploaded(victim), clips: [{ file: "IMG_0001.MOV", in: 0, dur: 2, speed: 1 }] } }) },
+  { route: "app/api/reels/media/route.ts", method: "GET", name: "uploaded cut, source footage", build: (victim) => ({ query: { ref: uploaded(victim), footage: "1", file: "IMG_0001.MOV" } }), skipOwnerControl: "source footage is served only where the cut's local files are, to the platform admin: 404 for everyone else" },
+  { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut, voice script", build: (victim) => ({ body: { ref: uploaded(victim), action: "save_voice_script", voiceScript: "taken over" } }) },
 
   // Reels uploaded through the connector (reel_cuts rows), named by `ref`: checked against the row's brand.
   { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim), action: "save_caption", caption: "taken over" } }) },

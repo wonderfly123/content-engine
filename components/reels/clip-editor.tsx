@@ -11,6 +11,7 @@ import { clampHookSeconds, type HookPlacement } from "@/lib/reels/hook-placement
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipTimeline } from "./clip-timeline";
 import { HookOverlay } from "./hook-overlay";
+import { footageUrl, thumbUrl } from "./shared";
 import { useClipPlayer } from "./use-clip-player";
 
 interface ClipEditorProps {
@@ -28,9 +29,9 @@ interface ClipEditorProps {
 /** Full-screen clip editor. Opens over the review dialog; nothing changes on disk until Save. */
 export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement }: ClipEditorProps) {
   const clipsQ = useQuery({
-    queryKey: ["reel-clips", cut.job, cut.id, cut.edl],
+    queryKey: ["reel-clips", cut.ref, cut.version, cut.updatedAt],
     queryFn: async () => {
-      const res = await fetch(`/api/reels/clips?job=${encodeURIComponent(cut.job)}&id=${encodeURIComponent(cut.id)}`, { cache: "no-store" });
+      const res = await fetch(`/api/reels/clips?ref=${encodeURIComponent(cut.ref)}`, { cache: "no-store" });
       const body = (await res.json().catch(() => ({}))) as { clips?: Array<Clip & { max: number }>; error?: string };
       if (!res.ok || !body.clips) throw new Error(body.error ?? `HTTP ${res.status}`);
       return body.clips.map((c, i): EditorClip => ({ ...c, key: `c${i}` }));
@@ -77,7 +78,8 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
   const total = totalSeconds(clips);
   const dirty = hist.past.length > 0;
 
-  const srcOf = useCallback((file: string) => `/api/reels/media?footage=1&job=${encodeURIComponent(cut.job)}&file=${encodeURIComponent(file)}`, [cut.job]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const srcOf = useCallback((file: string) => footageUrl(cut, file), [cut.ref]);
   const player = useClipPlayer(clips, srcOf);
   // A frame to show once an edit has been applied (the edge being dragged).
   const showAfterEdit = useRef<number | null>(null);
@@ -91,7 +93,7 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
   const committed = new Map([...hist.present.main, ...hist.present.over].map((c) => [c.key, c]));
   const thumbOf = (clip: EditorClip) => {
     const c = committed.get(clip.key) ?? clip;
-    return `/api/reels/thumb?job=${encodeURIComponent(cut.job)}&file=${encodeURIComponent(c.file)}&t=${(Math.round((c.in + c.dur / 2) * 2) / 2).toFixed(1)}`;
+    return thumbUrl(cut, c.file, Math.round((c.in + c.dur / 2) * 2) / 2);
   };
 
   const nextKey = useRef(0);
@@ -150,7 +152,7 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
 
   const save = useMutation({
     mutationFn: async (body: Record<string, unknown>) => {
-      const res = await fetch("/api/reels/clips", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: cut.job, id: cut.id, ...body }) });
+      const res = await fetch("/api/reels/clips", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: cut.ref, ...body }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
     },
     onSuccess: (_d, body) => { toast.success("revert" in body ? "Back to the original cut" : "Saved. The preview now shows your edit."); onSaved(); onClose(); },
@@ -191,7 +193,7 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
     <>
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <DialogTitle className="mr-auto text-base">Edit clips · {cut.title}</DialogTitle>
-        {cut.original && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
+        {cut.edited && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
         <Button size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{dirty ? "Discard changes" : "Close"}</Button>
         <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? "Rendering…" : "Save"}</Button>
       </header>
