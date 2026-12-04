@@ -64,6 +64,10 @@ export interface RunReport {
   deletedSkipped: number;
   /** Files left out because the library already has a file with the same contents (MD5) under another path. */
   inLibrarySkipped: number;
+  /** --frames=cloud: videos sent to the frames container (the app tags them when their pictures are back). */
+  framesQueued?: number;
+  /** --frames=cloud: videos left for another run because --max-files was reached. */
+  framesCapped?: number;
   spentUsd: number;
   seconds: number;
 }
@@ -82,10 +86,18 @@ export function formatRun(r: RunReport): string {
     `  tagging spend:   ${usd(r.spentUsd)}`,
     `  time:            ${Math.round(r.seconds)}s`,
   ];
+  if (r.framesQueued !== undefined) lines.push(...cloudLines(r.framesQueued, r.framesCapped ?? 0));
   if (r.stoppedByCost) lines.push(`  STOPPED at the cost ceiling with ${r.notReached} files not reached. Run the same command again to continue (raise --max-cost if needed).`);
   for (const f of r.failed.slice(0, 30)) lines.push(`  FAILED ${f.rel}: ${f.error}`);
   if (r.failed.length > 30) lines.push(`  ...and ${r.failed.length - 30} more (use --report to save all).`);
   return lines.join("\n");
+}
+
+/** What a --frames=cloud run hands to the container, and what it left for the next run. */
+function cloudLines(queued: number, capped: number): string[] {
+  const lines = [`  sent for frames: ${queued} videos (the app tags each when its pictures are back; spend counted at the estimate)`];
+  if (capped > 0) lines.push(`  ${capped} videos left for the next run: --max-files was reached. Run the same command again to continue.`);
+  return lines;
 }
 
 export interface RetagReport {
@@ -98,6 +110,9 @@ export interface RetagReport {
   notReached: number;
   spentUsd: number;
   estimatedUsd: number;
+  /** --frames=cloud: finished videos with no stored picture sent to the frames container. */
+  framesQueued?: number;
+  framesCapped?: number;
   seconds: number;
 }
 
@@ -109,6 +124,7 @@ export function formatRetag(r: RetagReport, executed: boolean): string {
     `  not selected:        ${r.skippedOther} (other prefix, over --limit, logos)`,
     executed ? `  tagging spend:       ${usd(r.spentUsd)}` : `  estimated cost:      ${usd(r.estimatedUsd)}`,
   ];
+  if (executed && r.framesQueued !== undefined) lines.push(...cloudLines(r.framesQueued, r.framesCapped ?? 0));
   if (r.stoppedByCost) lines.push(`  STOPPED at the cost ceiling with ${r.notReached} not reached. Run the same command again to continue; those done are skipped.`);
   return lines.join("\n");
 }

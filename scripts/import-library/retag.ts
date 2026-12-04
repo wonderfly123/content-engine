@@ -9,6 +9,10 @@
  * picture, with the same rules. One that has no stored picture yet (a cut approved on Vercel, where no frames can be
  * made) is skipped cleanly and counted under "skipped": the app's "Tag again" (Needs review) builds the frames from the
  * stored video on a machine that has ffmpeg. The importer never reads a finished video's file from disk.
+ *
+ * --frames=cloud: a video with no stored picture (a finished video, or one whose pictures never came back) is sent to
+ * the Cloudflare frames container instead of being skipped, at most --max-files of them; the app tags it on the
+ * callback, counted here at its estimate (lib/library-import/cloud-frames.ts).
  */
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { FINISHED_PATH_PREFIX } from "@/lib/assets/finished";
@@ -21,7 +25,8 @@ import { CostGuard, estimateTagUsd } from "@/lib/library-import/cost-guard";
 import type { RetagReport } from "@/lib/library-import/report";
 import { frameKey } from "@/lib/media/describe";
 import { headObject, presignGet } from "@/lib/storage/r2";
-import type { Target } from "./run";
+import type { CloudCap } from "@/lib/library-import/cloud-frames";
+import { sendToCloud, type Target } from "./run";
 
 const { assets, assetEvents } = schema;
 
@@ -33,6 +38,8 @@ export interface RetagInput {
   onlyPrefix: string;
   limit: number;
   concurrency: number;
+  /** --frames=cloud: videos with no stored picture go to the frames container, at most this many. */
+  cloud?: CloudCap;
 }
 
 /** The brand's imported assets and finished videos with their event's facts (read only). */
@@ -77,6 +84,23 @@ export async function runRetag(input: RetagInput): Promise<RetagReport> {
       if (!input.guard.tryReserve(projected)) return;
       reached++;
       const sheetKey = frameKey(input.target.workspaceId, row.id, "sheet");
+      // In the cloud, a video with no stored picture has the container make it; the app tags it on the callback.
+      if (input.cloud && kind === "video" && !(await headObject(sheetKey))) {
+        let queued = false;
+        if (input.cloud.take()) {
+          try {
+            queued = await sendToCloud(row.id);
+          } catch {
+            queued = false;
+          } finally {
+            input.guard.settle(projected, queued ? projected : 0);
+          }
+          if (queued) report.framesQueued = (report.framesQueued ?? 0) + 1;
+          else report.failed++;
+          console.log(`${queued ? "SENT FOR FRAMES" : "FAILED"} ${row.sourcePath}`);
+        } else input.guard.release(projected);
+        continue;
+      }
       // A finished video has no file on disk here; without a stored picture it is left for the app's "Tag again".
       if (row.sourcePath?.startsWith(FINISHED_PATH_PREFIX) && !(await headObject(sheetKey))) {
         input.guard.release(projected);
@@ -110,6 +134,10 @@ export async function runRetag(input: RetagInput): Promise<RetagReport> {
     process.off("SIGINT", onSigint);
   }
   report.notReached = plan.todo.length - reached;
+  if (input.cloud) {
+    report.framesQueued ??= 0;
+    report.framesCapped = input.cloud.capped;
+  }
   report.stoppedByCost = input.guard.hitCeiling;
   report.spentUsd = input.guard.spentUsd;
   report.seconds = (Date.now() - started) / 1000;

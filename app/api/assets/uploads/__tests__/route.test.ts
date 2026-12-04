@@ -327,6 +327,38 @@ describe("POST /api/assets/uploads/[mediaId]/complete", () => {
     expect(h.describe).toEqual([]);
   });
 
+  it("with the frames container set up, a video without a browser sheet is filed pending and handed to it", async () => {
+    vi.stubEnv("CF_FRAMES_URL", "https://nekter-frames.example.workers.dev");
+    vi.stubEnv("CF_FRAMES_SECRET", "cf");
+    vi.stubEnv("APP_URL", "https://app.nekter.test");
+    try {
+      const { json } = await open({ filename: "prores.mov", size: 2000 });
+      const t = readUploadToken(json.mediaId)!;
+      h.heads.set(keyOf(t), 2000);
+      const res = await finish(json.mediaId);
+      expect(res.status).toBe(201);
+      expect(((await res.json()) as { tagging: string }).tagging).toBe("pending");
+      expect(await assetOf(json.mediaId)).toMatchObject({ kind: "video", describeStatus: "pending", describeError: null });
+      await vi.waitFor(() => expect(h.describe).toEqual([t.a]));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("TAGGING_BROWSER_SHEET=0 with the container set up: the browser gets a thumbnail link only for a video, photos unchanged", async () => {
+    vi.stubEnv("CF_FRAMES_URL", "https://nekter-frames.example.workers.dev");
+    vi.stubEnv("CF_FRAMES_SECRET", "cf");
+    vi.stubEnv("TAGGING_BROWSER_SHEET", "0");
+    try {
+      expect(Object.keys((await open({ filename: "clip.mov", size: 2000 })).json.pictures)).toEqual(["thumbUrl"]);
+      expect(Object.keys((await open({ filename: "IMG_1.JPG", size: 2000 })).json.pictures)).toEqual(["thumbUrl", "sheetUrl"]);
+      vi.stubEnv("CF_FRAMES_SECRET", "");
+      expect(Object.keys((await open({ filename: "clip.mov", size: 2000 })).json.pictures)).toEqual(["thumbUrl", "sheetUrl"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("a video uploaded as Finished video is tagged like any other video, and stays in finished_edits with the batch tags", async () => {
     const vocab = (await import("@/lib/assets/tag-vocabulary")).DEFAULT_VOCABULARY.terms[0];
     const { json } = await open({ filename: "final-cut.mp4", size: 2000, finished: true, eventName: "Holiday Market", tags: [vocab] });

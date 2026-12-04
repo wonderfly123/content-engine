@@ -9,7 +9,10 @@
  *   npx tsx scripts/import-library.ts --dir "<folder>" --brand <slug|id> --only-prefix 2026- [--limit N]
  *   npx tsx --env-file=.env.local scripts/import-library.ts --dir "<folder>" --brand <slug|id> --only-prefix 2026- --execute
  *
- * Options are listed in lib/library-import/args.ts. Needs ffmpeg and ffprobe on the PATH.
+ * Options are listed in lib/library-import/args.ts. Needs ffmpeg and ffprobe on the PATH, except with --frames=cloud
+ * (the Cloudflare frames container makes the videos' pictures and the app tags them; --max-files is required there):
+ *
+ *   npx tsx --env-file=.env.local scripts/import-library.ts --dir "<folder>" --brand <slug|id> --frames=cloud --max-files 200 --execute
  */
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -19,6 +22,7 @@ import { sendAlertEmail } from "@/lib/mail/alert-mail";
 import { importSummaryEmail, retagSummaryEmail, retryCommand } from "@/lib/library-import/summary-email";
 import { loadConfig } from "@/lib/library-import/config";
 import { CostGuard } from "@/lib/library-import/cost-guard";
+import { CloudCap, cloudFramesProblem } from "@/lib/library-import/cloud-frames";
 import { broughtBack, buildPlan, countSkips, deletedInfo, findDuplicates, needsFingerprint, type Fingerprints, type PlanOptions, type ScannedFile } from "@/lib/library-import/plan";
 import { formatPlan, formatRetag, formatRun, gib } from "@/lib/library-import/report";
 import { exiftoolAvailable, fillMakes, readExif } from "./import-library/exif";
@@ -48,7 +52,7 @@ async function retag(args: ImportArgs): Promise<number> {
     console.error(`No Anthropic key is connected for the workspace of "${target.name}".`);
     return 2;
   }
-  const report = await rt.runRetag({ ...picked, target, apiKey, guard: new CostGuard(args.maxCostUsd), concurrency: args.concurrency });
+  const report = await rt.runRetag({ ...picked, target, apiKey, guard: new CostGuard(args.maxCostUsd), concurrency: args.concurrency, ...(args.frames === "cloud" ? { cloud: new CloudCap(args.maxFiles) } : {}) });
   console.log(`\n${formatRetag(report, true)}`);
   const mail = args.noEmail ? null : retagSummaryEmail(report, args);
   if (mail) console.log(`Email: ${(await sendAlertEmail(mail)).sent ? "summary sent" : "not sent"}`);
@@ -120,11 +124,19 @@ async function fingerprintsFor(run: typeof import("./import-library/run"), brand
 async function main(): Promise<number> {
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed.ok) {
-    console.error(`${parsed.error}\nUsage: tsx scripts/import-library.ts --dir <folder> --brand <slug|id> [--only-prefix 2026-] [--limit N] [--max-cost USD] [--concurrency N] [--execute]`);
+    console.error(`${parsed.error}\nUsage: tsx scripts/import-library.ts --dir <folder> --brand <slug|id> [--only-prefix 2026-] [--limit N] [--max-cost USD] [--concurrency N] [--frames=cloud --max-files N] [--execute]`);
     return 2;
   }
   const args = parsed.args;
   if (args.listDeleted) return listDeleted(args);
+  if (args.frames === "cloud") {
+    const problem = cloudFramesProblem(process.env);
+    if (problem && args.execute) {
+      console.error(problem);
+      return 2;
+    }
+    console.log(`Frames: cloud. Videos go to the frames container (at most ${args.maxFiles} this run) and the app tags them; photos are tagged here.${problem ? ` Before --execute: ${problem}` : ""}`);
+  }
   if (args.retag) return retag(args);
   const dir = resolve(args.dir);
   if (!(await stat(dir).catch(() => null))?.isDirectory()) {
@@ -206,7 +218,7 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const report = await run.runImport({ root: scan.root, items: plan.items, events: plan.byEvent, eventNames: cfg.eventNames, target, apiKey, guard: new CostGuard(args.maxCostUsd), vocabulary: vocabularyFor(target.slug), concurrency: args.concurrency, retagFailed: args.retagFailed, md5: fingerprint });
+  const report = await run.runImport({ root: scan.root, items: plan.items, events: plan.byEvent, eventNames: cfg.eventNames, target, apiKey, guard: new CostGuard(args.maxCostUsd), vocabulary: vocabularyFor(target.slug), concurrency: args.concurrency, retagFailed: args.retagFailed, md5: fingerprint, ...(args.frames === "cloud" ? { cloud: new CloudCap(args.maxFiles) } : {}) });
   report.duplicatesSkipped = skips.duplicate;
   report.deletedSkipped = skips.deleted_in_app;
   report.inLibrarySkipped = skips.in_library;

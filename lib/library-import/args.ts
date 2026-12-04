@@ -21,6 +21,13 @@
  *                           fingerprints) and stop (read only; needs only --brand)
  *   --no-email              do not email a summary when a run has failures or stops early
  *   --report <path>         also write the final report as JSON to this file
+ *   --frames <local|cloud>  where a video's tagging pictures are made: local (default) = ffmpeg on this Mac, then tagged here
+ *                           under the cost guard; cloud = after the original is in R2, the Cloudflare frames container makes
+ *                           them and the app's callback tags the video (needs CF_FRAMES_URL, CF_FRAMES_SECRET, an https
+ *                           APP_URL). Photos are made and tagged here either way. With --retag, cloud sends the finished
+ *                           videos that have no stored picture yet.
+ *   --max-files <n>         cloud only, and required there: at most n videos are sent to the container this run. Their
+ *                           tagging happens in the app, so --max-cost counts each at its estimate and cannot see a retry.
  *   --execute               really upload, file and tag (without it nothing is written anywhere)
  */
 import { DEFAULT_MAX_COST_USD } from "./cost-guard";
@@ -44,9 +51,13 @@ export interface ImportArgs {
   listDeleted: boolean;
   ignoreStorageLimit: boolean;
   reportPath: string | null;
+  /** Where videos get their tagging pictures: "local" ffmpeg (default) or the "cloud" frames container. */
+  frames: "local" | "cloud";
+  /** Cloud only: at most this many videos sent to the container (0 when not set). */
+  maxFiles: number;
 }
 
-const VALUE_FLAGS = new Set(["--dir", "--brand", "--only-prefix", "--limit", "--max-cost", "--concurrency", "--report", "--config"]);
+const VALUE_FLAGS = new Set(["--dir", "--brand", "--only-prefix", "--limit", "--max-cost", "--concurrency", "--report", "--config", "--frames", "--max-files"]);
 const BOOL_FLAGS = new Set(["--execute", "--check-db", "--retag", "--retag-failed", "--ignore-storage-limit", "--no-email", "--suggest-names", "--write-name-map", "--include-deleted", "--list-deleted"]);
 
 export function parseArgs(argv: readonly string[]): { ok: true; args: ImportArgs } | { ok: false; error: string } {
@@ -78,8 +89,14 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: ImportArgs
   const limit = num("--limit", 0, 0, 1_000_000);
   const maxCost = num("--max-cost", DEFAULT_MAX_COST_USD, 0, 10_000);
   const concurrency = num("--concurrency", 3, 1, 8);
-  for (const v of [limit, maxCost, concurrency]) if (typeof v === "string") return { ok: false, error: v };
-  if (!Number.isInteger(limit) || !Number.isInteger(concurrency)) return { ok: false, error: "--limit and --concurrency must be whole numbers." };
+  const maxFiles = num("--max-files", 0, 1, 100_000);
+  for (const v of [limit, maxCost, concurrency, maxFiles]) if (typeof v === "string") return { ok: false, error: v };
+  if (!Number.isInteger(limit) || !Number.isInteger(concurrency) || !Number.isInteger(maxFiles)) return { ok: false, error: "--limit, --concurrency and --max-files must be whole numbers." };
+  const frames = values.get("--frames") ?? "local";
+  if (frames !== "local" && frames !== "cloud") return { ok: false, error: "--frames must be local or cloud." };
+  // In the cloud the app tags each video after its callback, out of this run's sight: the run's ceiling there is a file count.
+  if (frames === "cloud" && !maxFiles) return { ok: false, error: "--frames=cloud needs --max-files <n>: the most videos this run may send to the frames container (they are tagged by the app, where --max-cost cannot follow every call)." };
+  if (frames !== "cloud" && maxFiles) return { ok: false, error: "--max-files applies only with --frames=cloud." };
 
   return {
     ok: true,
@@ -102,6 +119,8 @@ export function parseArgs(argv: readonly string[]): { ok: true; args: ImportArgs
       listDeleted: flags.has("--list-deleted"),
       ignoreStorageLimit: flags.has("--ignore-storage-limit"),
       reportPath: values.get("--report") ?? null,
+      frames,
+      maxFiles: maxFiles as number,
     },
   };
 }
