@@ -44,28 +44,47 @@ async function emailsById(): Promise<Map<string, string>> {
   return out;
 }
 
+/** Runs one step of the list and logs how long it took, so a step that never answers shows in the function's logs. */
+async function step<T>(name: string, run: () => PromiseLike<T>): Promise<T> {
+  const started = Date.now();
+  console.info(`[admin/workspaces] ${name}: start`);
+  try {
+    return await run();
+  } finally {
+    console.info(`[admin/workspaces] ${name}: ${Date.now() - started} ms`);
+  }
+}
+
 async function listAll(youId: string): Promise<AdminWorkspace[]> {
-  const [workspaces, members, brandCounts, brandNames, storage, media, emails] = await Promise.all([
-    db.select().from(schema.workspaces),
-    db.select().from(schema.workspaceMembers),
+  // One after another, not all at once: together they asked for more database connections than the pool holds
+  // (lib/db/index.ts, max 5), and on the live site the request then never answered. Each is a small query.
+  const workspaces = await step("workspaces", () => db.select().from(schema.workspaces));
+  const members = await step("members", () => db.select().from(schema.workspaceMembers));
+  const brandCounts = await step("brand counts", () =>
     db.select({ workspaceId: schema.brands.workspaceId, n: sql<number>`count(*)::int` }).from(schema.brands).groupBy(schema.brands.workspaceId),
+  );
+  const brandNames = await step("brand names", () =>
     db
       .select({ id: schema.brands.id, name: schema.brands.name, workspaceId: schema.brands.workspaceId })
       .from(schema.brands)
       .where(sql`${schema.brands.status} <> 'archived'`)
       .orderBy(asc(schema.brands.name)),
+  );
+  const storage = await step("asset storage", () =>
     db
       .select({ workspaceId: schema.brands.workspaceId, bytes: sql<string>`coalesce(sum(${schema.assets.sizeBytes}), 0)` })
       .from(schema.assets)
       .innerJoin(schema.brands, eq(schema.brands.id, schema.assets.brandId))
       .groupBy(schema.brands.workspaceId),
+  );
+  const media = await step("media storage", () =>
     db
       .select({ workspaceId: schema.mediaObjects.workspaceId, bytes: sql<string>`coalesce(sum(${schema.mediaObjects.sizeBytes}), 0)` })
       .from(schema.mediaObjects)
       .where(isNull(schema.mediaObjects.deletedAt))
       .groupBy(schema.mediaObjects.workspaceId),
-    emailsById(),
-  ]);
+  );
+  const emails = await step("member emails", () => emailsById());
   return workspaces
     .map((w) => {
       const mine = members.filter((m) => m.workspaceId === w.id);
@@ -89,11 +108,13 @@ async function listAll(youId: string): Promise<AdminWorkspace[]> {
 
 /** Every workspace on the platform. Platform admin only. */
 export const GET = guard(async (): Promise<NextResponse> => {
-  const me = await requireUser();
+  const me = await step("signed-in user", () => requireUser());
   if (me.role !== "admin") throw new AccessError(403, "Admins only.");
   // `homeWorkspaceId` is the admin's own home workspace (oldest membership), where the approve dialog starts.
-  const [home] = await listMemberships(me.userId);
-  return NextResponse.json({ workspaces: await listAll(me.userId), homeWorkspaceId: home?.workspaceId ?? null });
+  const [home] = await step("memberships", () => listMemberships(me.userId));
+  const workspaces = await listAll(me.userId);
+  console.info(`[admin/workspaces] answering with ${workspaces.length} workspaces`);
+  return NextResponse.json({ workspaces, homeWorkspaceId: home?.workspaceId ?? null });
 });
 
 // Either disable / re-enable a workspace, set its storage allowance in GB (null goes back to the default),
