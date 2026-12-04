@@ -12,12 +12,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { CutLane, LazyVideo } from "@/components/reels/cut-lane";
 import { FinalReview, Scheduled } from "@/components/reels/final-review";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
-import { Player, Split, isUploaded, keyOf, mediaUrl } from "@/components/reels/shared";
+import { Player, Split, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
-// The review pipeline for every brand, whether Chats is on or off: the owner's local cuts (platform admin) and the
-// cuts teammates upload through the connector (any member who reaches the brand).
+// The review pipeline for every brand, whether Chats is on or off: one tile per cut (one `reel_cuts` row each), for any
+// member who reaches the brand. What a cut offers here (voice-over, opening text, Edit clips) follows its flags.
 const STAGES = {
   // "voiceover" is the old separate recording stage; cuts left there finish in the same combined step.
   cuts: { title: "Review and edit", blurb: "Watch each cut and trim it if needed, or send it back with a note. Where offered, add a voice-over or choose none and pick the opening text. Then accept.", show: ["cut_review", "voiceover"] },
@@ -28,11 +28,12 @@ type StageKey = keyof typeof STAGES;
 const TILE_ACTION: Record<string, string> = { cut_review: "Review and edit", voiceover: "Review and edit", final_review: "Review and schedule", editing: "With the editor", scheduled: "Scheduled" };
 const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.stage === "voiceover";
 const modeLabel = (cut: ReelCutView) => (cut.mode === "voice" ? "voice-over" : "no voice-over");
-const versionLabel = (cut: ReelCutView) => (isUploaded(cut) && (cut.version ?? 1) > 1 ? ` · v${cut.version}` : "");
+// A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
+const versionLabel = (cut: ReelCutView) => (!cut.localOrigin && cut.version > 1 ? ` · v${cut.version}` : "");
 
 /** What the editor is working on for a cut that was accepted and handed over. */
 function editorStatus(cut: ReelCutView): string {
-  if (isUploaded(cut)) {
+  if (!cut.localOrigin) {
     if (cut.note) return `Changes requested: ${cut.note.replace(/\n/g, " · ")}. Whoever made it sends a new version.`;
     return cut.edits ? "Waiting for a new version with your trim." : "Waiting for a new version.";
   }
@@ -40,7 +41,7 @@ function editorStatus(cut: ReelCutView): string {
   if (cut.note || pinned) return `Changes requested: ${[cut.note?.replace(/\n/g, " · "), pinned && `${pinned} clip note${pinned > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}`;
   const todo = [
     cut.edits && "your edit",
-    cut.voiceover && "the voice-over mix and captions",
+    cut.recorded && "the voice-over mix and captions",
     (cut.hook ?? "") !== (cut.hookBurned ?? "") && "the opening text",
   ].filter(Boolean);
   return todo.length ? `Waiting for ${todo.join(", ")}.` : "Waiting for the finished file and caption.";
@@ -109,7 +110,7 @@ export default function InstagramPipelinePage() {
               <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="relative block w-full" aria-label={`Open ${cut.title}`}>
                 <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />
                 {/* The editor marked this cut for the reviewer's own voice and none is recorded yet. */}
-                {inFirstReview(cut) && cut.mode === "voice" && !cut.voiceover && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
+                {inFirstReview(cut) && cut.mode === "voice" && !cut.recorded && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

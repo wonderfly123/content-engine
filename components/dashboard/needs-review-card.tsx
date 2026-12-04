@@ -11,7 +11,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ReelCutView, ReelStage } from "@/lib/reels/store";
+import type { ReelStage } from "@/lib/reels/store";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 
 async function fetchCuts(brandSlug: string): Promise<ReelCutView[]> {
   const res = await fetch(`/api/reels?brand=${encodeURIComponent(brandSlug)}`, {

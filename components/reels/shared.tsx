@@ -3,16 +3,20 @@
 import { Input } from "@/components/ui/input";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
-/** True for a cut a teammate uploaded through the connector (it lives on the server, not on this machine's disk). */
-export const isUploaded = (cut: ReelCutView) => cut.source === "uploaded" && Boolean(cut.ref);
+/** One tile per cut: every cut is one row, named by its `ref`. */
+export const keyOf = (cut: ReelCutView) => cut.ref;
 
-export const keyOf = (cut: ReelCutView) => (isUploaded(cut) ? `ref:${cut.ref}` : `${cut.job}/${cut.id}`);
+/** How a request names the cut: always its row id. */
+export const cutIds = (cut: ReelCutView): Record<string, string> => ({ ref: cut.ref });
 
-/** How a request names the cut: an uploaded cut by its `ref`, a disk cut by job and id. */
-export const cutIds = (cut: ReelCutView): Record<string, string> => (isUploaded(cut) ? { ref: cut.ref! } : { job: cut.job, id: cut.id });
-
-/** An uploaded cut's `file` is "preview" or "final"; the server turns it into a short link. */
+/** `file` is "preview" or "final"; the server streams the local file when it has it, otherwise redirects to a short link. */
 export const mediaUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), file }).toString()}`;
+
+/** A clip's source footage (clip editor); only served where the cut's local files are. */
+export const footageUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), footage: "1", file }).toString()}`;
+
+/** One frame of a clip's source footage, for the clip timeline. */
+export const thumbUrl = (cut: ReelCutView, file: string, t: number) => `/api/reels/thumb?${new URLSearchParams({ ...cutIds(cut), file, t: t.toFixed(1) }).toString()}`;
 
 export async function send(url: string, init: RequestInit): Promise<void> {
   const res = await fetch(url, init);

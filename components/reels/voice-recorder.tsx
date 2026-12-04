@@ -20,9 +20,8 @@ interface VoiceRecorderProps {
   voiceScript: VoiceScript;
   /** record = the reviewer reads it; ai = the AI voice speaks the script. */
   method: "record" | "ai";
-  /** The cut the AI voice is generated for. */
-  job: string;
-  cutId: string;
+  /** The cut the AI voice is generated for (its row id). */
+  cutRef: string;
   take: Blob | null;
   onTake: (take: Blob | null) => void;
   /** True from the countdown until the recording stops. */
@@ -31,7 +30,7 @@ interface VoiceRecorderProps {
 }
 
 /** Records a voice-over against the cut as it is currently edited. The take is kept by the parent and sent on accept. */
-export function VoiceRecorder({ videoRef, startAt, onEnd, script, voiceScript, method, job, cutId, take, onTake, onRecordingChange, disabled }: VoiceRecorderProps) {
+export function VoiceRecorder({ videoRef, startAt, onEnd, script, voiceScript, method, cutRef, take, onTake, onRecordingChange, disabled }: VoiceRecorderProps) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -50,7 +49,7 @@ export function VoiceRecorder({ videoRef, startAt, onEnd, script, voiceScript, m
     setGenerating(true);
     onRecordingChange(true);
     try {
-      const res = await fetch("/api/reels/voice-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, id: cutId, text: aiText }) });
+      const res = await fetch("/api/reels/voice-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: cutRef, text: aiText }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
       const wav = await res.blob();
       if (!wav.size) throw new Error("The AI voice returned no audio.");
