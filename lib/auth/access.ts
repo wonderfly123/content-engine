@@ -81,6 +81,8 @@ export type Decision =
 // routes check it (withUploadLink / requireUploadLink in lib/conversations/upload-link.ts), else 403/404.
 // "/api/media/optimized" and "/api/media/frames": the optimizer worker's callbacks have no session either; they prove themselves
 // with an HMAC of the body (withWorkerSignature in lib/media/worker-signature.ts), else 403.
+// "/api/media/render": the render container's callback (clip edits and web copies), the same way with its own key
+// (withRenderSignature in lib/media/render-worker.ts), else 403.
 // "/api/editor/uploads", "/api/editor/callback" and "/api/editor/progress": the editor worker has no session; it proves
 // itself with MODAL_EDITOR_SECRET, as a bearer token for upload links and as an HMAC of the body for
 // its result (withEditorBearer / withEditorSignature in lib/editor/worker-auth.ts), else 403.
@@ -88,7 +90,7 @@ export type Decision =
 // (withMcpBearer in lib/mcp/auth.ts), answers 401 with a WWW-Authenticate pointer, and 403 for inactive users.
 // "/.well-known/": OAuth discovery documents. Public by definition; they hold no user data.
 export const MCP_PATH = "/api/mcp";
-const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress"];
+const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/media/render", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress"];
 /** The public website: the landing page and the policy pages carriers and visitors read without signing in. */
 export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/texting"];
 /** Finishes a first sign-in (public: it checks the session itself). */

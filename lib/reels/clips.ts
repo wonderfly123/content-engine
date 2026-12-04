@@ -4,7 +4,7 @@
  */
 
 export interface Clip {
-  /** Source file, relative to the job folder. */
+  /** Source file, relative to the job folder; for a cut with cloud clips, the library asset's id. */
   file: string;
   /** Where the shot starts in the source, in seconds. */
   in: number;
@@ -14,6 +14,11 @@ export interface Clip {
   speed: number;
   /** Horizontal crop position 0-1 for landscape sources. */
   cropX?: number;
+  /**
+   * The shot keeps its own sound (someone talking). The editor does not change it but carries it through every edit
+   * (trims, splits and copies keep it). Local clip lists (`parseEdl` / `formatEdl`) do not read or write it.
+   */
+  sound?: boolean;
 }
 
 /** A clip in the editor: a stable key for React and drags, and the length of its source file. */
@@ -179,6 +184,7 @@ export function clipsProblem(clips: Clip[], maxOf: (file: string) => number | un
     if (!(c.speed > 0 && c.speed <= 2000)) return "invalid speed";
     if (!(c.in >= 0 && c.dur > 0 && c.in + c.dur <= max + 0.1)) return `${c.file} runs past the end of its footage`;
     if (c.cropX !== undefined && !(c.cropX >= 0 && c.cropX <= 1)) return "invalid crop";
+    if (c.sound !== undefined && typeof c.sound !== "boolean") return "invalid sound";
   }
   if (totalSeconds(clips) > MAX_TOTAL_SECONDS) return "the cut is longer than 3 minutes";
   return null;

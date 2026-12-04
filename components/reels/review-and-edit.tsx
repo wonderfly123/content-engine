@@ -35,7 +35,9 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  *
  * What a cut offers depends on where its files are: with its local files on this server (`cut.local`) it gets the
  * voice-over and opening-text steps; with its clip list too (`cut.clips`) it gets Edit clips and notes pinned to
- * clips. Any other cut gets watch, the simple trim, Caption, Send back, Delete cut and Accept.
+ * clips. A cut uploaded with its library clip list (`cut.cloudClips`) gets Edit clips and clip notes too: a saved edit
+ * renders in the cloud, and until it lands the cut shows "Rendering your edit" and cannot be accepted.
+ * Any other cut gets watch, the simple trim, Caption, Send back, Delete cut and Accept.
  */
 export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const local = cut.local;
@@ -97,7 +99,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const busy = accept.isPending || sendBack.isPending || remove.isPending;
-  const blocked = duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
+  const blocked = cut.rendering ? "Your edit is rendering. You can accept the cut once the new video is in." : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 
   const choose = (on: boolean, how: "record" | "ai" = method) => {
     if (on) setMethod(how);
@@ -126,10 +128,17 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
         </Player>
         {cut.clips ? (
           <>
-            <Button variant="outline" disabled={takeLocksEdit || busy} onClick={() => { videoRef.current?.pause(); setEditingClips(true); }}>
-              <Maximize2 className="mr-2 h-4 w-4" aria-hidden="true" />Edit clips
-            </Button>
-            {(takeLocksEdit || cut.edited) && (
+            {cut.rendering ? (
+              <p className="rounded-md border border-dashed p-2 text-sm text-muted-foreground" role="status">Rendering your edit. The new video shows here when it is ready, usually in a few minutes.</p>
+            ) : (
+              <Button variant="outline" disabled={takeLocksEdit || busy} onClick={() => { videoRef.current?.pause(); setEditingClips(true); }}>
+                <Maximize2 className="mr-2 h-4 w-4" aria-hidden="true" />{cut.renderError ? "Open Edit clips again" : "Edit clips"}
+              </Button>
+            )}
+            {cut.renderError && !cut.rendering && (
+              <p className="text-xs text-destructive" role="alert">{cut.renderError} The earlier video is still in place; open Edit clips to try again.</p>
+            )}
+            {(takeLocksEdit || cut.edited) && !cut.rendering && (
               <p className="text-xs text-muted-foreground">
                 {takeLocksEdit ? "Your voice-over is timed to this cut. Redo the take to edit the clips." : "This is your edit of the cut."}
               </p>
@@ -170,7 +179,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
       <section className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
-        {cut.clips && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy || recording} />}
+        {cut.clips && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy || recording || Boolean(cut.rendering)} />}
         <div className="flex gap-2">
           <Input placeholder={cut.clips ? "Overall: music, pacing, anything about the whole cut" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
           <Button variant="outline" onClick={() => sendBack.mutate()} disabled={busy || recording || (!note.trim() && clipNotes.length === 0)}>Send back</Button>

@@ -62,6 +62,10 @@ export interface Seeded {
   musicTrackId: string;
   /** Set by `seedReelCut`: a cut uploaded through the connector, waiting on Review and edit (reel_cuts). */
   reelCutId?: string;
+  /** Set by `seedCloudReelCut`: a cut uploaded with its shot list by library asset (Edit clips works on the live site). */
+  cloudCutId?: string;
+  /** Set by `seedCloudReelCut`: the library video (on R2, web copy ready) that cut's shots use. */
+  cloudAssetId?: string;
 }
 
 /**
@@ -339,4 +343,49 @@ export async function seedInvite(db: TestDb, s: Seeded): Promise<string> {
     .returning({ id: schema.workspaceInvites.id });
   s.inviteId = invite.id;
   return invite.id;
+}
+
+/**
+ * A cut uploaded with its shots by library asset id (`cut.clips`): one library video of the brand on R2 (20 s, web copy
+ * ready, thumbnail at an https link) and a second reel_cuts row whose two shots use it. Sets `cloudCutId` and
+ * `cloudAssetId`.
+ */
+export async function seedCloudReelCut(db: TestDb, s: Seeded, label: string): Promise<{ cutId: string; assetId: string }> {
+  const assetId = crypto.randomUUID();
+  await db.insert(schema.assets).values({
+    id: assetId,
+    brandId: s.brandId,
+    kind: "video",
+    label: `${label} library clip`,
+    storageUrl: `r2://ws/${s.workspaceId}/library/${assetId}-clip.mov`,
+    thumbnailUrl: `https://files.test/${s.slug}/library-thumb.jpg`,
+    durationSec: 20,
+    mimeType: "video/quicktime",
+    sizeBytes: 1000,
+    webCopyStatus: "ready",
+    webCopyKey: `ws/${s.workspaceId}/webcopy/${assetId}.mp4`,
+  });
+  const id = crypto.randomUUID();
+  const key = `ws/${s.workspaceId}/reels/${id}/v1-${crypto.randomUUID()}.mp4`;
+  const [media] = await db
+    .insert(schema.mediaObjects)
+    .values({ workspaceId: s.workspaceId, brandId: s.brandId, kind: "preview", r2Key: key, filename: `${label}-cloud-v1.mp4`, contentType: "video/mp4", sizeBytes: 3000, status: "ready", uploadedBy: s.user.userId })
+    .returning({ id: schema.mediaObjects.id });
+  await db.insert(schema.reelCuts).values({
+    id,
+    workspaceId: s.workspaceId,
+    brandId: s.brandId,
+    job: `${s.slug}-job`,
+    cutId: "cut-cloud",
+    version: 1,
+    status: "ready",
+    uploadedBy: s.user.userId,
+    cut: {
+      id: "cut-cloud", title: `${label} cloud cut`, seconds: 6, mode: "music", stage: "cut_review", preview: key, final: key, hook: "", hookBurned: "", caption: `${label} cloud caption`, coverAt: 1, mediaId: media.id,
+      clips: { list: [{ assetId, in: 0, dur: 3, speed: 1 }, { assetId, in: 5, dur: 3, speed: 1, sound: true }] },
+    },
+  });
+  s.cloudCutId = id;
+  s.cloudAssetId = assetId;
+  return { cutId: id, assetId };
 }
