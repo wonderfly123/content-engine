@@ -8,6 +8,7 @@ import { SITE } from "@/lib/site";
 import { buildEditBrief } from "../edit-brief";
 import { defineTool } from "../registry";
 import { SKILL_INSTALL_DIR, SKILL_NAME } from "../skill-bundle";
+import { skillInstallCommands } from "../setup-prompt";
 import { createSkillToken } from "../skill-token";
 
 const DIR = '"$HOME/.claude/skills/nekter-editor"';
@@ -107,7 +108,7 @@ export const getEditorSetup = defineTool({
     const downloadUrl = `https://${SITE.appHost}/api/mcp/skill?token=${token}`;
     return {
       skill: { name: SKILL_NAME, installDir: SKILL_INSTALL_DIR, downloadUrl, expiresAt: expiresAt.toISOString() },
-      install: [`mkdir -p ${DIR}`, `curl -fsSL "${downloadUrl}" | tar -xz -C ${DIR}`, `chmod +x ${DIR}/scripts/*`],
+      install: skillInstallCommands(downloadUrl),
       dependencies: DEPENDENCIES,
       verify: VERIFY,
       next: [

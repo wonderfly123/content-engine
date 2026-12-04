@@ -50,7 +50,7 @@ function CopyLine({ label, value }: { label: string; value: string }) {
 }
 
 /** Settings > Claude: the one-block Claude Code setup, the connector's address for the Claude app, and what Claude may do in this workspace. */
-export function ClaudeSettings({ connectorUrl, appHost }: { connectorUrl: string; appHost: string }) {
+export function ClaudeSettings({ connectorUrl, appHost, skillUrl }: { connectorUrl: string; appHost: string; skillUrl: string | null }) {
   const qc = useQueryClient();
   const key = ["workspace-mcp-access"];
   const { data, isLoading, isError } = useQuery({ queryKey: key, queryFn: () => request() });
@@ -68,7 +68,7 @@ export function ClaudeSettings({ connectorUrl, appHost }: { connectorUrl: string
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">
-      <SetupClaudeCodeCard appHost={appHost} />
+      <SetupClaudeCodeCard appHost={appHost} skillUrl={skillUrl} />
 
       <ClaudeAppCard>
         <CopyLine label="connector address" value={connectorUrl} />

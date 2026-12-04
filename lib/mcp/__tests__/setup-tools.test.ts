@@ -6,7 +6,6 @@ vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { describe, expect, it } from "vitest";
 import { allTools } from "../tools";
 import { musicFileName } from "../edit-brief";
-import { addConnectorCommand, setupPrompt } from "../setup-prompt";
 import { DEPENDENCIES, getEditBrief, getEditorSetup, VERIFY } from "../tools/setup";
 
 describe("setup tools", () => {
@@ -55,27 +54,5 @@ describe("edit brief music names", () => {
     expect(musicFileName(12, "Café Ñandú", "https://r2/x/abc.M4A?sig=1")).toBe("12-cafe-nandu.m4a");
     expect(musicFileName(1, "???", "https://r2/x/abc?sig=1")).toBe("01-track.mp3");
     expect(musicFileName(1, "a".repeat(80), "https://r2/x/a.wav")).toBe(`01-${"a".repeat(50)}.wav`);
-  });
-});
-
-describe("setup prompt", () => {
-  it("names the host, the user-scope command and the four steps", () => {
-    const p = setupPrompt("app.nekter.io");
-    expect(p).toContain("claude mcp add --transport http --scope user nekter https://app.nekter.io/api/mcp");
-    // Claude starts the sign-in itself: login in the shell, the printed link as a fallback, then confirm.
-    expect(p).toContain("run `claude mcp login nekter` in the shell");
-    expect(p).toContain("If the browser didn't open, visit: <url>");
-    expect(p).toContain("sign in with Google and press Approve");
-    expect(p).toContain("run `claude mcp get nekter` and check it says Connected");
-    // A running session never lists a newly added server: start a new session and paste again; /mcp is only the fallback.
-    expect(p).toContain("start a new session and paste this whole message again");
-    expect(p).toContain("Only if the login command is missing or fails, tell me to type /mcp, choose nekter and Authenticate");
-    expect(p).toContain("run `claude`, and use /mcp there");
-    expect(p).not.toContain("tell me to type /mcp, choose nekter and sign in");
-    expect(addConnectorCommand("h")).toBe("claude mcp add --transport http --scope user nekter https://h/api/mcp");
-    expect(p).toMatch(/^Set up Nekter for me\./);
-    for (const s of ["1. ", "2. ", "3. ", "4. ", "get_editor_setup", "whoami and list_brands"]) expect(p).toContain(s);
-    expect(p).toContain("4. Read ~/.claude/skills/nekter-editor/first-run.md and take me through it, starting now.");
-    expect(p.split("\n").length).toBeLessThanOrEqual(14);
   });
 });

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PartyPopper } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ClaudeSetupSlides } from "@/components/settings/claude-setup-slides";
 import { CopyBlock } from "@/components/settings/claude-setup-cards";
 import { setupPrompt } from "@/lib/mcp/setup-prompt";
 import { setupVideo } from "@/lib/onboarding/setup-video";
@@ -14,11 +15,12 @@ import { useBrandStore, type Brand } from "@/lib/stores/brand-store";
 interface DoneProps {
   brand: Brand;
   appHost: string;
+  skillUrl: string | null;
   videoUrl?: string;
 }
 
 /** Step 7. Walks them into Claude Code, then opens the dashboard on the new brand. */
-export function Done({ brand, appHost, videoUrl }: DoneProps) {
+export function Done({ brand, appHost, skillUrl, videoUrl }: DoneProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const setActive = useBrandStore((s) => s.setActive);
@@ -60,12 +62,13 @@ export function Done({ brand, appHost, videoUrl }: DoneProps) {
                   Download Claude
                 </a>
               </Button>
-              <p className="text-muted-foreground">Open it, sign in, and choose the Code tab.</p>
+              <p className="text-muted-foreground">Open it, sign in, and follow these steps.</p>
+              <ClaudeSetupSlides />
             </li>
             <li className="space-y-2 pl-1">
               <p className="font-medium">Copy this message and paste it into Claude Code</p>
-              <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost)} />
-              <p className="text-muted-foreground">It will ask you to sign in, then paste it once more to finish.</p>
+              <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost, skillUrl)} />
+              <p className="text-muted-foreground">Claude signs you in (you press Approve once in your browser) and installs the video skill. Then open a new chat and type &ldquo;make a Nekter video&rdquo;.</p>
             </li>
           </ol>
           <p className="text-xs text-muted-foreground">
