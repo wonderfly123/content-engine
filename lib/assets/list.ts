@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db, rowsOf } from "@/lib/db";
-import { assetEvents, assets, draftAssets } from "@/lib/db/schema";
+import { assetEvents, assetPeople, assets, brandPeople, draftAssets } from "@/lib/db/schema";
 import type { TagVocabulary } from "./tag-vocabulary";
 import type { ListAssetsQuery } from "./types";
 import { FINISHED_SECTION_VALUE, POSTED_SOURCE } from "./posted";
@@ -25,7 +25,11 @@ export function keywordSql(search: string): SQL {
 }
 
 /** Which filter a facet ignores, so choosing a value does not hide its siblings. */
-type Facet = "kind" | "event" | "usability" | "tag" | "client" | "eventType" | "orientation" | "source" | "section" | "finished" | "rights" | "picked" | "needsTagging";
+type Facet = "kind" | "event" | "usability" | "tag" | "client" | "eventType" | "orientation" | "source" | "section" | "finished" | "rights" | "picked" | "needsTagging" | "person";
+
+/** The asset is tagged with this person (Assets > People). The person's brand is the asset's: tags are only ever made that way. */
+export const taggedWithSql = (personId: string): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${assetPeople} WHERE ${assetPeople.assetId} = ${assets.id} AND ${assetPeople.personId} = ${personId})`;
 
 /** `%` and `_` in the person's text match themselves. */
 export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -56,6 +60,7 @@ export function buildConditions(q: ListQuery, skip?: Facet): SQL[] {
   if (q.event.length > 0 && on("event")) conds.push(inArray(assetEvents.name, q.event));
   if (q.assetId.length > 0) conds.push(inArray(assets.id, q.assetId));
   if (q.eventId.length > 0 && on("event")) conds.push(inArray(assets.eventId, q.eventId));
+  if (q.person.length > 0 && on("person")) for (const id of new Set(q.person)) conds.push(taggedWithSql(id));
   if (q.month.length > 0 && on("event")) conds.push(inArray(assetEvents.month, q.month));
   if (q.client.length > 0 && on("client")) conds.push(inArray(assetEvents.client, q.client));
   if (q.eventType.length > 0 && on("eventType")) conds.push(inArray(assetEvents.eventType, q.eventType));
@@ -193,6 +198,8 @@ export interface Count {
 export interface FacetLists {
   kinds: Count[];
   events: Array<{ id: string; name: string; month: string | null; client: string | null; eventType: string | null; usageRights: string | null; count: number }>;
+  /** People of the brand tagged in the matching assets, A to Z (a person tagged in none is left out). */
+  people: Array<{ id: string; name: string; count: number }>;
   usability: Count[];
   /** Counts of the brand's fixed-list tags only (never an event name or a month, which have their own filters). */
   tags: Count[];
@@ -227,13 +234,13 @@ const counts = (rows: Array<{ value: string | null; count: number }>): Count[] =
 
 /** True when nothing narrows the library beyond the view mode (archived, pending, needs review). */
 export function isUnfiltered(q: ListQuery): boolean {
-  return !q.kind && q.assetId.length + q.tag.length + q.event.length + q.eventId.length + q.month.length + q.client.length + q.eventType.length + q.orientation.length + q.source.length + q.section.length + q.rights.length + q.usability.length === 0
+  return !q.kind && q.assetId.length + q.tag.length + q.event.length + q.eventId.length + q.person.length + q.month.length + q.client.length + q.eventType.length + q.orientation.length + q.source.length + q.section.length + q.rights.length + q.usability.length === 0
     && q.picked !== "true" && !q.capturedFrom && !q.capturedTo && !q.minScore && !q.search;
 }
 
 /** The query with every filter removed, leaving the view mode. */
 export function unfilteredQuery(q: ListQuery): ListQuery {
-  return { ...q, semanticIds: undefined, kind: undefined, assetId: [], tag: [], event: [], eventId: [], month: [], client: [], eventType: [], orientation: [], source: [], section: [], rights: [], usability: [], picked: "false", capturedFrom: undefined, capturedTo: undefined, minScore: undefined, search: undefined };
+  return { ...q, semanticIds: undefined, kind: undefined, assetId: [], tag: [], event: [], eventId: [], person: [], month: [], client: [], eventType: [], orientation: [], source: [], section: [], rights: [], usability: [], picked: "false", capturedFrom: undefined, capturedTo: undefined, minScore: undefined, search: undefined };
 }
 
 /** The option lists, each counted with every filter except its own. */
@@ -247,7 +254,7 @@ async function facetLists(q: ListQuery, vocabulary?: TagVocabulary): Promise<Fac
       .leftJoin(assetEvents, eq(assets.eventId, assetEvents.id))
       .where(where(skip))
       .groupBy(value as SQL);
-  const [kinds, events, usability, tags, clients, eventTypes, orientations, sources, rights] = await Promise.all([
+  const [kinds, events, usability, tags, clients, eventTypes, orientations, sources, rights, people] = await Promise.all([
     group(assets.kind, "kind"),
     db
       .select({ id: assetEvents.id, name: assetEvents.name, month: assetEvents.month, client: assetEvents.client, eventType: assetEvents.eventType, usageRights: assetEvents.usageRights, count: n })
@@ -268,6 +275,15 @@ async function facetLists(q: ListQuery, vocabulary?: TagVocabulary): Promise<Fac
     group(sql`${assets.orientation}`, "orientation"),
     group(sql`${assets.captureSource}`, "source"),
     group(sql`coalesce(${assetEvents.usageRights}, 'unset')`, "rights"),
+    db
+      .select({ id: brandPeople.id, name: brandPeople.name, count: n })
+      .from(assets)
+      .leftJoin(assetEvents, eq(assets.eventId, assetEvents.id))
+      .innerJoin(assetPeople, eq(assetPeople.assetId, assets.id))
+      .innerJoin(brandPeople, and(eq(brandPeople.id, assetPeople.personId), eq(brandPeople.brandId, q.brandId)))
+      .where(where("person"))
+      .groupBy(brandPeople.id)
+      .orderBy(sql`lower(${brandPeople.name})`),
   ]);
   const tagCounts = rowsOf<Count>(tags).map((r) => ({ value: r.value, count: Number(r.count) }));
   const byTerm = new Map(tagCounts.map((t) => [t.value, t.count]));
@@ -279,6 +295,7 @@ async function facetLists(q: ListQuery, vocabulary?: TagVocabulary): Promise<Fac
   return {
     kinds: counts(kinds),
     events: events.map((e) => ({ ...e, count: Number(e.count) })),
+    people: people.map((p) => ({ ...p, count: Number(p.count) })),
     usability: counts(usability),
     tags: tagCounts,
     tagGroups,
@@ -323,7 +340,7 @@ export async function facetCounts(q: ListQuery, vocabulary?: TagVocabulary): Pro
 }
 
 /** The query as the route reads it: repeated parameters become arrays, everything else the last value. */
-const REPEATED = new Set(["assetId", "tag", "event", "eventId", "month", "usability", "client", "eventType", "orientation", "source", "section", "rights"]);
+const REPEATED = new Set(["assetId", "tag", "event", "eventId", "person", "month", "usability", "client", "eventType", "orientation", "source", "section", "rights"]);
 export function queryObject(params: URLSearchParams): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
   for (const key of new Set(params.keys())) {

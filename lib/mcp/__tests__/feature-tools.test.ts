@@ -18,8 +18,8 @@ import { profileSchema } from "@/lib/onboarding/types";
 const policy = (tools: ToolDefinition[]) => Object.fromEntries(tools.map((t) => [t.name, `${t.feature}/${t.mode}/${t.brandScoped ? "brand" : "home"}`]));
 
 describe("feature tool policies", () => {
-  it("assets: three tools, only update_asset writes", () => {
-    expect(policy(assetTools)).toEqual({ search_assets: "assets/read/brand", get_asset: "assets/read/brand", update_asset: "assets/write/brand" });
+  it("assets: four tools, only update_asset writes (people are read, never tagged, through the connector)", () => {
+    expect(policy(assetTools)).toEqual({ search_assets: "assets/read/brand", get_asset: "assets/read/brand", update_asset: "assets/write/brand", list_people: "assets/read/brand" });
   });
   it("organic: reads and one text edit, nothing else", () => {
     expect(policy(organicTools)).toEqual({ list_drafts: "organic/read/brand", get_draft: "organic/read/brand", list_posts: "organic/read/brand", update_draft: "organic/write/brand" });
@@ -82,6 +82,12 @@ describe("limits that must match the app", () => {
     const input = z.object(assetTools[0]!.input);
     expect(input.safeParse({ brand: "x", limit: 51 }).success).toBe(false);
     expect(input.safeParse({ brand: "x", limit: 50 }).success).toBe(true);
+  });
+  it("search_assets takes a person by name or id, at most 80 characters", () => {
+    const input = z.object(assetTools[0]!.input);
+    expect(input.safeParse({ brand: "x", person: "Jordan" }).success).toBe(true);
+    expect(input.safeParse({ brand: "x", person: "" }).success).toBe(false);
+    expect(input.safeParse({ brand: "x", person: "x".repeat(81) }).success).toBe(false);
   });
 });
 

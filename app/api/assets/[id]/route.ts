@@ -10,6 +10,7 @@ import { assetColumns } from "@/lib/assets/columns";
 import { embedLater } from "@/lib/assets/embed";
 import { canChangeSection } from "@/lib/assets/posted";
 import { assignAssetEvent, updateEvent } from "@/lib/assets/events";
+import { peopleOfAsset } from "@/lib/assets/people";
 import { guard, requireOwned } from "@/lib/auth/workspace";
 import { previewUrlFor } from "@/lib/assets/preview";
 import { patchUserTags } from "@/lib/assets/user-tags";
@@ -59,6 +60,8 @@ export const GET = guard(async (
     // previewUrl: a JPEG to show when the original (HEIC) is not displayable in the browser; null otherwise.
     asset: { ...viewable(row), usageCount: Number(count), previewUrl: safePreview(row, workspaceId, id) },
     usedBy,
+    // The people tagged in it (Assets > People), A to Z.
+    people: await peopleOfAsset(id, brandId),
   });
 });
 

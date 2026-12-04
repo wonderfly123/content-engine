@@ -73,6 +73,8 @@ export * from "./schema-editor";
 export * from "./schema-campaigns";
 // Cuts uploaded through the connector for the Reels review pipeline (lib/reels/stores/cloud.ts).
 export * from "./schema-reels";
+// People who appear in a brand's footage, and the assets they are tagged in (lib/assets/people.ts).
+export * from "./schema-people";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });
@@ -170,6 +172,33 @@ export const connectorUsage = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("connector_usage_lookup_idx").on(t.workspaceId, t.userId, t.kind, t.createdAt)],
+);
+
+/**
+ * Problems a teammate's Claude Code reported through the connector's report_problem tool (setup, upload, ffmpeg,
+ * a tool error it could not get past). Read by the platform admin on Admin > Problems (app/api/admin/errors).
+ * Text is redacted for secrets and home folders before it is stored (lib/mcp/redact.ts). `brand_id` is null when the
+ * report named no brand or one the reporter cannot reach. No foreign key on user_id, like connector_usage.
+ */
+export const editorErrors = pgTable(
+  "editor_errors",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    brandId: uuid("brand_id").references(() => brands.id, { onDelete: "set null" }),
+    userId: uuid("user_id"),
+    /** setup, footage, edit, render, upload, review or other. */
+    stage: text().notNull(),
+    summary: text().notNull(),
+    detail: text(),
+    /** Small and structured: tool or command name, exit code, OS. */
+    context: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [index("editor_errors_workspace_created_idx").on(t.workspaceId, t.createdAt.desc())],
 );
 
 /**

@@ -71,7 +71,7 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
 
   const selectedBy: Record<string, number> = {
     type: f.kind ? 1 : 0, event: f.eventIds.length + f.months.length, client: f.clients.length, orientation: f.orientations.length,
-    eventType: f.eventTypes.length, source: f.sources.length, rights: f.rights.length, date: (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0), tags: f.tags.length, posted: f.posted ? 1 : 0,
+    eventType: f.eventTypes.length, source: f.sources.length, rights: f.rights.length, person: f.personIds.length, date: (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0), tags: f.tags.length, posted: f.posted ? 1 : 0,
   };
   const selectedKey = JSON.stringify(selectedBy);
   useEffect(() => setOpenState((s) => stickOpen(s, selectedBy)), [selectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -175,6 +175,18 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
               })}
             </div>
           )}
+        </Group>
+      )}
+
+      {/* Shown with even one person: a brand may have only its owner on camera. */}
+      {((av?.people?.length ?? 0) > 0 || f.personIds.length > 0) && (
+        <Group title="People" {...groupProps("person")}>
+          <div className="max-h-48 overflow-auto pr-1">
+            {(av?.people ?? []).map((p) => (
+              <Option key={p.id} label={p.name} n={facets?.people?.find((x) => x.id === p.id)?.count ?? 0} checked={f.personIds.includes(p.id)} onToggle={() => onChange({ personIds: toggle(f.personIds, p.id) })} />
+            ))}
+          </div>
+          {f.personIds.length > 1 && <p className="mt-1 px-1 text-xs text-muted-foreground">Assets must have every selected person.</p>}
         </Group>
       )}
 
