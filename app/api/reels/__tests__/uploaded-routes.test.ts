@@ -1,7 +1,8 @@
 /**
  * The reels routes with a cut a teammate uploaded (`ref`, no local files): a member who reaches the brand works
  * on it without being platform admin; a member of another workspace, or one whose brand list leaves the brand
- * out, gets 404 for the same ref. In-memory database and a temporary jobs folder; R2 is mocked.
+ * out, gets 404 for the same ref. Uploaded without a clip list, the cut offers no Edit clips. In-memory database and a
+ * temporary jobs folder; R2 is mocked.
  */
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -146,7 +147,11 @@ describe("a ref is checked against the row's brand", () => {
     expect((await mediaRoute(get(`/api/reels/media?ref=${ref}&file=../x`))).status).toBe(400);
   });
 
-  it("answers a clear 400 where an uploaded cut has nothing to offer", async () => {
+  it("answers a clear 400 where an uploaded cut has nothing to offer: Edit clips needs a clip list stored with the upload", async () => {
+    // Uploaded without `clips`: no cloud clip list, so no Edit clips (a cut uploaded with one: cloud-routes.test.ts).
+    expect((await rowOf()).cut.clips).toBeUndefined();
+    const { cuts } = (await (await listRoute(get(`/api/reels?brand=${a.slug}`))).json()) as { cuts: Array<Record<string, unknown>> };
+    expect(cuts[0]).toMatchObject({ clips: false, cloudClips: false, rendering: null, clipsReady: true });
     const clips = await clipsRoute(get(`/api/reels/clips?ref=${ref}`));
     expect(clips.status).toBe(400);
     expect(((await clips.json()) as { error: string }).error).toMatch(/Edit clips is not available/);

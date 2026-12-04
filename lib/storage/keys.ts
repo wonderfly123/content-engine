@@ -8,6 +8,8 @@
  *
  *   ws/<workspaceId>/library/<assetId>-<sanitised filename>                        (a bulk-imported library original)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uuid>.mp4                        (a cut uploaded for Reels review)
+ *   ws/<workspaceId>/reels/<reelCutId>/v<version>-bed-<uuid>.<ext>                  (that cut's sound bed, when uploaded)
+ *   ws/<workspaceId>/webcopy/<assetId>.mp4                                         (a library video's web copy)
  *
  * `incoming` is a key area only, not a media kind: an uploaded clip is a `raw` clip wherever its
  * bytes sit, and the optimizer moves it from incoming/ to raw/ (lib/media/optimize.ts).
@@ -141,6 +143,25 @@ export function buildReelCutKey({ workspaceId, rowId, version }: { workspaceId: 
   return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${randomUUID()}.mp4`;
 }
 
+/** The audio types a cut's sound bed may be uploaded as, and the file extension each is stored with. */
+export const BED_CONTENT_TYPES = { "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" } as const;
+export type BedContentType = keyof typeof BED_CONTENT_TYPES;
+
+/**
+ * The sound bed uploaded with one version of a Reels cut (its music and voice-over without any shot's own sound), next
+ * to that version's video: `ws/<workspaceId>/reels/<rowId>/v<version>-bed-<uuid>.<m4a|mp3|wav>`. Derived here, never
+ * taken from the uploader.
+ */
+export function buildReelBedKey({ workspaceId, rowId, version, contentType }: { workspaceId: string; rowId: string; version: number; contentType: BedContentType }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["cut", rowId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  if (!Number.isInteger(version) || version < 1) throw new InvalidMediaKeyError("Invalid version.");
+  const ext = BED_CONTENT_TYPES[contentType];
+  if (!ext) throw new InvalidMediaKeyError("Invalid audio type.");
+  return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-bed-${randomUUID()}.${ext}`;
+}
+
 /**
  * A face photo of a person in a brand's footage (Assets > People): `ws/<workspaceId>/people/<personId>/<uuid>.<ext>`.
  * `upload` is the original as the browser put it; `.jpg` is the small copy the server makes from it and keeps.
@@ -151,6 +172,27 @@ export function buildPersonPhotoKey({ workspaceId, personId, uploadId, stage }: 
     if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
   }
   return `ws/${workspaceId.toLowerCase()}/people/${personId.toLowerCase()}/${uploadId.toLowerCase()}${stage === "upload" ? "-upload" : ".jpg"}`;
+}
+
+/**
+ * A library video's small web-playable copy, for the Reels clip editor: `ws/<workspaceId>/webcopy/<assetId>.mp4`.
+ * One per asset (a remake overwrites it), derived from ids the server checked, never taken from the browser or the
+ * worker. Media keys (`isWorkspaceKey`) are conversation files only, so these have their own check.
+ */
+export function buildWebCopyKey({ workspaceId, assetId }: { workspaceId: string; assetId: string }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["asset", assetId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  return `ws/${workspaceId.toLowerCase()}/webcopy/${assetId.toLowerCase()}.mp4`;
+}
+
+/** True only for the web copy key of this asset in this workspace. */
+export function isWebCopyKey(key: unknown, input: { workspaceId: string; assetId: string }): key is string {
+  try {
+    return typeof key === "string" && key === buildWebCopyKey(input);
+  } catch {
+    return false;
+  }
 }
 
 /** Where an asset's contact sheet (the tagging picture, up to 1280px) and thumbnail live: ws/<workspace>/frames/<asset>-sheet.jpg. */
