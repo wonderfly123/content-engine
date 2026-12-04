@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 const execFileP = promisify(execFile);
 
 /** The long side of a frame handed to the matcher. */
-export const FRAME_LONG_SIDE = 720;
+export const FRAME_LONG_SIDE = 1280;
 const FFMPEG_TIMEOUT_MS = 60_000;
 const MAX_PICTURE_BYTES = 40 * 1024 * 1024;
 

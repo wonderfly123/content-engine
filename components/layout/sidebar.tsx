@@ -8,17 +8,15 @@ import {
   LayoutDashboard,
   Megaphone,
   Share2,
-  Terminal,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { BrandSwitcher } from "./brand-switcher";
 import { NavLink } from "./nav-link";
@@ -37,31 +35,6 @@ const analyticsLinks = [
   { href: "/analytics", icon: TrendingUp, label: "Organic" },
   { href: "/analytics/paid", icon: Megaphone, label: "Paid (coming soon)", disabled: true },
 ];
-
-/** Claude Code setup: set apart from the ordinary links, one primary accent, same active state and collapsed tooltip as NavLink. */
-function ClaudeCodeLink({ collapsed }: { collapsed: boolean }) {
-  const active = usePathname().startsWith("/claude-code");
-  const className = cn(
-    "flex items-center gap-3 rounded-md border px-3 py-2 text-sm font-medium transition-colors",
-    collapsed && "justify-center px-2",
-    active
-      ? "border-primary/30 bg-accent text-accent-foreground"
-      : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15",
-  );
-  const link = (
-    <Link href="/claude-code" className={className} aria-current={active ? "page" : undefined} aria-label={collapsed ? "Claude Code" : undefined}>
-      <Terminal className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-      {!collapsed && <span className="truncate">Claude Code</span>}
-    </Link>
-  );
-  if (!collapsed) return link;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{link}</TooltipTrigger>
-      <TooltipContent side="right">Claude Code</TooltipContent>
-    </Tooltip>
-  );
-}
 
 function SectionLabel({ collapsed, children }: { collapsed: boolean; children: string }) {
   return (
@@ -118,10 +91,6 @@ export function Sidebar() {
         </div>
 
         <Separator />
-
-        <div className={cn("p-2", collapsed && "p-1")}>
-          <ClaudeCodeLink collapsed={collapsed} />
-        </div>
 
         <ScrollArea className="flex-1">
           <nav className={cn("flex flex-col gap-1 p-2", collapsed && "p-1")}>
