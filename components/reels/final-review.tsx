@@ -12,17 +12,14 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipNotes } from "./clip-notes";
-import { HookPicker, Player, Split, cutIds, isUploaded, mediaUrl, patch, send } from "./shared";
+import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/**
- * A cut on the calendar. An uploaded one can be taken off it here (Unschedule), so a new version can be sent;
- * a disk cut is moved or removed from the Calendar as before.
- */
+/** A cut on the calendar. It can be taken off it here (Unschedule), back to Final review. */
 export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const unschedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cutIds(cut)) }),
@@ -36,31 +33,27 @@ export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => voi
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {cut.trial ? "trial Reel" : "normal Reel"}. See the Calendar.
       </p>
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
-      {isUploaded(cut) && (
-        <>
-          <Button variant="outline" className="w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
-            {unschedule.isPending ? "Unscheduling…" : "Unschedule"}
-          </Button>
-          <p className="text-xs text-muted-foreground">Takes it off the calendar and back to Final review. A new version can only be sent while it is not scheduled.</p>
-        </>
-      )}
+      <Button variant="outline" className="w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
+        {unschedule.isPending ? "Unscheduling…" : "Unschedule"}
+      </Button>
+      <p className="text-xs text-muted-foreground">Takes it off the calendar and back to Final review. A new version can only be sent while it is not scheduled.</p>
     </Split>
   );
 }
 
 /**
  * Finished video: confirm the opening text, cover and caption, then pick a time to put it on the calendar.
- * An uploaded cut has no opening text the app can add, so that part is left out for it.
+ * Changing the opening text needs the cut's local files on this server, so that part is left out without them.
  */
 export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
-  const uploaded = isUploaded(cut);
+  const local = cut.local;
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   const [mode, setMode] = useState<"trial-manual" | "trial-auto" | "normal">("trial-manual");
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Notes can be pinned to clips when the finished video still runs on the clip list's timing (no trim was applied to it).
-  const canPin = Boolean(cut.edl) && !cut.edits;
+  const canPin = cut.clips && !cut.edits;
   // The cover is the frame people see on the profile grid. It must be confirmed here, even when the editor suggested one.
   const [coverAt, setCoverAt] = useState<number | null>(cut.coverAt ?? null);
   const [coverConfirmed, setCoverConfirmed] = useState(false);
@@ -70,7 +63,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...cutIds(cut), caption, when: new Date(when).toISOString(), mode, coverAt, hook: hook.trim() }),
+      body: JSON.stringify({ ...cutIds(cut), caption, when: new Date(when).toISOString(), mode, coverAt, hook: local ? hook.trim() : burned }),
     }),
     onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -78,7 +71,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   // Opening on-screen text: one of the editor's drafts, the reviewer's own words, or none. It travels with the approval.
   const burned = cut.hookBurned ?? "";
   const [hook, setHook] = useState(cut.hook ?? burned);
-  const textChanges = hook.trim() !== burned;
+  const textChanges = local && hook.trim() !== burned;
   const sendBack = useMutation({
     mutationFn: () => patch(cut, { action: "request_changes", note, clipNotes }),
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
@@ -88,7 +81,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
 
   return (
     <Split video={<Player cut={cut} file={file} videoRef={videoRef} />}>
-      {!uploaded && (
+      {local && (
         <>
           <label className="text-xs font-medium text-muted-foreground">Opening text (first seconds of the video)</label>
           <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
@@ -135,7 +128,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
       </Button>
       <section className="flex flex-col gap-2 border-t pt-3">
-        <h3 className="text-sm font-semibold">{uploaded ? "Or send it back to whoever made it" : "Or send it back to the editor"}</h3>
+        <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
         {canPin && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy} />}
         <div className="flex gap-2">
           <Input placeholder={canPin ? "Overall: music, pacing, anything about the whole video" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />

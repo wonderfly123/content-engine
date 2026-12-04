@@ -7,7 +7,7 @@
 import type { AssetAiMeta } from "@/lib/db/types";
 
 export const SHOT_TYPES = ["wide", "medium", "close", "detail", "overhead", "pov", "aerial", "other"] as const;
-export const MOTIONS = ["static", "pan", "tracking", "handheld", "timelapse", "other"] as const;
+export const MOTIONS = ["static", "pan", "tracking", "handheld", "other"] as const;
 export const SETTINGS = ["indoor", "outdoor", "unclear"] as const;
 export const PEOPLE = ["none", "one", "small_group", "crowd"] as const;
 export const TIMES_OF_DAY = ["day", "golden_hour", "night", "unclear"] as const;
@@ -31,12 +31,24 @@ export const ATTRIBUTES: Record<AttributeKey, AttributeDef> = {
   motion: {
     label: "Camera",
     values: MOTIONS,
-    names: { static: "Still", pan: "Pan", tracking: "Following", handheld: "Handheld", timelapse: "Time-lapse", other: "Other" },
+    names: { static: "Still", pan: "Pan", tracking: "Following", handheld: "Handheld", other: "Other" },
   },
   setting: { label: "Setting", values: SETTINGS, names: { indoor: "Indoor", outdoor: "Outdoor", unclear: "Unclear" } },
   people: { label: "People", values: PEOPLE, names: { none: "No one", one: "One person", small_group: "Small group", crowd: "Crowd" } },
   timeOfDay: { label: "Time of day", values: TIMES_OF_DAY, names: { day: "Day", golden_hour: "Golden hour", night: "Night", unclear: "Unclear" } },
 };
+
+/**
+ * Values the AI or a person stored before they were removed from a list, and what they mean now. Timelapse is a tag only
+ * (config/tagging, a vocabulary term), never a camera movement; a sped-up clip's camera is read as still.
+ */
+const LEGACY_VALUES: Partial<Record<AttributeKey, Record<string, string>>> = { motion: { timelapse: "static" } };
+
+/** The stored value as the page and the tags see it: a removed legacy value becomes its replacement, anything else is unchanged. */
+export function attributeValue(key: AttributeKey, value: string | null | undefined): string | null {
+  if (!value) return null;
+  return LEGACY_VALUES[key]?.[value] ?? value;
+}
 
 const PEOPLE_TAG: Record<string, string> = { one: "one person", small_group: "small group", crowd: "crowd" };
 
@@ -54,7 +66,7 @@ export const attributeTagSet = (key: AttributeKey): string[] => ATTRIBUTES[key].
 /** The tags that currently stand for the asset's attribute values (the ones the page shows as dropdowns, never as chips). */
 export function currentAttributeTags(ai: Pick<AssetAiMeta, AttributeKey> | null | undefined): string[] {
   if (!ai) return [];
-  return ATTRIBUTE_KEYS.map((k) => attributeTag(k, ai[k])).filter((t): t is string => !!t);
+  return ATTRIBUTE_KEYS.map((k) => attributeTag(k, attributeValue(k, ai[k]))).filter((t): t is string => !!t);
 }
 
 export type AttributeEdits = Partial<Record<AttributeKey, string | null>>;
@@ -79,7 +91,9 @@ export function applyAttributeEdits(tags: readonly string[], ai: AssetAiMeta | n
   for (const key of ATTRIBUTE_KEYS) {
     if (!(key in edits)) continue;
     const value = edits[key] ?? null;
-    const drop = new Set([...attributeTagSet(key), ...(attributeTag(key, meta[key]) ? [attributeTag(key, meta[key]) as string] : [])]);
+    // A legacy stored value ("timelapse" as a camera movement) is read as its replacement, so its word, which is now only a vocabulary tag, is not swapped away.
+    const old = attributeTag(key, attributeValue(key, meta[key]));
+    const drop = new Set([...attributeTagSet(key), ...(old ? [old] : [])]);
     next = next.filter((t) => !drop.has(t));
     const add = attributeTag(key, value);
     if (add && !next.includes(add)) next.push(add);
@@ -95,6 +109,6 @@ export function applyAttributeEdits(tags: readonly string[], ai: AssetAiMeta | n
 /** The attribute values a person set by hand overrule a fresh AI answer. Returns `record` with those fields put back. */
 export function keepEditedAttributes<T extends Partial<Record<AttributeKey, string | null>>>(ai: AssetAiMeta | null | undefined, record: T): T {
   const out = { ...record };
-  for (const key of (ai?.editedFields ?? []) as AttributeKey[]) if (ATTRIBUTE_KEYS.includes(key)) (out as Record<string, unknown>)[key] = ai?.[key] ?? null;
+  for (const key of (ai?.editedFields ?? []) as AttributeKey[]) if (ATTRIBUTE_KEYS.includes(key)) (out as Record<string, unknown>)[key] = attributeValue(key, ai?.[key]);
   return out;
 }

@@ -12,7 +12,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ATTRIBUTE_KEYS, type AttributeKey } from "@/lib/assets/attributes";
+import { ATTRIBUTE_KEYS, attributeValue, type AttributeKey } from "@/lib/assets/attributes";
 import { joinTags, splitTags } from "@/lib/assets/detail-tags";
 import type { AssetRow } from "./asset-card";
 import { useAssetEvents } from "./event-types";
@@ -27,8 +27,11 @@ interface Props {
   onSaved: (asset: AssetRow) => void;
 }
 
+/** The dropdowns' values; a stored value that is no longer a choice (camera "timelapse", now a tag only) shows as its replacement. */
 const shotOf = (asset: AssetRow): ShotValues =>
-  Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, asset.aiJson?.[k] ?? ""])) as ShotValues;
+  Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, attributeValue(k, asset.aiJson?.[k]) ?? ""])) as ShotValues;
+/** The values as stored: compared with the dropdowns so a legacy value counts as changed and the next save writes the valid one. */
+const storedShotOf = (asset: AssetRow): ShotValues => Object.fromEntries(ATTRIBUTE_KEYS.map((k) => [k, asset.aiJson?.[k] ?? ""])) as ShotValues;
 const shotOnOf = (asset: AssetRow): string => (asset.captureSource === "iphone" || asset.captureSource === "pro_camera" ? asset.captureSource : "");
 
 /** Title, description, tags, how it was shot and event. Sends only what changed to PATCH /api/assets/[id]. */
@@ -60,7 +63,7 @@ export function AssetDetailEditor({ asset, onSaved }: Props) {
     if (label !== (asset.label ?? "")) c.label = label;
     if (description !== (asset.description ?? "")) c.description = description.trim() === "" ? null : description;
     if (picked.join("\n") !== split.picked.join("\n") || other.join("\n") !== split.other.join("\n")) c.tags = joinTags({ ...split, picked, other });
-    const before = shotOf(asset);
+    const before = storedShotOf(asset);
     for (const k of ATTRIBUTE_KEYS) if (shot[k] !== before[k]) c[k] = shot[k] === "" ? null : shot[k];
     if (shotOn !== shotOnOf(asset)) c.captureSource = shotOn === "" ? "unknown" : shotOn;
     if (eventName.trim() !== (asset.eventName ?? "")) c.eventName = eventName.trim() === "" ? null : eventName.trim();

@@ -1,5 +1,6 @@
 /**
- * Uploaded cuts (`reel_cuts` rows) as the review pages see them.
+ * Cuts in review (`reel_cuts` rows) as the review pages see them. Every cut is a row, whether a teammate
+ * uploaded it through the connector or it was made on the owner's machine (`cut.local`).
  *
  * Every function takes the scope the caller was checked against (the row's brand, through
  * `requireOwned(reelCuts, ref)` or `requireBrandBySlug`) and filters every query by that brand AND its
@@ -7,21 +8,23 @@
  * locks the row (`SELECT ... FOR UPDATE`): on serverless there is no in-process queue, and two saves close
  * together must not overwrite each other.
  *
- * Views never carry storage keys: `preview` and `final` become the words "preview" and "final", which
- * `mediaUrl` turns into a short presigned link per request.
+ * Views never carry storage keys or paths: `preview` and `final` become the words "preview" and "final",
+ * and what the cut offers on this server is a set of flags (./local-files.ts). `admin` is whether the caller
+ * passes `requireLocalReels()`; it decides whether the local files count.
  */
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ReelCut, ReelStage } from "@/lib/reels/store";
 import { presignGet } from "@/lib/storage/r2";
-import type { CutScope, MediaFile, ReelCutView, ReelStore, UploadedCut } from "./types";
+import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
+import type { CutScope, MediaFile, ReelCutView, UploadedCut } from "./types";
 
 const { posts, reelCuts } = schema;
 
 export type ReelCutRow = typeof reelCuts.$inferSelect;
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** How long a link to an uploaded cut's video works. Minted per request, never stored. */
+/** How long a link to a cut's video works. Minted per request, never stored. */
 export const MEDIA_LINK_SECONDS = 10 * 60;
 
 /** The row, if it belongs to this scope's brand and workspace. */
@@ -30,14 +33,18 @@ export const inScope = (scope: Pick<CutScope, "brandId" | "workspaceId">, ref: s
 
 const inReview = (scope: Pick<CutScope, "brandId" | "workspaceId">, ref: string): SQL => and(inScope(scope, ref), eq(reelCuts.status, "ready"))!;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** What a post on the calendar says about a scheduled cut: still scheduled, posted, or gone (taken off the calendar). */
 export type PostState = "scheduled" | "posted" | "gone";
 
 export async function postStates(brandId: string, postIds: string[], tx: Tx | typeof db = db): Promise<Map<string, PostState>> {
   const ids = [...new Set(postIds.filter(Boolean))];
   const out = new Map<string, PostState>(ids.map((id) => [id, "gone"]));
-  if (ids.length === 0) return out;
-  const rows = await tx.select({ id: posts.id, status: posts.status }).from(posts).where(and(inArray(posts.id, ids), eq(posts.brandId, brandId)));
+  // A post id copied by hand into review.json may not be a uuid: it names no post, so it reads as gone.
+  const valid = ids.filter((id) => UUID.test(id));
+  if (valid.length === 0) return out;
+  const rows = await tx.select({ id: posts.id, status: posts.status }).from(posts).where(and(inArray(posts.id, valid), eq(posts.brandId, brandId)));
   for (const r of rows) out.set(r.id, r.status === "published" ? "posted" : "scheduled");
   return out;
 }
@@ -52,9 +59,14 @@ export function effectiveStage(cut: Pick<ReelCut, "stage" | "postId">, states: M
   return state === "posted" ? "posted" : state === "gone" ? "final_review" : "scheduled";
 }
 
-/** The view of a row for the browser: no storage keys, no internal fields. */
-export function toView(row: ReelCutRow, slug: string, stage?: ReelStage): ReelCutView {
-  const { preview: _preview, final, mediaId: _mediaId, music: _music, edl: _edl, original: _original, voiceover: _voiceover, ...rest } = row.cut;
+/** The view of a row for the browser: no storage keys, no paths, no internal fields. */
+export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL): ReelCutView {
+  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, ...rest } = row.cut;
+  // Rows written before the local attachment existed may still carry these as top-level paths.
+  const legacy = rest as Record<string, unknown>;
+  delete legacy.edl;
+  delete legacy.original;
+  delete legacy.voiceover;
   const view: ReelCutView = {
     ...rest,
     id: row.cutId,
@@ -63,9 +75,14 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage): ReelCu
     stage: stage ?? row.cut.stage,
     job: row.job,
     brand: slug,
-    source: "uploaded",
     ref: row.id,
     version: row.version,
+    local: cap.local,
+    clips: cap.clips,
+    edited: Boolean(local?.original),
+    recorded: Boolean(local?.voiceover),
+    localOrigin: Boolean(local),
+    cloudStale: Boolean(cloudStale?.preview || cloudStale?.final),
     updatedAt: row.updatedAt.toISOString(),
   };
   if (view.stage === "final_review" && row.cut.stage === "scheduled") {
@@ -73,6 +90,11 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage): ReelCu
     delete view.postId;
   }
   return view;
+}
+
+/** The view with this server's capability for the caller. */
+export async function viewOf(row: ReelCutRow, slug: string, admin: boolean, stage?: ReelStage, seen?: Map<string, Promise<boolean>>): Promise<ReelCutView> {
+  return toView(row, slug, stage, await capabilityOf(row, admin, seen));
 }
 
 /** If the cut's post was taken off the calendar, put it back in Final review (inside the caller's transaction). */
@@ -85,7 +107,7 @@ export async function settleSchedule(tx: Tx, brandId: string, cut: UploadedCut):
   delete cut.scheduledFor;
 }
 
-export async function listUploadedCuts(scope: CutScope): Promise<ReelCutView[]> {
+export async function listUploadedCuts(scope: CutScope, admin = false): Promise<ReelCutView[]> {
   const rows = await db
     .select()
     .from(reelCuts)
@@ -93,7 +115,8 @@ export async function listUploadedCuts(scope: CutScope): Promise<ReelCutView[]> 
     .orderBy(desc(reelCuts.updatedAt))
     .limit(500);
   const states = await postStates(scope.brandId, rows.map((r) => r.cut.postId ?? ""));
-  return rows.map((r) => toView(r, scope.slug, effectiveStage(r.cut, states)));
+  const seen = new Map<string, Promise<boolean>>();
+  return Promise.all(rows.map((r) => viewOf(r, scope.slug, admin, effectiveStage(r.cut, states), seen)));
 }
 
 export async function getUploadedRow(scope: Pick<CutScope, "brandId" | "workspaceId">, ref: string): Promise<ReelCutRow | null> {
@@ -101,31 +124,38 @@ export async function getUploadedRow(scope: Pick<CutScope, "brandId" | "workspac
   return row ?? null;
 }
 
-export async function getUploadedCut(scope: CutScope, ref: string): Promise<ReelCutView | null> {
+export async function getUploadedCut(scope: CutScope, ref: string, admin = false): Promise<ReelCutView | null> {
   const row = await getUploadedRow(scope, ref);
   if (!row) return null;
-  return toView(row, scope.slug, effectiveStage(row.cut, await postStates(scope.brandId, [row.cut.postId ?? ""])));
+  return viewOf(row, scope.slug, admin, effectiveStage(row.cut, await postStates(scope.brandId, [row.cut.postId ?? ""])));
 }
 
 /**
- * Changes one uploaded cut under a row lock. `change` sees the stored cut (keys included) and may throw to refuse.
- * A cut whose post was taken off the calendar is put back in Final review first.
+ * Changes one cut under a row lock. `change` sees the stored cut (keys and local paths included), the row,
+ * and what the cut offers on this server; it may throw to refuse. A cut whose post was taken off the calendar
+ * is put back in Final review first.
  */
-export async function updateUploadedCut(scope: CutScope, ref: string, change: (cut: UploadedCut, row: ReelCutRow) => void | Promise<void>): Promise<ReelCutView> {
-  return db.transaction(async (tx) => {
+export async function updateUploadedCut(
+  scope: CutScope,
+  ref: string,
+  change: (cut: UploadedCut, row: ReelCutRow, cap: Capability) => void | Promise<void>,
+  admin = false,
+): Promise<ReelCutView> {
+  const saved = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(reelCuts).where(inReview(scope, ref)).for("update");
     if (!row) throw new Error("cut not found");
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
-    await change(cut, row);
+    await change(cut, row, await capabilityOf(row, admin));
     const now = new Date();
     cut.updatedAt = now.toISOString();
-    const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
-    return toView(saved, scope.slug);
+    const [out] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
+    return out;
   });
+  return viewOf(saved, scope.slug, admin);
 }
 
-/** Takes an uploaded cut out of review. Nothing is erased: the row is marked deleted and its files stay on R2. */
+/** Takes a cut out of review. Nothing is erased: the row is marked deleted and its files stay where they are. */
 export async function removeUploadedCut(scope: CutScope, ref: string, allowed: readonly ReelStage[]): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx.select().from(reelCuts).where(inReview(scope, ref)).for("update");
@@ -135,17 +165,9 @@ export async function removeUploadedCut(scope: CutScope, ref: string, allowed: r
   });
 }
 
-/** A short-lived link to the cut's preview or finished file; null when the cut has no such file. */
+/** A short-lived link to the cut's preview or finished file on R2; null when the cut has no such file. */
 export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile): Promise<string | null> {
   const row = await getUploadedRow(scope, ref);
   const key = file === "final" ? row?.cut.final : row?.cut.preview;
   return key ? presignGet(key, MEDIA_LINK_SECONDS) : null;
 }
-
-export const cloudStore: ReelStore = {
-  list: listUploadedCuts,
-  get: getUploadedCut,
-  update: (scope, ref, change) => updateUploadedCut(scope, ref, (cut) => change(cut)),
-  remove: removeUploadedCut,
-  mediaUrl: uploadedMediaUrl,
-};

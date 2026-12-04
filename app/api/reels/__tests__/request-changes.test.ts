@@ -1,50 +1,57 @@
-import { promises as fs } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+/**
+ * Sending a cut back with notes pinned to clips: the cut's clip list is on this machine and the caller is the
+ * platform admin. In-memory database and a temporary jobs folder.
+ */
+import { sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PATCH } from "../route";
-import type { ReelCut, ReelManifest } from "@/lib/reels/store";
+import { seedWorkspace, tableNames, type Seeded, type TestDb } from "@/app/api/__tests__/separation/world";
+import type { Access } from "@/lib/auth/access";
+import { rowById, seedLocalCut, useJobsDir, type LocalCutInput } from "./local-world";
 
-// The route is platform-admin only; these tests are about what it does once the caller is let in.
-vi.hoisted(() => {
+const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
+  process.env.TOKEN_ENCRYPTION_KEY ??= "0000000000000000000000000000000000000000000000000000000000000000";
+  return { current: null as unknown };
 });
-vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
-vi.mock("@/lib/auth/workspace", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/auth/workspace")>("@/lib/auth/workspace")),
-  requireLocalReels: async () => ({ userId: "u", email: "", role: "admin", status: "active" }),
-}));
+vi.mock("@/lib/db", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+  const { makeTestDb } = await import("@/app/api/__tests__/separation/world");
+  return { ...actual, db: await makeTestDb() };
+});
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => state.current }));
 
-let dir: string;
-const previous = process.env.VIDEO_JOBS_DIR;
+import { PATCH } from "../route";
 
-async function seed(cut: Partial<ReelCut>): Promise<void> {
-  const manifest: ReelManifest = {
-    job: "demo",
-    brand: "personal",
-    cuts: [{ id: "a", title: "A", seconds: 30, mode: "music", stage: "cut_review", preview: "previews/a.mp4", ...cut }],
-  };
-  await fs.mkdir(path.join(dir, "demo", "_cuts", "edl"), { recursive: true });
-  await fs.writeFile(path.join(dir, "demo", "_cuts", "edl", "a.tsv"), "footage/one.mov|2|3|1\n../../generic-build/two.mov|10|40|20\n");
-  await fs.writeFile(path.join(dir, "demo", "_cuts", "review.json"), JSON.stringify(manifest));
+let db: TestDb;
+let a: Seeded;
+let ref: string;
+let jobs: Awaited<ReturnType<typeof useJobsDir>>;
+
+async function seed(input: LocalCutInput = {}): Promise<void> {
+  await db.execute(sql`delete from reel_cuts`);
+  ref = await seedLocalCut(db, a, input);
 }
-const saved = async (): Promise<ReelCut> => (JSON.parse(await fs.readFile(path.join(dir, "demo", "_cuts", "review.json"), "utf8")) as ReelManifest).cuts[0];
+const saved = async () => (await rowById(db, ref)).cut;
 const sendBack = (body: Record<string, unknown>) =>
-  PATCH(new NextRequest("http://localhost/api/reels", { method: "PATCH", body: JSON.stringify({ job: "demo", id: "a", action: "request_changes", ...body }) }));
+  PATCH(new NextRequest("http://localhost/api/reels", { method: "PATCH", body: JSON.stringify({ ref, action: "request_changes", ...body }) }));
+const noClipList = { preview: "previews/a.mp4", final: "previews/a.mp4" };
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), "reels-changes-"));
-  process.env.VIDEO_JOBS_DIR = dir;
+  db = (await import("@/lib/db")).db as unknown as TestDb;
+  const names = (await tableNames(db)).map((n) => `"${n}"`).join(", ");
+  await db.execute(sql.raw(`truncate table ${names} cascade`));
+  a = await seedWorkspace(db, "Alpha", "00000000-0000-4000-8000-00000000000a");
+  state.current = { ...a.user, role: "admin" } satisfies Access;
+  jobs = await useJobsDir("reels-changes-");
 });
 afterEach(async () => {
-  if (previous === undefined) delete process.env.VIDEO_JOBS_DIR; else process.env.VIDEO_JOBS_DIR = previous;
-  await fs.rm(dir, { recursive: true, force: true });
+  await jobs.restore();
 });
 
 describe("sending a cut back", () => {
   it("saves clip notes with each clip's footage and timecodes", async () => {
-    await seed({ edl: "edl/a.tsv" });
+    await seed();
     const res = await sendBack({ note: " slower music ", clipNotes: [{ clip: 2, from: 3.5, to: 4.5, text: "Remove this" }, { clip: 1, from: 0, to: 3, text: "Hold this longer" }] });
     expect(res.status).toBe(200);
     const cut = await saved();
@@ -56,7 +63,7 @@ describe("sending a cut back", () => {
   });
 
   it("accepts clip notes without an overall note, and a finished cut goes back to the editor", async () => {
-    await seed({ edl: "edl/a.tsv", stage: "final_review" });
+    await seed({ cut: { stage: "final_review" } });
     expect((await sendBack({ note: "", clipNotes: [{ clip: 1, from: 0, to: 3, text: "Swap this for a different shot" }] })).status).toBe(200);
     const cut = await saved();
     expect(cut).toMatchObject({ changesRequested: true, note: "", stage: "editing" });
@@ -64,7 +71,7 @@ describe("sending a cut back", () => {
   });
 
   it("adds a second send-back to the notes already waiting, without keeping the same note twice", async () => {
-    await seed({ edl: "edl/a.tsv" });
+    await seed();
     await sendBack({ note: "different song", clipNotes: [{ clip: 2, from: 3, to: 5, text: "x" }] });
     await sendBack({ note: "slower start", clipNotes: [{ clip: 1, from: 0, to: 3, text: "y" }, { clip: 2, from: 3, to: 5, text: "x" }] });
     await sendBack({ note: "different song" });
@@ -74,13 +81,13 @@ describe("sending a cut back", () => {
   });
 
   it("starts a fresh list once the earlier changes were handled", async () => {
-    await seed({ edl: "edl/a.tsv", note: "old", changesRequested: false });
+    await seed({ cut: { note: "old", changesRequested: false } });
     await sendBack({ note: "new" });
     expect((await saved()).note).toBe("new");
   });
 
   it("takes one waiting note back, and the cut stops waiting when none are left", async () => {
-    await seed({ edl: "edl/a.tsv" });
+    await seed();
     await sendBack({ note: "different song", clipNotes: [{ clip: 1, from: 0, to: 3, text: "y" }] });
     await sendBack({ note: "slower start" });
     const remove = (r: Record<string, unknown>) => sendBack({ action: "remove_note", remove: r });
@@ -95,13 +102,13 @@ describe("sending a cut back", () => {
   });
 
   it("refuses an empty send-back, a note on a clip that is not there, and clip notes on a cut without a clip list", async () => {
-    await seed({ edl: "edl/a.tsv" });
+    await seed();
     expect((await sendBack({ note: "  " })).status).toBe(400);
     expect((await sendBack({ clipNotes: [{ clip: 3, from: 0, to: 1, text: "x" }] })).status).toBe(400);
     expect((await saved()).changesRequested).toBeUndefined();
-    await seed({});
+    await seed({ local: noClipList });
     const res = await sendBack({ clipNotes: [{ clip: 1, from: 0, to: 1, text: "x" }] });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toContain("no clip list");
+    expect(((await res.json()) as { error: string }).error).toContain("Notes pinned to clips are not available");
   });
 });

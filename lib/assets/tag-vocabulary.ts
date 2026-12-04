@@ -67,8 +67,8 @@ export const DEFAULT_VOCABULARY = parseVocabulary({
   groups: {
     product: ["product close-up", "packaging", "logo", "merch"],
     people: ["staff", "guest", "group photo", "kids", "crowd", "client team"],
-    action: ["serving", "demonstration", "dancing", "cheers", "load-in", "setup", "teardown"],
-    place: ["booth", "bar", "stage", "pool", "beach", "hotel", "store", "office", "venue exterior"],
+    action: ["serving", "demonstration", "dancing", "cheers", "load-in", "setup", "teardown", "timelapse"],
+    place: ["booth", "bar", "stage", "pool", "beach", "hotel", "store", "office", "venue exterior", "b-roll"],
     gear: ["truck", "tent", "boxes"],
     moment: ["signage", "decor", "food", "live music", "detail shot", "behind the scenes", "sunset"],
   },

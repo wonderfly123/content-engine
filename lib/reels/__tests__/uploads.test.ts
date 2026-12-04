@@ -31,7 +31,7 @@ import type { BrandAccess } from "@/lib/editor/external-cut";
 import type { ToolContext } from "@/lib/mcp/run-tool";
 import { finishCutUpload, listCutsTool, startCutUpload } from "@/lib/mcp/tools/reels";
 import { listUploadedCuts } from "@/lib/reels/stores/cloud";
-import { acceptUploadedCut, patchUploadedCut } from "@/lib/reels/stores/cloud-review";
+import { acceptCut, patchCut } from "@/lib/reels/stores/review";
 import { finishUpload, startUpload, type StartUploadInput } from "@/lib/reels/uploads";
 import { workspaceStorageBytes } from "@/lib/limits/storage";
 
@@ -86,11 +86,11 @@ describe("starting and finishing an upload", () => {
     expect(await workspaceStorageBytes(a.workspaceId)).toBeGreaterThanOrEqual(5000);
 
     const [listed] = await listUploadedCuts(scopeOf(a));
-    expect(listed).toMatchObject({ source: "uploaded", ref: started.cutRef, id: "cut-a", job: "alpha-2026-12-01-beach", preview: "preview", final: "final", version: 1 });
+    expect(listed).toMatchObject({ ref: started.cutRef, id: "cut-a", job: "alpha-2026-12-01-beach", preview: "preview", final: "final", version: 1 });
     expect(JSON.stringify(listed)).not.toContain("ws/");
 
     // Accepted with no trim and no note: straight to Final review.
-    expect((await acceptUploadedCut(scopeOf(a), started.cutRef, { keep: null, voice: false, hook: "" })).stage).toBe("final_review");
+    expect((await acceptCut(scopeOf(a), started.cutRef, { keep: null, voice: false, hook: "", placement: null, audio: null }, false)).stage).toBe("final_review");
   });
 
   it("works with Chats off for the brand, and makes no thread", async () => {
@@ -136,8 +136,8 @@ describe("a new version of the same cut", () => {
   it("replaces the old one in the same row: back to Review and edit, note and trim cleared, the old file kept in history", async () => {
     const { started } = await upload(a);
     const firstKey = (await rowOf(started.cutRef)).cut.preview;
-    await acceptUploadedCut(scopeOf(a), started.cutRef, { keep: [{ from: 1, to: 20 }], voice: false, hook: "" });
-    await patchUploadedCut(scopeOf(a), started.cutRef, { action: "request_changes", note: "Shorter opening" });
+    await acceptCut(scopeOf(a), started.cutRef, { keep: [{ from: 1, to: 20 }], voice: false, hook: "", placement: null, audio: null }, false);
+    await patchCut(scopeOf(a), started.cutRef, { action: "request_changes", note: "Shorter opening" }, false);
     expect((await rowOf(started.cutRef)).cut).toMatchObject({ stage: "editing", changesRequested: true });
 
     const again = await upload(a, { caption: "", seconds: 19 });
@@ -196,10 +196,10 @@ describe("the connector tools", () => {
     expect((await list())[0]).toMatchObject({ place: "review", cutRef: started.cut_ref, title: "Opening day", version: 1, stage: "cut_review", status: "waiting for review", note: null, trim: null });
 
     const ref = started.cut_ref as string;
-    await patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "Brighter start" });
+    await patchCut(scopeOf(a), ref, { action: "request_changes", note: "Brighter start" }, false);
     expect((await list())[0]).toMatchObject({ status: "changes requested", note: "Brighter start" });
 
-    await acceptUploadedCut(scopeOf(a), ref, { keep: [{ from: 1.5, to: 5 }, { from: 7, to: 20 }], voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: [{ from: 1.5, to: 5 }, { from: 7, to: 20 }], voice: false, hook: "", placement: null, audio: null }, false);
     const [trimmed] = await list();
     expect(trimmed).toMatchObject({ stage: "editing", status: "changes requested", note: null });
     expect(trimmed.trim).toMatchObject({ start: 1.5, end: 20, removed: [{ from: 5, to: 7 }], seconds: 16.5 });

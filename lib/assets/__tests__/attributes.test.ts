@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetAiMeta } from "@/lib/db/types";
-import { applyAttributeEdits, ATTRIBUTES, attributeTag, currentAttributeTags, keepEditedAttributes, MOTIONS, PEOPLE, SETTINGS, SHOT_TYPES, TIMES_OF_DAY } from "../attributes";
+import { applyAttributeEdits, ATTRIBUTES, attributeTag, attributeTagSet, attributeValue, currentAttributeTags, keepEditedAttributes, MOTIONS, PEOPLE, SETTINGS, SHOT_TYPES, TIMES_OF_DAY } from "../attributes";
 import { buildRecordSchema, buildTags } from "../tagging";
 import { updateAssetRequestSchema } from "../types";
 
@@ -70,7 +70,39 @@ describe("the PATCH body", () => {
   it("accepts the AI's values, null for Not set, and the source and section lists", () => {
     expect(updateAssetRequestSchema.safeParse({ shotType: "wide", motion: null, setting: "indoor", people: "small_group", timeOfDay: "golden_hour", captureSource: "unknown", section: "brand_kit" }).success).toBe(true);
   });
-  it.each([[{ shotType: "huge" }], [{ people: "two" }], [{ timeOfDay: "noon" }], [{ motion: "zoom" }], [{ setting: "space" }], [{ captureSource: "android" }], [{ section: "misc" }]])("rejects %j", (body) => {
+  it.each([[{ shotType: "huge" }], [{ people: "two" }], [{ timeOfDay: "noon" }], [{ motion: "zoom" }], [{ motion: "timelapse" }], [{ setting: "space" }], [{ captureSource: "android" }], [{ section: "misc" }]])("rejects %j", (body) => {
     expect(updateAssetRequestSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe("timelapse is a tag, not a camera movement", () => {
+  const vocabTags = ["Tarte", "2026-02", "timelapse", "static"];
+  it("is not a camera choice, a label, or something the AI can answer", () => {
+    expect((MOTIONS as readonly string[]).includes("timelapse")).toBe(false);
+    expect(ATTRIBUTES.motion.names.timelapse).toBeUndefined();
+    expect(attributeTagSet("motion")).not.toContain("timelapse");
+  });
+  it("a stored legacy timelapse camera value reads as static, so the dropdown is never blank", () => {
+    expect(attributeValue("motion", "timelapse")).toBe("static");
+    expect(attributeValue("motion", "pan")).toBe("pan");
+    expect(attributeValue("motion", null)).toBeNull();
+    expect(attributeValue("shotType", "timelapse")).toBe("timelapse");
+    expect(currentAttributeTags(meta({ motion: "timelapse" }))).toEqual(["wide", "static", "indoor", "crowd", "day"]);
+  });
+  it("a hand-set legacy value is carried over to a fresh answer as its valid replacement", () => {
+    expect(keepEditedAttributes(meta({ motion: "timelapse", editedFields: ["motion"] }), { motion: "pan" })).toEqual({ motion: "static" });
+  });
+  it("changing the camera keeps a vocabulary timelapse tag", () => {
+    const out = applyAttributeEdits(vocabTags, meta({ motion: "static", userTags: ["timelapse"] }), { motion: "handheld" });
+    expect(out.tags).toEqual(["Tarte", "2026-02", "timelapse", "handheld"]);
+    expect(out.aiJson).toMatchObject({ motion: "handheld", editedFields: ["motion"], userTags: ["timelapse"] });
+    expect(applyAttributeEdits(vocabTags, meta({ motion: "static" }), { motion: null }).tags).toContain("timelapse");
+  });
+  it("saving an asset whose stored camera is the legacy timelapse writes a valid value and keeps the timelapse tag", () => {
+    const out = applyAttributeEdits(["Tarte", "timelapse"], meta({ motion: "timelapse" }), { motion: "static" });
+    expect(out.aiJson.motion).toBe("static");
+    expect(out.tags).toEqual(["Tarte", "timelapse", "static"]);
+    const moved = applyAttributeEdits(["Tarte", "timelapse"], meta({ motion: "timelapse" }), { motion: "pan" });
+    expect(moved.tags).toEqual(["Tarte", "timelapse", "pan"]);
   });
 });

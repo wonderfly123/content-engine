@@ -1,0 +1,121 @@
+/**
+ * Final approval of a cut in review, one set of rules for every row:
+ *
+ *   - Opening text the reviewer changed (not the text on the video): needs the cut's local files. The approval
+ *     is kept on the row and the cut goes to the editor, who changes the text and schedules with exactly
+ *     these details.
+ *   - Local files here with a finished file: lib/reels/schedule.ts (hosts the local file, files it in the
+ *     library with its clips' tags, then the post), and the row moves to `scheduled`.
+ *   - Otherwise: from the cloud file (lib/reels/schedule-cloud.ts).
+ *
+ * Access to the row's brand was checked by the caller; `admin` is whether it passes `requireLocalReels()`.
+ */
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { type ReelMode, scheduleCut } from "./schedule";
+import { CloudScheduleError, scheduleUploadedCut } from "./schedule-cloud";
+import { getUploadedRow, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
+import { capabilityOf, localFile } from "./stores/local-files";
+import { NEEDS_LOCAL } from "./stores/review";
+import type { CutScope, ReelCutView } from "./stores/types";
+
+export interface ApproveInput {
+  caption: string;
+  when: Date;
+  mode: ReelMode;
+  coverAt: number;
+  hook?: string;
+}
+
+export interface Approved {
+  cut: ReelCutView;
+  /** True when the approval waits for the editor to change the opening text. */
+  pendingText?: boolean;
+}
+
+export async function approveCut(scope: CutScope, ref: string, input: ApproveInput, admin: boolean): Promise<Approved> {
+  const row = await getUploadedRow(scope, ref);
+  if (!row) throw new Error("cut not found");
+  const cap = await capabilityOf(row, admin);
+  const hook = (input.hook ?? "").trim();
+  const caption = input.caption.trim();
+  const when = input.when.toISOString();
+
+  if (hook !== (row.cut.hookBurned ?? "")) {
+    if (!cap.local) throw new CloudScheduleError(NEEDS_LOCAL.hook);
+    if (input.when.getTime() < Date.now() + 60_000) throw new Error("the scheduled time is in the past");
+    const cut = await updateUploadedCut(scope, ref, (c) => {
+      if (c.stage !== "final_review" || !c.final) throw new Error("this cut is not ready for final approval");
+      c.hook = hook;
+      c.caption = caption;
+      c.approval = { when, mode: input.mode, coverAt: input.coverAt };
+      c.coverAt = input.coverAt;
+      c.note = `Approved for ${input.when.toLocaleString()}. ${hook ? `Add opening text: "${hook}"` : "Remove the opening text"}, then schedule it.`;
+      c.changesRequested = true;
+      c.stage = "editing";
+    }, admin);
+    return { cut, pendingText: true };
+  }
+
+  if (!cap.local || !row.cut.local?.final) {
+    return { cut: await scheduleUploadedCut(scope, ref, { caption, when: input.when, mode: input.mode, coverAt: input.coverAt, hook }) };
+  }
+
+  if (row.cut.stage !== "final_review") throw new Error("this cut is not ready for final approval");
+  const done = await scheduleCut({
+    brandSlug: scope.slug,
+    workspaceId: scope.workspaceId,
+    video: localFile(row.job, row.cut.local, "final"),
+    caption,
+    when: input.when,
+    mode: input.mode,
+    coverAt: input.coverAt,
+    title: `${row.job} · ${row.cut.title}`,
+    job: row.job,
+    cutId: row.cutId,
+    edl: row.cut.local.edl,
+  });
+  return { cut: await recordScheduled(scope, ref, { postId: done.postId, when: done.when, caption, coverAt: input.coverAt, mode: input.mode }, admin) };
+}
+
+export interface ScheduledDetails {
+  postId: string;
+  when: Date;
+  caption: string;
+  coverAt: number;
+  mode: ReelMode;
+}
+
+/**
+ * Records on the row that the cut is on the calendar. Used after lib/reels/schedule.ts made the post: by the
+ * final approval above, and by scripts/schedule-cut.ts (`--job --cut`) when the editor schedules an approval
+ * that waited for new opening text, in which case the approval's note is done and is cleared.
+ */
+export async function recordScheduled(scope: CutScope, ref: string, done: ScheduledDetails, admin = false): Promise<ReelCutView> {
+  return updateUploadedCut(scope, ref, (c) => {
+    if (c.approval && c.changesRequested) {
+      c.changesRequested = false;
+      c.note = "";
+      delete c.clipNotes;
+    }
+    c.stage = "scheduled";
+    c.caption = done.caption.trim();
+    c.scheduledFor = done.when.toISOString();
+    c.postId = done.postId;
+    c.coverAt = done.coverAt;
+    c.trial = done.mode === "normal" ? null : done.mode === "trial-auto" ? "auto" : "manual";
+  }, admin);
+}
+
+/** A cut's row by brand slug, job and cut id (for scripts that name a cut the way review.json does); null when there is none. */
+export async function rowByName(brandSlug: string, job: string, cutId: string): Promise<{ scope: CutScope; row: ReelCutRow } | null> {
+  const rows = await db
+    .select({ row: schema.reelCuts, workspaceId: schema.brands.workspaceId })
+    .from(schema.reelCuts)
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.reelCuts.brandId))
+    .where(and(eq(schema.brands.slug, brandSlug), eq(schema.reelCuts.job, job), eq(schema.reelCuts.cutId, cutId), eq(schema.reelCuts.status, "ready")))
+    .limit(2);
+  if (rows.length > 1) throw new Error(`more than one brand "${brandSlug}" has a cut ${job}/${cutId}`);
+  const [found] = rows;
+  return found ? { scope: { workspaceId: found.workspaceId, brandId: found.row.brandId, slug: brandSlug }, row: found.row } : null;
+}

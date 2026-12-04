@@ -1,12 +1,2 @@
-/**
- * The two places a reviewed cut can live (see ./types.ts). Routes pick the store from the request:
- * a `ref` means an uploaded cut (cloud), anything else is today's disk path.
- */
-import { cloudStore } from "./cloud";
-import { diskStore } from "./disk";
-import type { CutSource, ReelStore } from "./types";
-
-export const storeFor = (source: CutSource): ReelStore => (source === "uploaded" ? cloudStore : diskStore);
-
-export { asDiskView } from "./disk";
+/** Cuts in the Reels review pipeline: one `reel_cuts` row each (see ./types.ts). */
 export * from "./types";

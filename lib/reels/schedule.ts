@@ -26,9 +26,11 @@ export interface ScheduleCutInput {
   /** Seconds into the video of the frame the reviewer confirmed as the cover. */
   coverAt: number;
   title?: string;
-  /** The review job and cut this video is (lib/reels/store.ts): gives the finished video a stable id and its source clips. */
+  /** The review job and cut this video is: gives the finished video a stable id. */
   job?: string;
   cutId?: string;
+  /** The cut's clip list, relative to the job's `_cuts` folder (`cut.local.edl`): the finished video inherits its clips' event and tags. */
+  edl?: string;
 }
 
 export interface ScheduledCut {
@@ -95,7 +97,7 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   // there falls back to a plain asset, so scheduling is never held up.
   const { fileFinishedVideoSafe } = await import("@/lib/assets/finished");
   const { localCutKey, sourceFilesOfCut } = await import("./finished-sources");
-  const sources = input.job && input.cutId ? await sourceFilesOfCut(input.job, input.cutId) : { names: [], clipCount: 0 };
+  const sources = input.job ? await sourceFilesOfCut(input.job, input.edl) : { names: [], clipCount: 0 };
   const filed = await fileFinishedVideoSafe({
     brandId: brand.id, workspaceId: brand.workspaceId, origin: "local", title, storageUrl: hosted.url, thumbnailUrl: hostedThumb.url,
     key: input.job && input.cutId ? localCutKey(input.job, input.cutId) : `local:file:${createHash("sha1").update(video).digest("hex").slice(0, 16)}`,

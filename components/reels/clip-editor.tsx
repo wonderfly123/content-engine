@@ -7,8 +7,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { MIN_OUT, clipAt, duplicateClip, flatten, outSeconds, overlayInto, splitAt, totalSeconds, type Clip, type CutState, type EditorClip, type OverClip } from "@/lib/reels/clips";
+import { clampHookSeconds, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipTimeline } from "./clip-timeline";
+import { HookOverlay } from "./hook-overlay";
+import { footageUrl, thumbUrl } from "./shared";
 import { useClipPlayer } from "./use-clip-player";
 
 interface ClipEditorProps {
@@ -17,14 +20,18 @@ interface ClipEditorProps {
   onClose: () => void;
   /** Called after a save or revert, once the cut has a new preview. */
   onSaved: () => void;
+  /** The opening text, and where and how long it shows. Placement is kept by the review dialog, not saved with the clips. */
+  hook: string;
+  placement: HookPlacement;
+  onPlacement: (placement: HookPlacement) => void;
 }
 
 /** Full-screen clip editor. Opens over the review dialog; nothing changes on disk until Save. */
-export function ClipEditor({ cut, open, onClose, onSaved }: ClipEditorProps) {
+export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement }: ClipEditorProps) {
   const clipsQ = useQuery({
-    queryKey: ["reel-clips", cut.job, cut.id, cut.edl],
+    queryKey: ["reel-clips", cut.ref, cut.version, cut.updatedAt],
     queryFn: async () => {
-      const res = await fetch(`/api/reels/clips?job=${encodeURIComponent(cut.job)}&id=${encodeURIComponent(cut.id)}`, { cache: "no-store" });
+      const res = await fetch(`/api/reels/clips?ref=${encodeURIComponent(cut.ref)}`, { cache: "no-store" });
       const body = (await res.json().catch(() => ({}))) as { clips?: Array<Clip & { max: number }>; error?: string };
       if (!res.ok || !body.clips) throw new Error(body.error ?? `HTTP ${res.status}`);
       return body.clips.map((c, i): EditorClip => ({ ...c, key: `c${i}` }));
@@ -44,7 +51,7 @@ export function ClipEditor({ cut, open, onClose, onSaved }: ClipEditorProps) {
       >
         <DialogDescription className="sr-only">Trim, extend, reorder, split and delete the clips in this cut.</DialogDescription>
         {clipsQ.data ? (
-          <EditorBody cut={cut} initial={clipsQ.data} onClose={onClose} onSaved={onSaved} />
+          <EditorBody cut={cut} initial={clipsQ.data} onClose={onClose} onSaved={onSaved} hook={hook} placement={placement} onPlacement={onPlacement} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
             <DialogTitle className="text-base">Edit clips · {cut.title}</DialogTitle>
@@ -59,7 +66,7 @@ export function ClipEditor({ cut, open, onClose, onSaved }: ClipEditorProps) {
 
 interface History { past: CutState[]; present: CutState; future: CutState[] }
 
-function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void }) {
+function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlacement }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void; hook: string; placement: HookPlacement; onPlacement: (p: HookPlacement) => void }) {
   const [hist, setHist] = useState<History>({ past: [], present: { main: initial, over: [] }, future: [] });
   // A drag in progress: shown and played, but not in the undo history until it lands.
   const [draft, setDraft] = useState<CutState | null>(null);
@@ -71,7 +78,8 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
   const total = totalSeconds(clips);
   const dirty = hist.past.length > 0;
 
-  const srcOf = useCallback((file: string) => `/api/reels/media?footage=1&job=${encodeURIComponent(cut.job)}&file=${encodeURIComponent(file)}`, [cut.job]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const srcOf = useCallback((file: string) => footageUrl(cut, file), [cut.ref]);
   const player = useClipPlayer(clips, srcOf);
   // A frame to show once an edit has been applied (the edge being dragged).
   const showAfterEdit = useRef<number | null>(null);
@@ -85,7 +93,7 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
   const committed = new Map([...hist.present.main, ...hist.present.over].map((c) => [c.key, c]));
   const thumbOf = (clip: EditorClip) => {
     const c = committed.get(clip.key) ?? clip;
-    return `/api/reels/thumb?job=${encodeURIComponent(cut.job)}&file=${encodeURIComponent(c.file)}&t=${(Math.round((c.in + c.dur / 2) * 2) / 2).toFixed(1)}`;
+    return thumbUrl(cut, c.file, Math.round((c.in + c.dur / 2) * 2) / 2);
   };
 
   const nextKey = useRef(0);
@@ -144,7 +152,7 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
 
   const save = useMutation({
     mutationFn: async (body: Record<string, unknown>) => {
-      const res = await fetch("/api/reels/clips", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job: cut.job, id: cut.id, ...body }) });
+      const res = await fetch("/api/reels/clips", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: cut.ref, ...body }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
     },
     onSuccess: (_d, body) => { toast.success("revert" in body ? "Back to the original cut" : "Saved. The preview now shows your edit."); onSaved(); onClose(); },
@@ -185,15 +193,16 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
     <>
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <DialogTitle className="mr-auto text-base">Edit clips · {cut.title}</DialogTitle>
-        {cut.original && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
+        {cut.edited && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
         <Button size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{dirty ? "Discard changes" : "Close"}</Button>
         <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? "Rendering…" : "Save"}</Button>
       </header>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
-        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" onClick={player.toggle} role="presentation">
+        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" style={{ containerType: "inline-size" }} onClick={player.toggle} role="presentation">
           <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
           <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
+          {hook && player.time < placement.seconds && <HookOverlay text={hook} x={placement.x} y={placement.y} onMove={(x, y) => onPlacement({ ...placement, x, y })} />}
         </div>
         {save.isPending && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-center text-sm text-white">
@@ -228,6 +237,13 @@ function EditorBody({ cut, initial, onClose, onSaved }: { cut: ReelCutView; init
           thumbOf={thumbOf}
           onSeek={(t) => { player.pause(); player.seek(t); }}
           onSelect={setSelected}
+          hook={hook ? {
+            text: hook,
+            seconds: placement.seconds,
+            max: total,
+            // Pause and show a frame just before the end, so the text is on screen while its length is dragged.
+            onChange: (seconds) => { onPlacement({ ...placement, seconds: clampHookSeconds(seconds, total) }); player.pause(); player.seek(Math.max(0, clampHookSeconds(seconds, total) - 0.1)); },
+          } : undefined}
           onChange={(next, phase, at) => {
             if (at !== undefined) { player.pause(); showAfterEdit.current = at; }
             if (phase === "live") setDraft(next);

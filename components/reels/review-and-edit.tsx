@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
+import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
-import { HookPicker, Player, Split, cutIds, isUploaded, patch, send } from "./shared";
+import { HookOverlay } from "./hook-overlay";
+import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
 import { TrimEditor } from "./trim-editor";
 import { useEditedPlayback } from "./use-edited-playback";
 import { useVoiceScript } from "./use-voice-script";
@@ -31,17 +33,18 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * The first review, all in one place: watch and lightly edit the cut, record a voice-over or choose none,
  * pick the opening text, then accept. Everything is sent together on accept.
  *
- * A cut a teammate uploaded (`isUploaded`) has no clip list, no voice-over made here and no opening text the app
- * can add: it gets watch, the simple trim, Send back, Delete cut and Accept.
+ * What a cut offers depends on where its files are: with its local files on this server (`cut.local`) it gets the
+ * voice-over and opening-text steps; with its clip list too (`cut.clips`) it gets Edit clips and notes pinned to
+ * clips. Any other cut gets watch, the simple trim, Caption, Send back, Delete cut and Accept.
  */
 export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
-  const uploaded = isUploaded(cut);
+  const local = cut.local;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const onEnd = useRef<(() => void) | null>(null);
   const [trim, setTrim] = useState<TrimState>(() => (cut.edits ? trimFromKeep(cut.edits.keep) : NO_TRIM));
   const { time, duration, keep } = useEditedPlayback(videoRef, trim, onEnd);
   // The editor's suggestion is only a starting point; the reviewer decides here.
-  const [voice, setVoice] = useState(!uploaded && cut.mode === "voice");
+  const [voice, setVoice] = useState(local && cut.mode === "voice");
   const [method, setMethod] = useState<"record" | "ai">("record");
   // A recording and an AI take are kept side by side: switching options shows the other one, and only Redo discards one.
   const [takes, setTakes] = useState<{ record: Blob | null; ai: Blob | null }>({ record: null, ai: null });
@@ -50,6 +53,8 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
+  const burnedIn = !cut.edited && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned;
+  const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
   const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
@@ -65,7 +70,11 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       const form = new FormData();
       for (const [k, v] of Object.entries(cutIds(cut))) form.set(k, v);
       form.set("voice", voice ? "1" : "0");
-      form.set("hook", hook.trim());
+      // Without local files the opening text cannot change here: the text already on the video goes back as is.
+      form.set("hook", local ? hook.trim() : cut.hookBurned ?? "");
+      form.set("hookSeconds", String(placement.seconds));
+      form.set("hookX", String(placement.x));
+      form.set("hookY", String(placement.y));
       if (isEdited(keep, duration)) form.set("edits", JSON.stringify(keep));
       if (voice && take) form.set("audio", take, "voiceover");
       return send("/api/reels/accept", { method: "POST", body: form });
@@ -109,18 +118,23 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   return (
     <Split video={
       <>
-        <Player cut={cut} file={cut.preview} videoRef={videoRef} />
-        {cut.edl ? (
+        {/* The text is drawn here while the playhead is inside its window; drag it to move it. A preview that already has this text burned in (the editor's own render, not a clip edit) is left alone. */}
+        <Player cut={cut} file={cut.preview} videoRef={videoRef}>
+          {hook.trim() && !burnedIn && time < placement.seconds && (
+            <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} onMove={(x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) }))} />
+          )}
+        </Player>
+        {cut.clips ? (
           <>
             <Button variant="outline" disabled={takeLocksEdit || busy} onClick={() => { videoRef.current?.pause(); setEditingClips(true); }}>
               <Maximize2 className="mr-2 h-4 w-4" aria-hidden="true" />Edit clips
             </Button>
-            {(takeLocksEdit || cut.original) && (
+            {(takeLocksEdit || cut.edited) && (
               <p className="text-xs text-muted-foreground">
                 {takeLocksEdit ? "Your voice-over is timed to this cut. Redo the take to edit the clips." : "This is your edit of the cut."}
               </p>
             )}
-            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} />
+            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook.trim()} placement={placement} onPlacement={setPlacement} />
           </>
         ) : (
           <TrimEditor videoRef={videoRef} time={time} duration={duration} keep={keep} trim={trim} onChange={setTrim} locked={takeLocksEdit} />
@@ -129,23 +143,25 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     }>
       <RequestedChanges cut={cut} />
       <Step n={1} title="Watch and edit">
-        <p className="text-xs text-muted-foreground">{cut.edl ? "Use Edit clips under the video to change any clip. Skip this if the cut is good as it is." : "Trim the start or end, or cut a section out, with the buttons under the video. Skip this if the cut is good as it is."}</p>
+        <p className="text-xs text-muted-foreground">{cut.clips ? "Use Edit clips under the video to change any clip. Skip this if the cut is good as it is." : "Trim the start or end, or cut a section out, with the buttons under the video. Skip this if the cut is good as it is."}</p>
       </Step>
-      {!uploaded && <Step n={2} title="Voice-over">
+      {local && <Step n={2} title="Voice-over">
         <div className="flex gap-2" role="radiogroup" aria-label="Voice-over">
           {choice(true, "Record voice-over")}
           {choice(false, "No voice-over")}
         </div>
         {voice && (
-          <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={method} job={cut.job} cutId={cut.id} take={take} onTake={setTake} onRecordingChange={setRecording} disabled={busy || duration <= 0 || keep.length === 0} />
+          <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={method} cutRef={cut.ref} take={take} onTake={setTake} onRecordingChange={setRecording} disabled={busy || duration <= 0 || keep.length === 0} />
         )}
       </Step>}
-      {!uploaded && <Step n={3} title="Opening text">
+      {local && <Step n={3} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
+        {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
+        {hook.trim() && !burnedIn && <p className="text-xs text-muted-foreground">Shows for {placement.seconds.toFixed(1)}s. Drag the text on the video to move it; change how long it shows in Edit clips.</p>}
       </Step>}
-      {/* Uploaded cuts hide steps 2 and 3, so Caption is 2 there and 4 otherwise: the visible numbers stay consecutive. */}
-      <Step n={uploaded ? 2 : 4} title="Caption">
+      {/* Without local files steps 2 and 3 are hidden, so Caption is 2 there and 4 otherwise: the visible numbers stay consecutive. */}
+      <Step n={local ? 4 : 2} title="Caption">
         <CaptionField draft={caption} disabled={busy} />
       </Step>
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
@@ -153,16 +169,16 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       </Button>
       {blocked && <p className="text-xs text-muted-foreground">{blocked}</p>}
       <section className="flex flex-col gap-2 border-t pt-3">
-        <h3 className="text-sm font-semibold">{uploaded ? "Or send it back to whoever made it" : "Or send it back to the editor"}</h3>
-        {cut.edl && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy || recording} />}
+        <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
+        {cut.clips && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy || recording} />}
         <div className="flex gap-2">
-          <Input placeholder={cut.edl ? "Overall: music, pacing, anything about the whole cut" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
+          <Input placeholder={cut.clips ? "Overall: music, pacing, anything about the whole cut" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
           <Button variant="outline" onClick={() => sendBack.mutate()} disabled={busy || recording || (!note.trim() && clipNotes.length === 0)}>Send back</Button>
         </div>
       </section>
       {confirmDelete ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 p-2">
-          <p className="min-w-0 flex-1 text-sm">Delete this cut? It leaves review; {uploaded ? "the video file is kept" : "the video file stays on the drive"}.</p>
+          <p className="min-w-0 flex-1 text-sm">Delete this cut? It leaves review; {cut.localOrigin ? "the video file stays on the drive" : "the video file is kept"}.</p>
           <Button size="sm" variant="destructive" onClick={() => remove.mutate()} disabled={busy}>{remove.isPending ? "Deleting…" : "Delete"}</Button>
           <Button size="sm" variant="outline" onClick={() => setConfirmDelete(false)} disabled={busy}>Keep</Button>
         </div>

@@ -6,7 +6,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { parseEdl } from "./clips";
-import { readManifest, resolveInCuts } from "./store";
+import { resolveInCuts } from "./store";
 
 /** The stable id of a local cut: the same cut filed twice is one asset. */
 export const localCutKey = (job: string, cutId: string): string => `local:${job}:${cutId}`;
@@ -16,11 +16,11 @@ export function sourceNamesOf(edlText: string): string[] {
   return [...new Set(parseEdl(edlText).map((c) => path.basename(c.file)))];
 }
 
-export async function sourceFilesOfCut(job: string, cutId: string): Promise<{ names: string[]; clipCount: number }> {
+/** `edl` is the cut's clip list, relative to the job's `_cuts` folder (the row's `cut.local.edl`). */
+export async function sourceFilesOfCut(job: string, edl: string | undefined): Promise<{ names: string[]; clipCount: number }> {
   try {
-    const cut = (await readManifest(job))?.cuts.find((c) => c.id === cutId);
-    if (!cut?.edl) return { names: [], clipCount: 0 };
-    const text = await fs.readFile(resolveInCuts(job, cut.edl), "utf8");
+    if (!edl) return { names: [], clipCount: 0 };
+    const text = await fs.readFile(resolveInCuts(job, edl), "utf8");
     return { names: sourceNamesOf(text), clipCount: parseEdl(text).length };
   } catch {
     return { names: [], clipCount: 0 };
