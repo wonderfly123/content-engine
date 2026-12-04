@@ -92,6 +92,15 @@ describe("POST /api/reels/accept", () => {
     expect(await fs.readFile(path.join(dir, "demo", "_cuts", "vo", "a-take1.webm"), "utf8")).toBe("audio");
   });
 
+  it("keeps the caption written in the first review", async () => {
+    await seed({ final: "previews/a.mp4", caption: "Written while reviewing" });
+    expect((await accept({ hook: "New text" })).status).toBe(200);
+    expect(await saved()).toMatchObject({ stage: "editing", caption: "Written while reviewing" });
+    await seed({ final: "previews/a.mp4", caption: "Written while reviewing" });
+    expect((await accept({})).status).toBe(200);
+    expect(await saved()).toMatchObject({ stage: "final_review", caption: "Written while reviewing" });
+  });
+
   it("refuses a voice-over choice with no recording, bad edits, and cuts in the wrong stage", async () => {
     await seed({});
     expect((await accept({ voice: "1" })).status).toBe(400);
