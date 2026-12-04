@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { SKILL_DEFAULTS } from "@/lib/editor/skill-defaults.generated";
-import { LOCAL_SKILL_FILES, LOCAL_SKILL_MD, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
+import { LOCAL_SKILL_FILES, LOCAL_SKILL_MD, LOCAL_SKILL_SCRIPTS, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
 
 const state = vi.hoisted(() => ({ fail: false }));
 vi.mock("@/lib/editor/skill-store", () => ({
@@ -78,6 +78,13 @@ describe("skill bundle", () => {
     expect(files["guide/profiles/build.md"]).toBe(SKILL_DEFAULTS["profiles/build.md"]);
     for (const [name, text] of Object.entries(SKILL_SCRIPTS)) expect(files[`scripts/${name}`]).toBe(text);
     expect(Object.keys(files).every(isSafeTarPath)).toBe(true);
+  });
+  it("carries the media drive script, executable, and no credential anywhere", async () => {
+    const files = await buildSkillBundle();
+    expect(files["scripts/media-drive.sh"]).toBe(LOCAL_SKILL_SCRIPTS["media-drive.sh"]);
+    const parsed = parseTar(gunzipSync(await skillArchive()));
+    expect(parsed.find((p) => p.name === "scripts/media-drive.sh")?.mode).toBe(0o755);
+    for (const [name, content] of Object.entries(files)) expect(content, name).not.toMatch(/(access[_-]?key[_-]?id|secret[_-]?access[_-]?key)\s*[=:]\s*["']?[A-Za-z0-9+\/]{16,}/i);
   });
   it("falls back to the bundled guide when the saved versions can't be read", async () => {
     state.fail = true;

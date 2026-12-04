@@ -95,11 +95,28 @@ export const VERIFY = [
   `bash -n ${DIR}/scripts/render.sh && bash -n ${DIR}/scripts/mix.sh && echo scripts ok`,
 ];
 
+export interface MediaDriveSetup {
+  name: string;
+  mount_path: string;
+  check: string;
+  setup_command: string;
+}
+
+/**
+ * The media drive offer for get_editor_setup. It is null on purpose: every workspace shares ONE R2 bucket and a workspace's brands share one key prefix,
+ * so no key can be limited to what one editor may see (a member can be limited to some brands). It returns a value only once storage can hand out a
+ * credential scoped to one brand's or one workspace's originals. It must never hold a key: the person types it into their own Terminal (media-drive.sh setup).
+ */
+export function mediaDriveSetup(): MediaDriveSetup | null {
+  return null;
+}
+
 export const getEditorSetup = defineTool({
   name: "get_editor_setup",
   title: "Set up local video editing",
   description:
     "How to install the nekter-editor skill and the video tools it needs on the user's own computer: a download link (15 minutes), the install commands, and each dependency with a check and install commands. " +
+    "`media_drive` is null when the media drive is not available for this workspace. " +
     "Ask the user before installing any software. If the download answers 403, call this again for a fresh link.",
   feature: "reels",
   mode: "read",
@@ -110,6 +127,7 @@ export const getEditorSetup = defineTool({
       skill: { name: SKILL_NAME, installDir: SKILL_INSTALL_DIR, downloadUrl, expiresAt: expiresAt.toISOString() },
       install: skillInstallCommands(downloadUrl),
       dependencies: DEPENDENCIES,
+      media_drive: mediaDriveSetup(),
       verify: VERIFY,
       next: [
         "Run the dependency checks first and install only what is missing, after the person agrees. faster-whisper and yt-dlp are optional.",
