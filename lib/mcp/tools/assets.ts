@@ -1,6 +1,7 @@
 /**
- * Asset library tools: find footage and photos, read one asset's details, and edit its title,
- * description, notes, tags and star. No upload, delete or purge: those stay in the app.
+ * Asset library tools: find footage and photos (also by a person in them), read one asset's details, list the people
+ * tagged in a brand's footage, and edit an asset's title, description, notes, tags and star. No upload, delete, purge or
+ * people tagging: those stay in the app.
  * The same lib functions and validation as app/api/assets/** do the work.
  */
 import { and, eq } from "drizzle-orm";
@@ -15,11 +16,12 @@ import { assetSortValues, listAssetsQuerySchema, updateAssetRequestSchema } from
 import { viewable } from "@/lib/assets/viewable";
 import { previewUrlFor } from "@/lib/assets/preview";
 import { patchUserTags } from "@/lib/assets/user-tags";
+import { findPerson, listPeople, peopleOfAssets } from "@/lib/assets/people";
 import { defineTool } from "../registry";
 import { clip, idArg, isoOrNull, openableUrl, pageOf, pagingArgs, requireBrandRecord } from "./helpers";
 
 /** One asset as a list shows it: no links, no storage details. */
-function summary(row: AssetListRow, usageCount?: number) {
+function summary(row: AssetListRow, people: readonly { name: string }[], usageCount?: number) {
   const { text: description, truncated } = clip(row.description, 300);
   return {
     id: row.id,
@@ -34,6 +36,7 @@ function summary(row: AssetListRow, usageCount?: number) {
     captureSource: row.captureSource,
     capturedAt: isoOrNull(row.capturedAt),
     event: row.eventName ? { name: row.eventName, month: row.eventMonth, client: row.client } : null,
+    people: people.map((p) => p.name),
     usability: row.usabilityStatus ? { status: row.usabilityStatus, score: row.usabilityScore } : null,
     starred: row.pickedAt != null,
     archived: row.archived,
@@ -46,7 +49,7 @@ export const searchAssets = defineTool({
   name: "search_assets",
   title: "Search assets",
   description:
-    "Finds a brand's footage and photos by words (title, description, event, tags; also by meaning), tags, type or sort order. Use it to see what material exists before suggesting a post. Finished videos and posted assets are left out unless asked for.",
+    "Finds a brand's footage and photos by words (title, description, event, tags; also by meaning), a person in them, tags, type or sort order. Each asset lists the people tagged in it. Finished videos and posted assets are left out unless asked for.",
   feature: "assets",
   mode: "read",
   brandScoped: true,
@@ -54,15 +57,28 @@ export const searchAssets = defineTool({
     query: z.string().trim().max(200).optional().describe("Words to look for."),
     tags: z.array(z.string().min(1).max(64)).max(10).optional().describe("Every tag given must be on the asset."),
     kind: z.enum(assetKindValues).optional().describe("video, image, audio, graphic or logo."),
+    person: z.string().trim().min(1).max(80).optional().describe("Only assets this person is tagged in: a name or id from list_people."),
     sort: z.enum(assetSortValues).optional().describe("newest (default), oldest, score, event or captured."),
     finishedOnly: z.boolean().optional().describe("Only finished videos."),
     ...pagingArgs,
   },
   handler: async (args, ctx) => {
     const { limit, offset } = pageOf(args);
+    const brandId = ctx.brand!.id;
+    let personIds: string[] = [];
+    if (args.person) {
+      const found = await findPerson(brandId, args.person);
+      if (!found.person) {
+        return found.ambiguous.length > 0
+          ? { error: `Several people match "${args.person}": ${found.ambiguous.join(", ")}. Use the full name or the id.` }
+          : { error: `No one called "${args.person}" is tagged in this brand's footage. list_people shows who is.` };
+      }
+      personIds = [found.person.id];
+    }
     const q = listAssetsQuerySchema.parse({
-      brandId: ctx.brand!.id,
+      brandId,
       search: args.query || undefined,
+      person: personIds,
       tag: args.tags,
       kind: args.kind,
       sort: args.sort,
@@ -74,7 +90,8 @@ export const searchAssets = defineTool({
     const query = { ...q, semanticIds: null as string[] | null };
     if (query.search) query.semanticIds = await semanticIds(query);
     const [rows, total] = await Promise.all([listPage(query), countAssets(query)]);
-    return { assets: rows.map((r) => summary(r)), total, offset, limit, hasMore: offset + rows.length < total };
+    const people = await peopleOfAssets(rows.map((r) => r.id), brandId);
+    return { assets: rows.map((r) => summary(r, people.get(r.id) ?? [])), total, offset, limit, hasMore: offset + rows.length < total };
   },
 });
 
@@ -82,7 +99,7 @@ export const getAsset = defineTool({
   name: "get_asset",
   title: "Get asset",
   description:
-    "One asset's details: title, description, tags, shot attributes, event, quality rating, which drafts use it, and a viewing link that expires in about six hours. Use it after search_assets to look closer.",
+    "One asset's details: title, description, tags, the people tagged in it, event, quality rating, which drafts use it, and a viewing link that expires in about six hours. Use it after search_assets to look closer.",
   feature: "assets",
   mode: "read",
   brandScoped: true,
@@ -105,8 +122,9 @@ export const getAsset = defineTool({
       // storage not configured: the thumbnail stands in
     }
     const notes = clip(row.notes, 1000);
+    const people = (await peopleOfAssets([assetId], brandId)).get(assetId) ?? [];
     return {
-      ...summary(row, usedBy.length),
+      ...summary(row, people, usedBy.length),
       notes: notes.text,
       ...(notes.truncated ? { notesTruncated: true } : {}),
       width: row.width,
@@ -163,8 +181,25 @@ export const updateAsset = defineTool({
     // The text the search vector stands for may have changed: embed again.
     if (patch.label !== undefined || patch.description !== undefined || patch.tags !== undefined) embedLater([assetId]);
     const row = await getAssetRow(assetId, brandId);
-    return { ok: true, asset: row ? summary(row) : null };
+    const people = row ? ((await peopleOfAssets([assetId], brandId)).get(assetId) ?? []) : [];
+    return { ok: true, asset: row ? summary(row, people) : null };
   },
 });
 
-export const assetTools = [searchAssets, getAsset, updateAsset];
+export const listPeopleTool = defineTool({
+  name: "list_people",
+  title: "List people",
+  description:
+    "The people tagged in a brand's footage (set by hand in the app under Assets > People), with how many assets each is in. Use a name or id with search_assets to find footage of that person.",
+  feature: "assets",
+  mode: "read",
+  brandScoped: true,
+  handler: async (_args, ctx) => {
+    const people = await listPeople(ctx.brand!.id);
+    return {
+      people: people.map((p) => ({ id: p.id, name: p.name, assetCount: p.assetCount, notes: clip(p.notes, 300).text || null, photo: openableUrl(p.photoUrl) })),
+    };
+  },
+});
+
+export const assetTools = [searchAssets, getAsset, updateAsset, listPeopleTool];
