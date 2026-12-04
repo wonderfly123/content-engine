@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { listBrandIds, OWNER_ONLY, tryBrand, tryOwner, tryWorkspace } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
@@ -25,14 +26,11 @@ import { MusicLibrary } from "./music/music-library";
 import { ChatsSettings } from "./chats/chats-settings";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
-import { ClaudeSettings } from "./claude/claude-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
-import { SITE } from "@/lib/site";
-import { createSkillToken, SKILL_PAGE_LINK_TTL_MS } from "@/lib/mcp/skill-token";
 
 export const dynamic = "force-dynamic";
 
-const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "claude", "integrations", "people"];
+const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "people"];
 /** Tabs that were folded into Integrations; old links to them still land there. */
 const MOVED_TO_INTEGRATIONS = ["app", "connections", "channels"];
 
@@ -42,6 +40,8 @@ interface SettingsPageProps {
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
   const sp = (await searchParams) ?? {};
+  // The Claude setup moved to its own page; old links and the installed skill still say "Settings > Claude".
+  if (sp.tab === "claude") redirect("/claude-code");
 
   // Resolve a brand to operate on. Prefer ?brandId= (only if it is the caller's);
   // fall back to the caller's most recently updated active brand. The brand tabs
@@ -78,17 +78,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const homeOwner = Boolean(await tryOwner().catch(() => null));
   const workspace = await tryWorkspace().catch(() => null);
   const signedIn = Boolean(workspace);
-  // The one-day skill download link for the Claude setup message (made here: the token code is server-only).
-  // The user id is the one the MCP tools see (ctx.user.userId comes from the same getAccess()).
-  let skillUrl: string | null = null;
-  if (workspace) {
-    try {
-      const { token } = createSkillToken(workspace.user.userId, Date.now(), undefined, SKILL_PAGE_LINK_TTL_MS);
-      skillUrl = `https://${SITE.appHost}/api/mcp/skill?token=${token}`;
-    } catch {
-      // TOKEN_ENCRYPTION_KEY is not set: the message falls back to get_editor_setup.
-    }
-  }
   const ownerOnly = <p className="text-sm text-muted-foreground">{OWNER_ONLY}</p>;
 
   // The workspace's own keys (statuses only), and whether the caller runs the platform.
@@ -140,14 +129,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           {brandOwner && <TabsTrigger value="music">Music</TabsTrigger>}
           {brandOwner && <TabsTrigger value="storage">Storage</TabsTrigger>}
           <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
-          {signedIn && <TabsTrigger value="claude">Claude</TabsTrigger>}
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
           {homeOwner && <TabsTrigger value="people">People</TabsTrigger>}
         </TabsList>
-
-        <TabsContent value="claude" className="pt-4">
-          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} skillUrl={skillUrl} />
-        </TabsContent>
 
         <TabsContent value="people" className="pt-4">
           {homeOwner ? <PeopleSettings /> : ownerOnly}

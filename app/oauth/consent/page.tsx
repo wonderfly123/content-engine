@@ -52,7 +52,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
         </p>
       </div>
       <p className="text-sm">
-        {clientName} will be able to use Nekter as you, within the limits your workspace owner sets in Settings → Claude.
+        {clientName} will be able to use Nekter as you, within the limits your workspace owner sets on the Claude Code page.
       </p>
       {returnsTo && <p className="text-xs text-muted-foreground">After you choose, you&apos;ll go back to {returnsTo}.</p>}
       {failed && (

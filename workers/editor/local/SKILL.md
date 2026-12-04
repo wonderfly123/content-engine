@@ -12,13 +12,13 @@ schedules in the app.
 ## Before you start
 
 - You need the Nekter connector's tools (`list_brands`, `get_edit_brief`, `start_cut_upload`,
-  `finish_cut_upload`, `list_cuts`). If they are missing, tell the person to run the setup block from
-  Settings > Claude in Nekter again, and stop.
+  `finish_cut_upload`, `list_cuts`). If they are missing, tell the person to run the setup message from
+  the Claude Code page in Nekter again, and stop.
 - Read `~/nekter-jobs/_learned/first-run.json` if it exists. If it has no `"finished": true`, offer once to
   continue the guided first session in `first-run.md`. A person just finishing setup is sent there too.
 - Call `list_brands`. Pick the brand the person named. Ask only if more than one fits.
 - If a tool answers that a feature is switched off, tell the person which switch and that a workspace owner
-  changes it in Settings > Claude. Do not work around it.
+  changes it on the Claude Code page in Nekter (What Claude can do). Do not work around it.
 - Check the tools once: `ffmpeg -version` and
   `export PATH="$HOME/.cache/nekter/venv/bin:$PATH"; python3 -c "import numpy, faster_whisper"`. Setup keeps the
   Python packages in that venv, so put it first on PATH in every shell command that runs a script. If something is

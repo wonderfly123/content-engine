@@ -1,4 +1,4 @@
-/** The block Settings > Claude gives a person to paste into Claude Code. Pure; safe to import from client code. */
+/** The block the Claude Code page gives a person to paste into Claude Code. Pure; safe to import from client code. */
 
 export const CONNECTOR_NAME = "nekter";
 
@@ -29,7 +29,7 @@ export function setupPrompt(appHost: string, skillDownloadUrl: string | null): s
     ? [
         "2. Install the nekter-editor skill. Run these in the shell, one at a time:",
         ...skillInstallCommands(skillDownloadUrl).map((c) => `   ${c}`),
-        "   If the download answers 403, this message is too old (its link lasts a day). If you have the Nekter tools in this chat, call get_editor_setup and use the install commands it returns. If you do not, tell me in one line to open Settings, Claude in Nekter, copy the message again and paste it here, and stop.",
+        "   If the download answers 403, this message is too old (its link lasts a day). If you have the Nekter tools in this chat, call get_editor_setup and use the install commands it returns. If you do not, tell me in one line to open Claude Code in Nekter's sidebar, copy the message again and paste it here, and stop.",
       ]
     : [
         "2. Install the nekter-editor skill: if you have the Nekter tools in this chat, call get_editor_setup and run the install commands it returns. If you do not, skip this step.",
