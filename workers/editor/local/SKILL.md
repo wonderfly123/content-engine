@@ -113,7 +113,7 @@ For each finished cut in `out/manifest.json` (one at a time):
 
 Limits: mp4 only, at most 500 MB and 600 seconds. Tell the person plainly that nothing is posted until they
 accept it, then approve and schedule it in Final review. If a step fails, say which, and retry once before
-reporting it.
+reporting it (see "When something goes wrong").
 
 What the reviewer can do in Nekter: watch the cut, trim it (Start here, End here, Cut a section from here), write
 a note and press Send back, delete it, or press Accept. An accepted cut with no trim goes to Final review, where
@@ -133,6 +133,20 @@ a voice-over and opening text are not offered for an uploaded cut: add text and 
   and edit, in place, and goes back to waiting for review. The title can stay the same.
 - An upload is refused while that cut is `scheduled` (or `posted`). Tell the person to unschedule it first, then
   upload again: `posting.md`.
+
+## When something goes wrong
+
+If a step fails (setup, a tool, ffmpeg, an upload, a Nekter tool that answers with an error) and one sensible retry or
+fix does not solve it, call `report_problem`. It works for everyone who is signed in, whatever is switched off.
+
+- `stage`: `setup`, `footage`, `edit`, `render`, `upload`, `review` or `other`. `summary`: one plain sentence.
+- `detail`: the exact error text, the last 40 lines at most. `brand`: the brand's slug, if it is about one.
+- `context`: the command or tool name, its exit code and the person's OS. Small facts only.
+- Never send file contents, credentials, tokens or environment variables, and nothing from the person's footage.
+- Do not report what the person chose not to do, a switch a workspace owner turned off, or an error you already fixed.
+
+Then tell the person in one sentence that the problem was reported to Nekter, and carry on if you can work around it,
+or stop and say what is needed. If `report_problem` itself fails, say so once and move on.
 
 ## Rules
 
