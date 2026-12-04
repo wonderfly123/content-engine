@@ -48,8 +48,8 @@ line each:
   Send back. That comes to you. It can be about anything: pacing, which clips, the music, the words.
 - When they like it, press Accept. With no trim it moves to Final review. With a trim it comes back to you first.
 
-Do not mention Edit clips, notes pinned to a clip, recording a voice-over or the AI voice, or the opening-text
-picker: an uploaded cut does not offer them.
+Do not mention recording a voice-over or the AI voice, or the opening-text picker: an uploaded cut does not offer
+them. Mention Edit clips and notes pinned to a clip only when you sent `clips` with the upload.
 
 Tell them: "I can't see when you're done. Trim it or send back one note, then come back here and say: check my
 notes."

@@ -14,6 +14,7 @@
  * the cut offers here.
  */
 import type { StoredCutMusic } from "@/lib/editor/manifest";
+import type { BedContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
 
 /** What a request about a cut names: its row id. */
@@ -89,6 +90,62 @@ export interface CloudStale {
   error: string;
 }
 
+/**
+ * One shot of a cut whose footage is in the brand's library (an `assets` row of the cut's brand, a video): which
+ * asset, where the shot starts in it and how much of it is used (seconds), the playback speed, the horizontal crop for
+ * landscape footage, and whether the shot keeps its own sound.
+ */
+export interface CloudClip {
+  assetId: string;
+  in: number;
+  dur: number;
+  speed: number;
+  cropX?: number;
+  sound?: boolean;
+}
+
+/** A sound bed on R2 (see CloudClips.bed). */
+export interface CutBed {
+  key: string;
+  sizeBytes: number;
+  contentType: BedContentType;
+}
+
+/** A render of a new clip list in the cloud, in flight (lib/reels/cloud-render.ts). */
+export interface CloudRender {
+  /** The job the render container's callback must name. */
+  jobId: string;
+  requestedAt: string;
+  /** Supabase auth user id of whoever saved the edit. */
+  by: string;
+  /** The clips being rendered; they become `list` when the render lands. */
+  list: CloudClip[];
+  /** Where the container writes the video (the cut's next version key). Never leaves the server. */
+  key: string;
+}
+
+/**
+ * A cut uploaded with its shot list by library asset id (finish_cut_upload `clips`): with it, Edit clips and notes
+ * pinned to clips work on the live site, from web copies of the library videos, and a saved edit is rendered in the
+ * cloud. The list always matches the current video.
+ */
+export interface CloudClips {
+  /** The shots of the current video, in play order. */
+  list: CloudClip[];
+  /** Set by the first edit saved in the app: what the uploader made (its list, video key and length), for "Back to the original cut". */
+  original?: { list: CloudClip[]; key: string; seconds: number };
+  /** A render in flight, or null. One older than 30 minutes counts as failed (lib/reels/cloud-clips.ts). */
+  render?: CloudRender | null;
+  /**
+   * The cut's music and voice-over WITHOUT any shot's own sound, uploaded with the video (start_cut_upload `bed`). Every
+   * render plays it from 0 under the shots; without it a render uses the audio of the uploaded video. Required when a
+   * shot keeps its own sound. The key never leaves the server.
+   */
+  bed?: CutBed;
+  /** How the last render ended, and what it cost in container seconds. */
+  lastRender?: { at: string; jobId: string; ok: boolean; computeSeconds: number | null; error?: string };
+}
+
 /** A cut as stored in `reel_cuts.cut`: review state, R2 keys, and the optional local-file attachment. */
 export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceover"> {
   /** The media_objects row that counts the current preview against the workspace's storage. */
@@ -105,10 +162,12 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   slides?: SlideFile[];
   /** A picture piece's small picture for lists. */
   thumb?: { key: string; mediaId: string | null };
+  /** The cut's shots by library asset, when it was uploaded with them. */
+  clips?: CloudClips;
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "kind" | "slides" | "thumb"> {
+export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb"> {
   /** video, carousel or image. */
   kind: PieceKind;
   /** A picture piece's slide file names in order (slide-01.jpg, ...), each readable through /api/reels/media; empty for a video. */
@@ -123,8 +182,18 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   final?: "final";
   /** This server has the cut's local files and the caller may use them: voice-over, opening text, the local schedule path. */
   local: boolean;
-  /** This server has the cut's clip list: Edit clips and notes pinned to clips. */
+  /** Edit clips and notes pinned to clips work for this cut: its local clip list is on this server, or it has cloud clips. */
   clips: boolean;
+  /** The cut's clips are library assets: Edit clips plays web copies and a saved edit renders in the cloud. */
+  cloudClips: boolean;
+  /** Since when a saved edit has been rendering (ISO time), or null. */
+  rendering: string | null;
+  /** Why the last saved edit did not render (the earlier video is still in place), or null. */
+  renderError: string | null;
+  /** Every clip of a cloud-clips cut has its web copy ready (always true for other cuts). */
+  clipsReady: boolean;
+  /** How many of those web copies are still being made. */
+  clipsPreparing: number;
   /** The reviewer edited the clips in the app (the editor's version is kept and can be restored). */
   edited: boolean;
   /** A voice-over recording is attached. */
@@ -157,8 +226,10 @@ export interface PendingUpload {
   /** A picture upload's slides as declared at start, in order. */
   slides?: { file: string; key: string; sizeBytes: number }[];
   thumbKey?: string;
-  /** A picture upload's opening-text options, copied onto the cut when it finishes. */
+  /** Opening-line drafts sent with the upload (kept for reference). Absent on uploads started before they were kept. */
   hookOptions?: string[];
+  /** The sound bed declared at start, uploaded next to the video; checked and kept (with a clip list) at finish. */
+  bed?: CutBed;
 }
 
 /** An earlier version, kept so nothing is lost when a new one replaces it. */

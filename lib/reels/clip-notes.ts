@@ -24,8 +24,10 @@ export interface ClipNoteDraft {
 export interface ClipNote {
   /** Position of the clip in the cut's clip list (`edl`) when the note was written, counting from 1. */
   clip: number;
-  /** The clip's source file, relative to the job folder. */
+  /** The clip's source file, relative to the job folder; for a cut with cloud clips, the library asset's id. */
   file: string;
+  /** For a cut with cloud clips: the asset's title in the library, for the screens. */
+  label?: string;
   /** The section the note is about, in seconds into the source file. */
   from: number;
   to: number;

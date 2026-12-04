@@ -8,6 +8,9 @@
  * goes straight to Final review. A trim, a voice-over, new opening text or a moved placement goes to
  * `editing` for whoever made the cut. Send back leaves a note and marks changes requested.
  *
+ * A cut uploaded with its shots by library asset (`cut.clips`, lib/reels/cloud-clips.ts) offers Edit clips and notes
+ * pinned to clips without local files; while a saved edit of it is rendering it cannot be accepted.
+ *
  * Errors are plain sentences; the routes answer them with 400. Access was checked before any of this runs;
  * `admin` is whether the caller passes `requireLocalReels()`.
  */
@@ -15,12 +18,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { addClipNotes, addOverallNote, overallNotes, pinClipNotes, type ClipNote, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { parseEdl } from "@/lib/reels/clips";
+import { clipAssets } from "@/lib/reels/cloud-assets";
+import { hasCloudClips, liveRender, sameClips, toClip, RENDERING_NOW } from "@/lib/reels/cloud-clips";
 import { keptSeconds, type ReelRange } from "@/lib/reels/edits";
 import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
 import { resolveInCuts } from "@/lib/reels/store";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
-import { isPictureKind, type CutScope, type ReelCutView } from "./types";
+import { isPictureKind, type CloudClip, type CutScope, type ReelCutView } from "./types";
 
 /** The refusals for actions a cut cannot offer here (no local files, or no clip list, on this server). */
 export const NEEDS_LOCAL = {
@@ -42,21 +47,42 @@ export type PatchInput =
   | { action: "save_caption"; caption?: string }
   | { action: "save_voice_script"; voiceScript?: string };
 
+/**
+ * Pins clip notes to a cloud-clips cut's current list: `file` is the asset id, and `label` its library title for the
+ * screens. Refused while a saved edit is rendering (the list is about to change).
+ */
+async function pinCloudNotes(scope: CutScope, list: CloudClip[], drafts: ClipNoteDraft[]): Promise<ClipNote[]> {
+  const notes = pinClipNotes(list.map(toClip), drafts);
+  const assets = await clipAssets(scope, notes.map((n) => n.file));
+  return notes.map((n) => {
+    const label = assets.get(n.file.toLowerCase())?.label;
+    return label ? { ...n, label } : n;
+  });
+}
+
 export async function patchCut(scope: CutScope, ref: string, input: PatchInput, admin: boolean): Promise<ReelCutView> {
   // Clip notes are pinned to the cut's current clip list, so the editor gets the source file and timecodes of each.
   let pinned: ClipNote[] = [];
   let pinnedTo: string | undefined;
+  let pinnedCloud: CloudClip[] | null = null;
   if (input.action === "request_changes" && input.clipNotes?.length) {
     const row = await getUploadedRow(scope, ref);
     if (!row) throw new Error("cut not found");
     if (isPictureKind(row.cut.kind)) throw new Error(NEEDS_LOCAL.pictureClips);
-    if (!(await capabilityOf(row, admin)).clips) throw new Error(NEEDS_LOCAL.clipNotes);
-    pinnedTo = row.cut.local?.edl;
-    pinned = pinClipNotes(parseEdl(await fs.readFile(localFile(row.job, row.cut.local, "edl"), "utf8")), input.clipNotes);
+    if (hasCloudClips(row.cut)) {
+      if (liveRender(row.cut, new Date())) throw new Error(RENDERING_NOW);
+      pinnedCloud = row.cut.clips!.list;
+      pinned = await pinCloudNotes(scope, pinnedCloud, input.clipNotes);
+    } else {
+      if (!(await capabilityOf(row, admin)).clips) throw new Error(NEEDS_LOCAL.clipNotes);
+      pinnedTo = row.cut.local?.edl;
+      pinned = pinClipNotes(parseEdl(await fs.readFile(localFile(row.job, row.cut.local, "edl"), "utf8")), input.clipNotes);
+    }
   }
   return updateUploadedCut(scope, ref, (c, _row, cap) => {
     if (input.action === "request_changes") {
-      if (pinned.length && c.local?.edl !== pinnedTo) throw new Error("the clips changed; reload and try again");
+      if (pinnedCloud && !sameClips(c.clips?.list ?? [], pinnedCloud)) throw new Error("the clips changed; reload and try again");
+      if (pinned.length && !pinnedCloud && c.local?.edl !== pinnedTo) throw new Error("the clips changed; reload and try again");
       if (!input.note?.trim() && pinned.length === 0) throw new Error("say what should change");
       // A cut already waiting on changes keeps what was asked for: this send-back adds to the list.
       const waiting = Boolean(c.changesRequested);
@@ -130,6 +156,8 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   if (!inFirstReview(row.cut.stage)) throw new Error("this cut is not waiting for review");
   // A picture piece has nothing for the editor to do: any trim, recording or opening text that was sent is refused, and accepting it moves it straight to Final review.
   if (isPictureKind(row.cut.kind)) return acceptPicture(scope, ref, input, admin);
+  // A saved clip edit is rendering: the video is about to change, so it cannot be accepted yet.
+  if (liveRender(row.cut, new Date())) throw new Error(RENDERING_NOW);
   const cap = await capabilityOf(row, admin);
   if (input.voice && !cap.local) throw new Error(NEEDS_LOCAL.voice);
   if (!cap.local && input.hook !== (row.cut.hookBurned ?? "")) throw new Error(NEEDS_LOCAL.hook);
@@ -140,6 +168,7 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
 
   return updateUploadedCut(scope, ref, (c, _row, now) => {
     if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
+    if (liveRender(c, new Date())) throw new Error(RENDERING_NOW);
     const { keep, voice, hook } = input;
     const placementChanged = Boolean(hook) && sent !== null && !samePlacement(sent, placementOf(c, c.seconds));
     if (now.local) {

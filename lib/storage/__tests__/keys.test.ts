@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMediaKey, buildOptimizedKey, buildReelSlideKey, InvalidMediaKeyError, isIncomingKey, isWorkspaceKey, sanitiseFilename } from "../keys";
+import { buildMediaKey, buildOptimizedKey, buildReelSlideKey, buildWebCopyKey, InvalidMediaKeyError, isIncomingKey, isWebCopyKey, isWorkspaceKey, sanitiseFilename } from "../keys";
 
 const WS = "00000000-0000-4000-8000-0000000000aa";
 const OTHER_WS = "00000000-0000-4000-8000-0000000000bb";
@@ -89,5 +89,17 @@ describe("picture piece keys", () => {
     for (const file of ["slide-00.jpg", "slide-11.jpg", "../thumb.jpg", "slide-01.png", "thumb.jpg/x", "evil.jpg", ""]) {
       expect(() => buildReelSlideKey({ ...base, file })).toThrow(InvalidMediaKeyError);
     }
+  });
+});
+
+describe("buildWebCopyKey", () => {
+  const ws = "00000000-0000-4000-8000-00000000000a";
+  const asset = "11111111-1111-4111-8111-111111111111";
+  it("derives one key per asset under the workspace, and refuses anything that is not an id", () => {
+    expect(buildWebCopyKey({ workspaceId: ws.toUpperCase(), assetId: asset })).toBe(`ws/${ws}/webcopy/${asset}.mp4`);
+    expect(() => buildWebCopyKey({ workspaceId: ws, assetId: "../x" })).toThrow(InvalidMediaKeyError);
+    expect(isWebCopyKey(`ws/${ws}/webcopy/${asset}.mp4`, { workspaceId: ws, assetId: asset })).toBe(true);
+    expect(isWebCopyKey(`ws/${ws}/webcopy/${asset}.mp4`, { workspaceId: "00000000-0000-4000-8000-00000000000b", assetId: asset })).toBe(false);
+    expect(isWebCopyKey(`ws/${ws}/library/${asset}-a.mov`, { workspaceId: ws, assetId: asset })).toBe(false);
   });
 });

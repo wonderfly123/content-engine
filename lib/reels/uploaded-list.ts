@@ -2,7 +2,10 @@
  * The brand's cuts in the Reels review pipeline as the connector's `list_cuts` shows them to a local Claude
  * Code: where each one stands, the reviewer's note (including notes pinned to clips), and the trim they asked
  * for in seconds, so the change can be made on the computer the cut came from. One entry per cut (one
- * `reel_cuts` row). Never returns storage keys; a clip note names its footage file relative to the job folder.
+ * `reel_cuts` row). Never returns storage keys; a clip note names its footage file relative to the job folder, or,
+ * for a cut uploaded with its shots by library asset (`clips`), the asset id and the seconds of that asset. Such a
+ * cut also lists its current shots (`clips`, the same shape finish_cut_upload takes), so a reviewer's edit in the
+ * app can be picked up and re-cut on the computer.
  */
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -10,6 +13,7 @@ import type { BrandAccess } from "@/lib/editor/external-cut";
 import { clipNoteLabel, type ClipNote } from "./clip-notes";
 import { trimFromKeep, type ReelRange } from "./edits";
 import type { ReelStage } from "./store";
+import type { CloudClip } from "./stores/types";
 import { effectiveStage, postStates } from "./stores/cloud";
 import type { PieceKind } from "./stores/types";
 import { isPictureKind } from "./stores/types";
@@ -33,6 +37,16 @@ export interface ListedTrim {
   summary: string;
 }
 
+/** One shot of a cut uploaded with its clip list, as finish_cut_upload takes it. */
+export interface ListedClip {
+  asset_id: string;
+  in: number;
+  dur: number;
+  speed: number;
+  crop_x: number | null;
+  sound: boolean;
+}
+
 export interface ListedUploadedCut {
   /** Where the cut is reviewed: the Reels review pipeline (`review`) or an older Chats thread (`chat`). */
   place: "review";
@@ -54,6 +68,8 @@ export interface ListedUploadedCut {
   note: string | null;
   /** Absent for a carousel or single picture post. */
   trim?: ListedTrim | null;
+  /** The cut's current shots in play order (after any edit made in the app), or null when it was uploaded without them. */
+  clips: ListedClip[] | null;
   scheduledFor: string | null;
   createdAt: string;
   updatedAt: string;
@@ -71,14 +87,23 @@ export function describeTrim(keep: ReelRange[], seconds: number): ListedTrim | n
   return { start: t.start, end, removed: t.removed, keep, seconds, summary };
 }
 
-/** The overall note and the notes pinned to clips, one line each; null when there are none. */
-export function notesText(note: string | undefined, clipNotes: ClipNote[] | undefined): string | null {
+/** Where a clip note's footage is: a file of the job folder, or a library asset (with its title when known). */
+const footageOf = (n: ClipNote, cloud: boolean): string => (cloud ? `asset ${n.file}${n.label ? ` "${n.label}"` : ""}` : n.file);
+
+/**
+ * The overall note and the notes pinned to clips, one line each; null when there are none. `cloud`: the cut's clips
+ * are library assets, so a note's footage is an asset id.
+ */
+export function notesText(note: string | undefined, clipNotes: ClipNote[] | undefined, cloud = false): string | null {
   const lines = [
     ...(note ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
-    ...(clipNotes ?? []).map((n) => `${clipNoteLabel(n)} (${n.file}, ${n.from.toFixed(1)}s to ${n.to.toFixed(1)}s of the footage): ${n.text}`),
+    ...(clipNotes ?? []).map((n) => `${clipNoteLabel(n)} (${footageOf(n, cloud)}, ${n.from.toFixed(1)}s to ${n.to.toFixed(1)}s of the footage): ${n.text}`),
   ];
   return lines.length ? lines.join("\n").slice(0, 4000) : null;
 }
+
+export const listedClips = (list: CloudClip[]): ListedClip[] =>
+  list.map((c) => ({ asset_id: c.assetId, in: c.in, dur: c.dur, speed: c.speed, crop_x: c.cropX ?? null, sound: Boolean(c.sound) }));
 
 export function statusOf(stage: ReelStage, changesRequested: boolean | undefined): UploadedCutStatus {
   if (stage === "posted") return "posted";
@@ -112,8 +137,9 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       kind: cut.kind ?? "video",
       ...(picture ? { slideCount: cut.slides?.length ?? 0 } : { seconds: cut.seconds }),
       caption: r.cut.caption ?? null,
-      note: notesText(r.cut.note, r.cut.clipNotes),
+      note: notesText(r.cut.note, r.cut.clipNotes, Boolean(r.cut.clips?.list.length)),
       ...(picture ? {} : { trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null }),
+      clips: r.cut.clips?.list.length ? listedClips(r.cut.clips.list) : null,
       scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),

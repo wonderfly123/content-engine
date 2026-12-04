@@ -70,7 +70,8 @@ export default function InstagramPipelinePage() {
       return ((await res.json()) as { cuts: ReelCutView[] }).cuts;
     },
     enabled: Boolean(brand?.slug),
-    refetchInterval: 15_000,
+    // Faster while a saved clip edit is rendering, so the new video shows soon after it lands.
+    refetchInterval: (q) => (q.state.data?.some((c) => c.rendering) ? 5_000 : 15_000),
   });
 
   useWriteMissingScripts(data ?? [], refresh);
@@ -119,6 +120,7 @@ export default function InstagramPipelinePage() {
                   : <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />}
                 {/* The editor marked this cut for the reviewer's own voice and none is recorded yet. */}
                 {!isPicture(cut) && inFirstReview(cut) && cut.mode === "voice" && !cut.recorded && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
+                {cut.rendering && <Badge variant="outline" className="absolute left-2 top-2 bg-background/80">Rendering your edit</Badge>}
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

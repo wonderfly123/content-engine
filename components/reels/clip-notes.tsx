@@ -191,7 +191,7 @@ export function RequestedChanges({ cut }: { cut: ReelCutView }) {
       <p className="font-medium text-foreground">Waiting on changes</p>
       <ul className="mt-1 flex flex-col gap-0.5">
         {overall.map((text, i) => row("overall", i, text))}
-        {clipNotes.map((n, i) => row("clip", i, n.text, clipNoteLabel(n)))}
+        {clipNotes.map((n, i) => row("clip", i, n.text, n.label ? `${clipNoteLabel(n)} (${n.label})` : clipNoteLabel(n)))}
       </ul>
       <p className="mt-1 text-xs">Anything you send back now is added to this list.</p>
     </div>

@@ -3,7 +3,9 @@ import type { NextRequest } from "next/server";
 import { guard, requireOwned } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
 import { resolveInCuts, resolveInJob } from "@/lib/reels/store";
-import { getUploadedRow, isPictureFile, uploadedMediaUrl } from "@/lib/reels/stores/cloud";
+import { webCopyLink } from "@/lib/assets/web-copy";
+import { assetIdsOf, hasCloudClips } from "@/lib/reels/cloud-clips";
+import { MEDIA_LINK_SECONDS, getUploadedRow, isPictureFile, uploadedMediaUrl, type ReelCutRow } from "@/lib/reels/stores/cloud";
 import { capabilityOf, readsLocalReels } from "@/lib/reels/stores/local-files";
 import { MEDIA_FILES, type MediaFile } from "@/lib/reels/stores/types";
 import { StorageNotConfiguredError } from "@/lib/storage/r2";
@@ -27,10 +29,29 @@ async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: s
 }
 
 /**
+ * One shot's footage for the clip editor of a cut with cloud clips: a redirect to a short link to the web copy of a
+ * library video the cut uses (`file` = its asset id). 404 for any other asset, or while the copy is not ready.
+ */
+async function cloudFootage(row: ReelCutRow, assetId: string): Promise<Response> {
+  const id = assetId.toLowerCase();
+  if (!assetIdsOf(row.cut).includes(id)) return new Response("not found", { status: 404 });
+  let url: string | null;
+  try {
+    url = await webCopyLink(id, { workspaceId: row.workspaceId, brandId: row.brandId }, MEDIA_LINK_SECONDS);
+  } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
+    throw err;
+  }
+  if (!url) return new Response("not found", { status: 404 });
+  return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
+}
+
+/**
  * A cut's video (`ref`, and `file` = preview or final). When the cut's local files are on this server the local
  * file is streamed (with Range support so the player can seek); otherwise a redirect to a short R2 link.
  * `footage=1&file=<path>` serves a clip's source file from the job folder, for the clip editor; that needs the
- * cut's local files.
+ * cut's local files. For a cut with cloud clips, `footage=1&file=<asset id>` redirects to that library video's web copy
+ * instead (cloudFootage).
  */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const ref = req.nextUrl.searchParams.get("ref");
@@ -43,6 +64,7 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
   if (!row) return new Response("not found", { status: 404 });
   // A picture of a picture piece is only ever served from the key stored on the row (a picture name on a video row is 404).
   if (picture) return cloudMedia(access, row.id, file);
+  if (footage && hasCloudClips(row.cut)) return cloudFootage(row, file);
   const cap = await capabilityOf(row, await readsLocalReels());
   if (!cap.local) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);
 

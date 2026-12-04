@@ -9,13 +9,16 @@ export const keyOf = (cut: ReelCutView) => cut.ref;
 /** How a request names the cut: always its row id. */
 export const cutIds = (cut: ReelCutView): Record<string, string> => ({ ref: cut.ref });
 
-/** `file` is "preview" or "final"; the server streams the local file when it has it, otherwise redirects to a short link. */
-export const mediaUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), file }).toString()}`;
+/**
+ * `file` is "preview" or "final"; the server streams the local file when it has it, otherwise redirects to a short link.
+ * `v` (the cut's version, ignored by the server) gives each new video its own address, so a player picks it up.
+ */
+export const mediaUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), file, v: String(cut.version) }).toString()}`;
 
-/** A clip's source footage (clip editor); only served where the cut's local files are. */
+/** A clip's source footage (clip editor): the local file where the cut's local files are, or a library video's web copy (`file` = asset id). */
 export const footageUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), footage: "1", file }).toString()}`;
 
-/** One frame of a clip's source footage, for the clip timeline. */
+/** One frame of a clip's source footage, for the clip timeline (a library video's own thumbnail for cloud clips). */
 export const thumbUrl = (cut: ReelCutView, file: string, t: number) => `/api/reels/thumb?${new URLSearchParams({ ...cutIds(cut), file, t: t.toFixed(1) }).toString()}`;
 
 export async function send(url: string, init: RequestInit): Promise<void> {

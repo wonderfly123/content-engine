@@ -16,6 +16,14 @@ const uploaded = (victim: Seeded): string => {
   return victim.reelCutId;
 };
 
+/** The victim's cut uploaded with its library clip list, and the library video it uses (seeded by seedCloudReelCut). */
+const cloud = (victim: Seeded): { cut: string; asset: string } => {
+  if (!victim.cloudCutId || !victim.cloudAssetId) throw new Error("seedCloudReelCut was not run for the victim");
+  return { cut: victim.cloudCutId, asset: victim.cloudAssetId };
+};
+const cloudShots = (asset: string) => [{ file: asset, in: 1, dur: 3, speed: 1 }, { file: asset, in: 5, dur: 3, speed: 1, sound: true }];
+const OWN_CUT_THEIR_ASSET = "the attacker's own cut naming the victim's library video: answered like an asset that does not exist (400 or 404), with nothing of the victim's in it";
+
 export const routes: RouteAttack[] = [
   // Analytics
   { route: "app/api/analytics/post/[id]/route.ts", method: "GET", build: (victim) => ({ params: { id: victim.postId } }) },
@@ -154,4 +162,48 @@ export const routes: RouteAttack[] = [
   { route: "app/api/reels/thumb/route.ts", method: "GET", name: "uploaded cut", build: (victim) => ({ query: { ref: uploaded(victim), file: "a.mov", t: "0" } }) },
   { route: "app/api/reels/voice-ai/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim), text: "Hello." } }) },
   { route: "app/api/reels/voice-script/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
+
+  // Cuts uploaded with their shots by library asset (cloud clips): Edit clips for any member who reaches the brand.
+  { route: "app/api/reels/clips/route.ts", method: "GET", name: "cloud clips", build: (victim) => ({ query: { ref: cloud(victim).cut } }) },
+  // The victim's own save is answered "cloud rendering is not set up" here (no render container in tests).
+  { route: "app/api/reels/clips/route.ts", method: "POST", name: "cloud clips, save an edit", build: (victim) => ({ body: { ref: cloud(victim).cut, clips: cloudShots(cloud(victim).asset) } }) },
+  { route: "app/api/reels/clips/route.ts", method: "POST", name: "cloud clips, back to the original", build: (victim) => ({ body: { ref: cloud(victim).cut, revert: true } }) },
+  {
+    route: "app/api/reels/clips/route.ts",
+    method: "POST",
+    name: "cloud clips, own cut naming their library video",
+    build: (victim, attacker) => ({ body: { ref: cloud(attacker).cut, clips: cloudShots(cloud(victim).asset) } }),
+    attackerMayPass: OWN_CUT_THEIR_ASSET,
+    skipOwnerControl: "the request names the attacker's cut",
+  },
+  {
+    route: "app/api/reels/route.ts",
+    method: "PATCH",
+    name: "cloud clips, notes pinned to clips",
+    build: (victim) => ({ body: { ref: cloud(victim).cut, action: "request_changes", clipNotes: [{ clip: 1, from: 0, to: 3, text: "taken over" }] } }),
+  },
+  { route: "app/api/reels/media/route.ts", method: "GET", name: "cloud clips, web copy of a shot", build: (victim) => ({ query: { ref: cloud(victim).cut, footage: "1", file: cloud(victim).asset } }) },
+  {
+    route: "app/api/reels/media/route.ts",
+    method: "GET",
+    name: "cloud clips, own cut naming their library video",
+    build: (victim, attacker) => ({ query: { ref: cloud(attacker).cut, footage: "1", file: cloud(victim).asset } }),
+    skipOwnerControl: "the request names the attacker's cut",
+  },
+  { route: "app/api/reels/thumb/route.ts", method: "GET", name: "cloud clips, a shot's thumbnail", build: (victim) => ({ query: { ref: cloud(victim).cut, file: cloud(victim).asset } }) },
+  {
+    route: "app/api/reels/thumb/route.ts",
+    method: "GET",
+    name: "cloud clips, own cut naming their library video",
+    build: (victim, attacker) => ({ query: { ref: cloud(attacker).cut, file: cloud(victim).asset } }),
+    skipOwnerControl: "the request names the attacker's cut",
+  },
+  {
+    route: "app/api/media/render/route.ts",
+    method: "POST",
+    name: "unsigned render callback swapping their cut's video",
+    // No session can open this route: without the render container's HMAC signature it is refused for everyone.
+    build: () => ({ body: { jobId: "00000000-0000-4000-8000-0000000000ae", kind: "render", ok: true, seconds: 6, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 1 } }),
+    skipOwnerControl: "the render container signs every callback; a signed-in user is not a way in (signed callbacks are tested in app/api/reels/__tests__/cloud-routes.test.ts)",
+  },
 ];

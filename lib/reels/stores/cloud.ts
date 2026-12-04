@@ -15,6 +15,8 @@
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ReelCut, ReelStage } from "@/lib/reels/store";
+import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
+import { hasCloudClips, renderState } from "@/lib/reels/cloud-clips";
 import { presignGet } from "@/lib/storage/r2";
 import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
 import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
@@ -59,9 +61,18 @@ export function effectiveStage(cut: Pick<ReelCut, "stage" | "postId">, states: M
   return state === "posted" ? "posted" : state === "gone" ? "final_review" : "scheduled";
 }
 
-/** The view of a row for the browser: no storage keys, no paths, no internal fields. */
-export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL): ReelCutView {
-  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, kind, slides, thumb: _thumb, ...rest } = row.cut;
+/** The library assets a cloud-clips cut plays (none for other cuts). */
+const cloudAssetIds = (row: ReelCutRow): string[] => (hasCloudClips(row.cut) ? [...new Set(row.cut.clips!.list.map((c) => c.assetId.toLowerCase()))] : []);
+
+/**
+ * The view of a row for the browser: no storage keys, no paths, no internal fields. `copies` is the web copy status of
+ * the assets a cloud-clips cut uses (missing means not ready).
+ */
+export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>): ReelCutView {
+  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, ...rest } = row.cut;
+  const cloudClips = hasCloudClips(row.cut);
+  const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
+  const render = cloudClips ? renderState(row.cut, new Date()) : { rendering: null, renderError: null };
   // Rows written before the local attachment existed may still carry these as top-level paths.
   const legacy = rest as Record<string, unknown>;
   delete legacy.edl;
@@ -80,8 +91,13 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     ref: row.id,
     version: row.version,
     local: cap.local,
-    clips: cap.clips,
-    edited: Boolean(local?.original),
+    clips: cap.clips || cloudClips,
+    cloudClips,
+    rendering: render.rendering,
+    renderError: render.renderError,
+    clipsReady: preparing === 0,
+    clipsPreparing: preparing,
+    edited: Boolean(local?.original) || Boolean(cloud?.original),
     recorded: Boolean(local?.voiceover),
     localOrigin: Boolean(local),
     cloudStale: Boolean(cloudStale?.preview || cloudStale?.final),
@@ -94,9 +110,16 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
   return view;
 }
 
+/** The web copy status of every asset these rows' cloud clips use (one query; rows of one brand). */
+async function copiesOf(rows: ReelCutRow[]): Promise<Map<string, WebCopyStatus>> {
+  const ids = [...new Set(rows.flatMap(cloudAssetIds))];
+  if (ids.length === 0) return new Map();
+  return webCopyStatuses(ids, { workspaceId: rows[0].workspaceId, brandId: rows[0].brandId });
+}
+
 /** The view with this server's capability for the caller. */
-export async function viewOf(row: ReelCutRow, slug: string, admin: boolean, stage?: ReelStage, seen?: Map<string, Promise<boolean>>): Promise<ReelCutView> {
-  return toView(row, slug, stage, await capabilityOf(row, admin, seen));
+export async function viewOf(row: ReelCutRow, slug: string, admin: boolean, stage?: ReelStage, seen?: Map<string, Promise<boolean>>, copies?: Map<string, WebCopyStatus>): Promise<ReelCutView> {
+  return toView(row, slug, stage, await capabilityOf(row, admin, seen), copies ?? (await copiesOf([row])));
 }
 
 /** If the cut's post was taken off the calendar, put it back in Final review (inside the caller's transaction). */
@@ -118,7 +141,8 @@ export async function listUploadedCuts(scope: CutScope, admin = false): Promise<
     .limit(500);
   const states = await postStates(scope.brandId, rows.map((r) => r.cut.postId ?? ""));
   const seen = new Map<string, Promise<boolean>>();
-  return Promise.all(rows.map((r) => viewOf(r, scope.slug, admin, effectiveStage(r.cut, states), seen)));
+  const copies = await copiesOf(rows);
+  return Promise.all(rows.map((r) => viewOf(r, scope.slug, admin, effectiveStage(r.cut, states), seen, copies)));
 }
 
 export async function getUploadedRow(scope: Pick<CutScope, "brandId" | "workspaceId">, ref: string): Promise<ReelCutRow | null> {

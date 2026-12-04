@@ -10,6 +10,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -552,9 +553,25 @@ export const assets = pgTable("assets", {
    * it found anyone. Older than a person's photo_updated_at means it should look again. drizzle/0025.
    */
   peopleMatchedAt: timestamp("people_matched_at", { withTimezone: true }),
+  /**
+   * A video's small web-playable copy (H.264, long edge 960, keyframe every 15 frames), made by the render container
+   * for the Reels clip editor (lib/assets/web-copy.ts). The key is derived from the asset (lib/storage/keys.ts
+   * buildWebCopyKey) and never leaves the server (lib/assets/columns.ts keeps these out of responses). drizzle/0028.
+   */
+  webCopyKey: text("web_copy_key"),
+  /** none, pending, ready or failed. */
+  webCopyStatus: text("web_copy_status").notNull().default("none"),
+  /** The proxy job in flight; the worker's callback must name it. */
+  webCopyJobId: text("web_copy_job_id"),
+  webCopyRequestedAt: timestamp("web_copy_requested_at", { withTimezone: true }),
+  webCopyError: text("web_copy_error"),
+  webCopySizeBytes: integer("web_copy_size_bytes"),
+  /** What the container reported it spent making the copy (the owner measures real per-job cost). */
+  webCopyComputeSeconds: real("web_copy_compute_seconds"),
 }, (t) => [
   uniqueIndex("assets_media_object_unique").on(t.mediaObjectId),
   uniqueIndex("assets_describe_job_unique").on(t.describeJobId),
+  uniqueIndex("assets_web_copy_job_unique").on(t.webCopyJobId),
   uniqueIndex("assets_brand_source_path_unique").on(t.brandId, t.sourcePath),
   index("assets_brand_event_idx").on(t.brandId, t.eventId),
   index("assets_brand_captured_idx").on(t.brandId, t.capturedAt),

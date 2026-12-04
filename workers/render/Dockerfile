@@ -1,0 +1,25 @@
+# The render container: Node (runs container/server.ts with its built-in type stripping) and Debian's ffmpeg.
+# Built for linux/amd64 by `wrangler deploy`.
+FROM node:24-bookworm-slim
+
+# The checks fail the image build, not a job, if this ffmpeg cannot read iPhone HEVC over https, tonemap HDR
+# (zscale, tonemap), or encode H.264 and AAC.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && ffmpeg -hide_banner -decoders | grep -qw hevc \
+ && ffmpeg -hide_banner -protocols | grep -qw https \
+ && ffmpeg -hide_banner -filters | grep -qw zscale \
+ && ffmpeg -hide_banner -filters | grep -qw tonemap \
+ && ffmpeg -hide_banner -encoders | grep -qw libx264 \
+ && ffmpeg -hide_banner -encoders | grep -qw aac
+
+WORKDIR /app
+COPY package.json ./
+COPY src/contract.ts src/plan.ts ./src/
+COPY container/server.ts container/jobs.ts container/exec.ts ./container/
+
+ENV NODE_ENV=production PORT=8080
+EXPOSE 8080
+USER node
+CMD ["node", "container/server.ts"]
