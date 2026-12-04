@@ -137,6 +137,9 @@ describe("coverage", () => {
       // The editor skill's versions belong to the platform, not to any workspace: platform admin only
       // (app/api/admin/skill), and every workspace's jobs run on the current set.
       "editor_skill_versions",
+      // A person's tag on an asset: it joins an asset and a person of the same brand (lib/assets/people.ts only ever makes
+      // one when both belong to the brand the caller was checked against), and is reached through either of them.
+      "asset_people",
       // Platform-wide settings (the fallback raw clip retention); no route writes them today, and each
       // brand's own choice lives on brands.settings_json (app/api/brands/[id]/storage).
       "platform_settings",

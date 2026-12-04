@@ -11,6 +11,7 @@ import {
 } from "@/app/(brand)/assets/filters";
 import { OptionSelect } from "@/components/ui/option-select";
 import { KIND_LABEL } from "./kind-icon";
+import { useBrandPeople } from "./people-types";
 import type { AssetFacets } from "./use-asset-library";
 
 const SORT_LABEL: Record<AssetSort, string> = { newest: "Newest first", oldest: "Oldest first", event: "By event", captured: "Capture date" };
@@ -73,6 +74,7 @@ function TagAgainButton({ brandId }: { brandId: string }) {
 /** Result count, sort, and the active filters as removable chips. */
 export function AssetFilterBar({ filters, facets, onChange, onClear, brandId, total, shown, loading }: Props) {
   const without = <T,>(list: T[], v: T) => list.filter((x) => x !== v);
+  const people = useBrandPeople(filters.personIds.length > 0 ? brandId : undefined);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -102,6 +104,9 @@ export function AssetFilterBar({ filters, facets, onChange, onClear, brandId, to
           {filters.picked && <Chip label="My picks" onRemove={() => onChange({ picked: false })} />}
           {filters.eventIds.map((id) => (
             <Chip key={`e-${id}`} label={(facets?.available?.events ?? facets?.events)?.find((e) => e.id === id)?.name ?? "Event"} onRemove={() => onChange({ eventIds: without(filters.eventIds, id) })} />
+          ))}
+          {filters.personIds.map((id) => (
+            <Chip key={`p-${id}`} label={people.data?.find((p) => p.id === id)?.name ?? "Person"} onRemove={() => onChange({ personIds: without(filters.personIds, id) })} />
           ))}
           {filters.clients.map((v) => (
             <Chip key={`c-${v}`} label={v} onRemove={() => onChange({ clients: without(filters.clients, v) })} />
