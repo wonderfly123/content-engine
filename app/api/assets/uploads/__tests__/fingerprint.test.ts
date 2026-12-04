@@ -70,7 +70,7 @@ vi.mock("@/lib/assets/camera-make", async () => ({
   makeFromPhotoUrl: vi.fn(async () => h.make),
   makeFromVideo: vi.fn(async () => h.make),
 }));
-vi.mock("@/lib/credentials/store", () => ({ getCredential: async () => null }));
+vi.mock("@/lib/credentials/store", () => ({ getCredential: async () => null, getCredentialState: async () => null }));
 vi.mock("@/lib/assets/pictures", async () => {
   const actual = await vi.importActual<typeof import("@/lib/assets/pictures")>("@/lib/assets/pictures");
   return {

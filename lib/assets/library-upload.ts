@@ -34,10 +34,10 @@ import { orientationOf } from "@/lib/assets/vocab";
 import { checkHashes } from "@/lib/assets/content-hash";
 import { forgetDeletedImportHashes } from "@/lib/assets/import-skip";
 import { MD5_PATTERN, normaliseMd5 } from "@/lib/assets/md5";
-import { getCredential } from "@/lib/credentials/store";
+import { anthropicKeyFor, recordIfPlatform } from "@/lib/credentials/platform";
 import { fillEventFacts } from "@/lib/assets/events";
 import { vocabularyFor } from "@/lib/assets/tag-vocabulary";
-import { normaliseTag } from "@/lib/assets/tagging";
+import { normaliseTag, TAG_MODEL } from "@/lib/assets/tagging";
 import { eventTypeValues } from "@/lib/assets/vocab";
 import { assetKindValues } from "@/lib/db/enums";
 import { db, schema } from "@/lib/db";
@@ -377,10 +377,12 @@ export async function detectSourceInBackground(t: Pick<UploadToken, "a" | "k">, 
 }
 
 async function eventFactsInBackground(workspaceId: string, event: { id: string; name: string }): Promise<void> {
-  const key = await getCredential(workspaceId, "anthropic").catch(() => null);
+  const resolved = await anthropicKeyFor(workspaceId, "asset_tagging").catch(() => null);
+  const key = resolved?.key;
   if (!key) return;
   const [brand] = await db.select({ name: schema.brands.name }).from(schema.brands).innerJoin(schema.assetEvents, eq(schema.assetEvents.brandId, schema.brands.id)).where(eq(schema.assetEvents.id, event.id)).limit(1);
   const out = await tagEventFacts(key, event.name, brand?.name ?? null);
+  await recordIfPlatform(resolved, { workspaceId, purpose: "asset_tagging", model: TAG_MODEL, inputTokens: out.usage.inputTokens, outputTokens: out.usage.outputTokens });
   if (out.ok) await fillEventFacts(event.id, { client: out.facts.client, eventType: out.facts.eventType });
 }
 

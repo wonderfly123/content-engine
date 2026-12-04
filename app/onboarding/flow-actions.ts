@@ -15,7 +15,8 @@ import { listCredentials } from "@/lib/credentials/store";
 import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
 import type { Persona, Voice } from "@/lib/db/types";
-import { FLOW_VERSION, flowStateOf, slugFromName } from "@/lib/onboarding/flow";
+import { platformCovers } from "@/lib/credentials/platform";
+import { FLOW_VERSION, flowStateOf, skipConnectStep, slugFromName, stepAfterWelcome } from "@/lib/onboarding/flow";
 import { aboutSchema, reviewSchema, welcomeSchema, type AboutFormInput, type ReviewInput, type WelcomeInput } from "@/lib/onboarding/flow-schemas";
 import { logBrandEvent, updateFlowState } from "@/lib/onboarding/flow-store";
 import { supabaseEnv } from "@/lib/supabase/env";
@@ -66,7 +67,8 @@ export async function startOnboarding(input: WelcomeInput): Promise<FlowResult> 
 
   const anthropic = (await listCredentials(workspace.workspaceId)).find((c) => c.provider === "anthropic");
   const keyWorks = Boolean(anthropic?.connected && anthropic.status === "ok");
-  const next = keyWorks ? 3 : 2;
+  const platformCoversResearch = keyWorks ? false : await platformCovers(workspace.workspaceId, "brand_research").catch(() => false);
+  const next = stepAfterWelcome(skipConnectStep({ keyWorks, platformCoversResearch }));
 
   const [row] = await db
     .insert(brands)

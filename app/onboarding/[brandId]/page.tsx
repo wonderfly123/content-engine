@@ -4,7 +4,8 @@ import { tryBrand } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
 import { connectionsForCaller } from "@/lib/credentials/view";
-import { FLOW_STEP_COUNT, flowStateOf, resumeStep } from "@/lib/onboarding/flow";
+import { platformCovers } from "@/lib/credentials/platform";
+import { FLOW_STEP_COUNT, flowStateOf, resumeStep, skipConnectStep } from "@/lib/onboarding/flow";
 import { hasInstagramConnection } from "@/lib/onboarding/instagram-captions";
 import { reviewInitial } from "@/lib/onboarding/review-initial";
 import { StepIndicator } from "@/components/onboarding/step-indicator";
@@ -42,10 +43,13 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
   const connections = await connectionsForCaller();
   const anthropic = connections?.items.find((i) => i.provider === "anthropic");
   const keyWorks = Boolean(anthropic?.connected && anthropic.status === "ok");
+  // With no working key of their own, Nekter's platform key may run the research (lib/credentials/platform.ts).
+  const platformCoversResearch = keyWorks ? false : await platformCovers(access.workspaceId, "brand_research").catch(() => false);
+  const skipConnect = skipConnectStep({ keyWorks, platformCoversResearch });
 
   // How far they have got; a step further on than that cannot be opened by changing the address.
   let reached = resumeStep(state);
-  if (reached === 2 && keyWorks) reached = 3;
+  if (reached === 2 && skipConnect) reached = 3;
   const requested = Number.parseInt(stepParam ?? "", 10);
   let step = Number.isInteger(requested) ? Math.min(Math.max(requested, 2), reached) : reached;
 
@@ -55,7 +59,7 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
   } else if (step === 7) {
     step = 6;
   }
-  if (step === 2 && keyWorks) step = 3;
+  if (step === 2 && skipConnect) step = 3;
   if (step === 4 && !state.about?.summary) step = 3;
   if (step === 5 && !state.draft) step = 4;
   if (Number.isInteger(requested) && requested !== step) redirect(`/onboarding/${brand.id}?step=${step}`);
@@ -76,7 +80,7 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
 
   return (
     <div className="space-y-6">
-      <StepIndicator current={Math.min(step, FLOW_STEP_COUNT)} hidden={keyWorks && step !== 2 ? [2] : []} />
+      <StepIndicator current={Math.min(step, FLOW_STEP_COUNT)} hidden={skipConnect && step !== 2 ? [2] : []} />
       {step === 2 && connections && <ConnectClaude connections={connections} />}
       {step === 3 && (
         <AboutForm

@@ -4,7 +4,7 @@
  *                                already under way / finished.
  *   GET                        → where the research is: { status: "idle" | "running" | "done" | "failed", fallback? }
  *
- * The research (Claude with web fetch and web search on the workspace's own key) can take a minute
+ * The research (Claude with web fetch and web search on the workspace's own key, or the platform key while it has none) can take a minute
  * or more, so it never runs inside the request: it is handed to `after()`, which keeps the function
  * alive up to `maxDuration` once the response is sent, and the page polls GET.
  */

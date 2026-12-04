@@ -3,7 +3,8 @@ import { z } from "zod";
 import { cleanEventName } from "@/lib/assets/clean-name";
 import { RateLimiter } from "@/lib/assets/rate-limit";
 import { guard, requireBrand } from "@/lib/auth/workspace";
-import { getCredential } from "@/lib/credentials/store";
+import { TAG_MODEL } from "@/lib/assets/tagging";
+import { anthropicKeyFor, recordIfPlatform } from "@/lib/credentials/platform";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,7 @@ const limiter = new RateLimiter(30, 10 * 60_000);
 
 /**
  * POST /api/assets/events/clean-name { brandId, name } -> { name, client, eventType, changed, reason, source }
- * One small Haiku call with the workspace's own key (lib/assets/clean-name.ts). It only suggests; without a key, or if
+ * One small Haiku call with the workspace's own key, or the platform key while it has none (lib/credentials/platform.ts). It only suggests; without a key, or if
  * the call fails, the answer is the local tidy (source "local"). Never blocks an upload.
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
@@ -22,7 +23,8 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid_body", details: parsed.error.flatten() }, { status: 400 });
   if (!limiter.allow(access.user.userId)) return NextResponse.json({ error: "rate_limited", message: "Too many name checks; try again in a few minutes." }, { status: 429 });
-  const key = await getCredential(access.workspaceId, "anthropic").catch(() => null);
-  const { cleaned } = await cleanEventName(key, parsed.data.name, access.name);
+  const resolved = await anthropicKeyFor(access.workspaceId, "event_name").catch(() => null);
+  const { cleaned, usage } = await cleanEventName(resolved?.key ?? null, parsed.data.name, access.name);
+  await recordIfPlatform(resolved, { workspaceId: access.workspaceId, purpose: "event_name", model: TAG_MODEL, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens });
   return NextResponse.json(cleaned);
 });
