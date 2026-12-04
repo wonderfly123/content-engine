@@ -103,6 +103,7 @@ export const routes: RouteAttack[] = [
     build: () => ({ body: { id: "00000000-0000-4000-8000-000000000001", resolved: true } }),
     skipOwnerControl: ADMIN_ONLY,
   },
+  { route: "app/api/admin/platform-usage/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   { route: "app/api/admin/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 
   // Reels: every cut is a reel_cuts row named by `ref` and checked against the row's brand. With `brand`, any member
