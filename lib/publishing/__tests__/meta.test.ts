@@ -149,7 +149,7 @@ describe('MetaPublisher', () => {
       pub.publish({ ...reelPost }, [{ ...videoAsset, storage_url: '/Users/me/cut.mp4' }]),
     ).rejects.toMatchObject({ code: 'missing_config' });
     await expect(
-      pub.publish({ ...reelPost, format: 'carousel' }, [{ ...videoAsset }]),
+      pub.publish({ ...reelPost, format: 'pin' }, [{ ...videoAsset }]),
     ).rejects.toMatchObject({ code: 'not_implemented' });
 
     const noConn = new MetaPublisher({
@@ -157,6 +157,102 @@ describe('MetaPublisher', () => {
       httpClient: never, loadConnection: async () => null,
     });
     await expect(noConn.publish({ ...reelPost }, [{ ...videoAsset }])).rejects.toMatchObject({ code: 'missing_config' });
+  });
+
+  describe('pictures', () => {
+    const img = (n: number, extra: Record<string, unknown> = {}) => ({
+      brand_id: 'b',
+      kind: 'image' as const,
+      storage_url: `https://media.example.com/slide-${n}.jpg?sig=secret${n}`,
+      slot_index: n - 1,
+      role: 'primary' as const,
+      ...extra,
+    });
+    const carouselPost = { ...reelPost, format: 'carousel', caption: 'swipe' } as const;
+    const imagePost = { ...reelPost, format: 'image', caption: 'one' } as const;
+
+    function recorder(ids: string[], failAt?: number) {
+      const calls: Array<{ url: string; body: URLSearchParams }> = [];
+      const pub = reelPublisher(async (url, init) => {
+        const n = calls.length;
+        calls.push({ url, body: init?.body as URLSearchParams });
+        if (n === failAt) return new Response(JSON.stringify({ error: { message: 'bad image', code: 100 } }), { status: 400 });
+        return new Response(JSON.stringify({ id: ids[n] }), { status: 200 });
+      });
+      return { calls, pub };
+    }
+
+    it('creates one image container with image_url and caption for an image post', async () => {
+      const { calls, pub } = recorder(['img-1']);
+      const result = await pub.publish({ ...imagePost }, [img(1)]);
+      expect(result).toEqual({ externalId: '', url: '', pending: true, containerId: 'img-1' });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url).toMatch(/\/ig-1\/media$/);
+      expect(calls[0].body.get('image_url')).toBe(img(1).storage_url);
+      expect(calls[0].body.get('caption')).toBe('one');
+      expect(calls[0].body.get('access_token')).toBe('tok');
+      expect(calls[0].body.has('media_type')).toBe(false);
+      expect(calls[0].body.has('is_carousel_item')).toBe(false);
+    });
+
+    it('creates a child per image in slot order, then the CAROUSEL parent with children and caption', async () => {
+      const { calls, pub } = recorder(['c1', 'c2', 'c3', 'parent']);
+      // Handed over out of order: the publisher orders by slot_index.
+      const result = await pub.publish({ ...carouselPost }, [img(3), img(1), img(2)]);
+      expect(result).toEqual({ externalId: '', url: '', pending: true, containerId: 'parent' });
+      expect(calls).toHaveLength(4);
+      expect(calls.slice(0, 3).map((c) => c.body.get('image_url'))).toEqual([1, 2, 3].map((n) => img(n).storage_url));
+      for (const c of calls.slice(0, 3)) {
+        expect(c.body.get('is_carousel_item')).toBe('true');
+        expect(c.body.has('caption')).toBe(false);
+        expect(c.body.has('media_type')).toBe(false);
+      }
+      const parent = calls[3].body;
+      expect(calls[3].url).toMatch(/\/ig-1\/media$/);
+      expect(parent.get('media_type')).toBe('CAROUSEL');
+      expect(parent.get('children')).toBe('c1,c2,c3');
+      expect(parent.get('caption')).toBe('swipe');
+      expect(parent.has('image_url')).toBe(false);
+    });
+
+    it('refuses bad picture sets before any HTTP call', async () => {
+      const { calls, pub } = recorder([]);
+      const eleven = Array.from({ length: 11 }, (_, i) => img(i + 1));
+      await expect(pub.publish({ ...carouselPost }, [img(1)])).rejects.toMatchObject({ code: 'missing_config', message: expect.stringMatching(/2 to 10/) });
+      await expect(pub.publish({ ...carouselPost }, eleven)).rejects.toMatchObject({ code: 'missing_config' });
+      await expect(pub.publish({ ...carouselPost }, [img(1), { ...videoAsset, slot_index: 1 }])).rejects.toMatchObject({ message: expect.stringMatching(/not an image/) });
+      await expect(pub.publish({ ...carouselPost }, [img(1), img(2, { storage_url: 'http://media.example.com/x.jpg' })])).rejects.toMatchObject({ message: expect.stringMatching(/Image 2/) });
+      await expect(pub.publish({ ...carouselPost }, [img(1), img(2, { storage_url: 'r2://ws/key.jpg' })])).rejects.toMatchObject({ code: 'missing_config' });
+      await expect(pub.publish({ ...imagePost }, [])).rejects.toMatchObject({ code: 'missing_config' });
+      await expect(pub.publish({ ...imagePost }, [{ ...videoAsset }])).rejects.toMatchObject({ message: expect.stringMatching(/not an image/) });
+      expect(calls).toHaveLength(0);
+    });
+
+    it('stops at a failing child, names the slide, and never creates the parent', async () => {
+      const { calls, pub } = recorder(['c1', 'c2', 'c3', 'parent'], 1);
+      await expect(pub.publish({ ...carouselPost }, [img(1), img(2), img(3)])).rejects.toMatchObject({
+        code: 'api_error',
+        message: expect.stringMatching(/slide 2 of 3.*bad image/),
+      });
+      expect(calls).toHaveLength(2);
+      expect(calls.some((c) => c.body.get('media_type') === 'CAROUSEL')).toBe(false);
+    });
+
+    it('never puts the access token or a signed image URL in an error message', async () => {
+      const { pub } = recorder(['c1'], 0);
+      const err = await pub.publish({ ...carouselPost }, [img(1), img(2)]).catch((e: Error) => e);
+      expect(String((err as Error).message)).not.toMatch(/tok|secret1/);
+    });
+
+    it('keeps not_implemented for Facebook and for non-picture formats on other channels', async () => {
+      const never = async () => { throw new Error('must not call the network'); };
+      const fb = new MetaPublisher({
+        channel: 'facebook', appId: 'a', appSecret: 'b', redirectUri: 'c',
+        httpClient: never, loadConnection: async () => ({ ...connection, channel: 'facebook' }),
+      });
+      await expect(fb.publish({ ...carouselPost, channel: 'facebook' }, [img(1), img(2)])).rejects.toMatchObject({ code: 'not_implemented' });
+      await expect(fb.publish({ ...imagePost, channel: 'facebook' }, [img(1)])).rejects.toMatchObject({ code: 'not_implemented' });
+    });
   });
 
   it('fetchAnalytics / refreshToken require an access_token on the connection', async () => {

@@ -147,3 +147,10 @@ export function LazyVideo({ src }: { src: string }) {
   if (!loaded) return <div ref={ref} className="aspect-[9/16] w-full rounded-md bg-black" />;
   return <video src={src} muted playsInline preload="metadata" className="aspect-[9/16] w-full rounded-md bg-black object-cover" />;
 }
+
+/** A picture piece's tile picture, in the video tile's 9:16 shape: `thumb` first, the first slide if that fails. Not cropped. */
+export function LazyPicture({ thumb, fallback, alt }: { thumb: string; fallback: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={failed ? fallback : thumb} alt={alt} loading="lazy" draggable={false} onError={() => { if (!failed) setFailed(true); }} className="aspect-[9/16] w-full rounded-md bg-black object-contain" />;
+}

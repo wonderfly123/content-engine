@@ -19,7 +19,7 @@ import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
 import { hasCloudClips, renderState } from "@/lib/reels/cloud-clips";
 import { presignGet } from "@/lib/storage/r2";
 import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
-import type { CutScope, MediaFile, ReelCutView, UploadedCut } from "./types";
+import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
 
 const { posts, reelCuts } = schema;
 
@@ -69,7 +69,7 @@ const cloudAssetIds = (row: ReelCutRow): string[] => (hasCloudClips(row.cut) ? [
  * the assets a cloud-clips cut uses (missing means not ready).
  */
 export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>): ReelCutView {
-  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, ...rest } = row.cut;
+  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, ...rest } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
   const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
   const render = cloudClips ? renderState(row.cut, new Date()) : { rendering: null, renderError: null };
@@ -82,6 +82,8 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     ...rest,
     id: row.cutId,
     preview: "preview",
+    kind: kind ?? "video",
+    slides: (slides ?? []).map((s) => s.file),
     ...(final ? { final: "final" } : {}),
     stage: stage ?? row.cut.stage,
     job: row.job,
@@ -189,9 +191,22 @@ export async function removeUploadedCut(scope: CutScope, ref: string, allowed: r
   });
 }
 
-/** A short-lived link to the cut's preview or finished file on R2; null when the cut has no such file. */
-export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile): Promise<string | null> {
+/** Whether `file` names a picture of a picture piece (slide-01.jpg ... slide-10.jpg or thumb.jpg), as opposed to a video file. */
+export const isPictureFile = (file: string): boolean => SLIDE_FILE.test(file) || file === THUMB_FILE;
+
+/**
+ * A short-lived link to the cut's preview or finished file on R2; null when the cut has no such file. For a picture
+ * piece `file` may also be one of its slide names or `thumb.jpg`: the key is read from the row's own `slides` /
+ * `thumb`, never built from the request, so a name the row does not have (and any picture name on a video row) is null.
+ */
+export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile | string): Promise<string | null> {
   const row = await getUploadedRow(scope, ref);
-  const key = file === "final" ? row?.cut.final : row?.cut.preview;
+  if (!row) return null;
+  if (isPictureFile(file)) {
+    if (!isPictureKind(row.cut.kind)) return null;
+    const key = file === THUMB_FILE ? row.cut.thumb?.key : row.cut.slides?.find((s) => s.file === file)?.key;
+    return key ? presignGet(key, MEDIA_LINK_SECONDS) : null;
+  }
+  const key = file === "final" ? row.cut.final : file === "preview" ? row.cut.preview : undefined;
   return key ? presignGet(key, MEDIA_LINK_SECONDS) : null;
 }

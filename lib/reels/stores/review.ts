@@ -25,7 +25,7 @@ import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook
 import { resolveInCuts } from "@/lib/reels/store";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
-import type { CloudClip, CutScope, ReelCutView } from "./types";
+import { isPictureKind, type CloudClip, type CutScope, type ReelCutView } from "./types";
 
 /** The refusals for actions a cut cannot offer here (no local files, or no clip list, on this server). */
 export const NEEDS_LOCAL = {
@@ -34,6 +34,8 @@ export const NEEDS_LOCAL = {
   voice: "A voice-over cannot be added to this cut here: its files are not on this computer. Send it back with a note instead.",
   hook: "Opening text cannot be changed for this cut here: its files are not on this computer. Send it back with a note instead.",
   thumb: "This cut has no clips to show here.",
+  pictureClips: "Notes pinned to clips are not available for a carousel or picture post. Use the overall note.",
+  pictureEdit: "A carousel or picture post has no video, so it cannot be trimmed and takes no voice-over or opening text. Accept it as it is, or send it back with a note.",
   files: "This cut's files are not on this computer.",
 } as const;
 
@@ -66,6 +68,7 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
   if (input.action === "request_changes" && input.clipNotes?.length) {
     const row = await getUploadedRow(scope, ref);
     if (!row) throw new Error("cut not found");
+    if (isPictureKind(row.cut.kind)) throw new Error(NEEDS_LOCAL.pictureClips);
     if (hasCloudClips(row.cut)) {
       if (liveRender(row.cut, new Date())) throw new Error(RENDERING_NOW);
       pinnedCloud = row.cut.clips!.list;
@@ -151,6 +154,8 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   if (!row) throw new Error("cut not found");
   // "voiceover" is the old separate recording stage; cuts left there are accepted the same way.
   if (!inFirstReview(row.cut.stage)) throw new Error("this cut is not waiting for review");
+  // A picture piece has nothing for the editor to do: any trim, recording or opening text that was sent is refused, and accepting it moves it straight to Final review.
+  if (isPictureKind(row.cut.kind)) return acceptPicture(scope, ref, input, admin);
   // A saved clip edit is rendering: the video is about to change, so it cannot be accepted yet.
   if (liveRender(row.cut, new Date())) throw new Error(RENDERING_NOW);
   const cap = await capabilityOf(row, admin);
@@ -186,6 +191,17 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
     delete c.clipNotes;
     const editorWork = voice || Boolean(keep) || hook !== (c.hookBurned ?? "") || placementChanged || !c.final;
     c.stage = editorWork ? "editing" : "final_review";
+  }, admin);
+}
+
+async function acceptPicture(scope: CutScope, ref: string, input: AcceptInput, admin: boolean): Promise<ReelCutView> {
+  if (input.keep || input.voice || input.audio || input.hook.trim() || input.placement) throw new Error(NEEDS_LOCAL.pictureEdit);
+  return updateUploadedCut(scope, ref, (c) => {
+    if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
+    c.changesRequested = false;
+    c.note = "";
+    delete c.clipNotes;
+    c.stage = "final_review";
   }, admin);
 }
 

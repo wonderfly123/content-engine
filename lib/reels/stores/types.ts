@@ -31,6 +31,33 @@ export interface CutScope {
 export const MEDIA_FILES = ["preview", "final"] as const;
 export type MediaFile = (typeof MEDIA_FILES)[number];
 
+/**
+ * What a row in review is. A row with no `kind` is a video (every row made before pictures existed).
+ * `image` is a single picture post (exactly one slide); `carousel` has two or more. The kind of a row never changes.
+ */
+export const PIECE_KINDS = ["video", "carousel", "image"] as const;
+export type PieceKind = (typeof PIECE_KINDS)[number];
+export type PictureKind = Exclude<PieceKind, "video">;
+/** Instagram's API takes at most 10 pictures in one carousel. */
+export const MAX_SLIDES = 10;
+export const kindForSlides = (count: number): PictureKind => (count === 1 ? "image" : "carousel");
+export const isPictureKind = (kind: PieceKind | undefined): kind is PictureKind => kind === "carousel" || kind === "image";
+/** slide-01.jpg ... slide-10.jpg: the only slide names there are. */
+export const slideFile = (index: number): string => `slide-${String(index + 1).padStart(2, "0")}.jpg`;
+export const SLIDE_FILE = /^slide-(0[1-9]|10)\.jpg$/;
+export const THUMB_FILE = "thumb.jpg";
+
+/** One picture of a carousel or single picture post, as stored on the row. `key` never leaves the server. */
+export interface SlideFile {
+  file: string;
+  key: string;
+  sizeBytes: number;
+  /** The media_objects row that counts it against the workspace's storage. */
+  mediaId: string | null;
+  width: number;
+  height: number;
+}
+
 /** A local file as it was when last uploaded to R2: a sync compares these to see whether the file changed. */
 export interface FileStamp {
   path: string;
@@ -129,12 +156,22 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   music?: StoredCutMusic | null;
   local?: LocalFiles;
   cloudStale?: CloudStale;
+  /** Absent on a video. On a picture piece `seconds` is 0, `mode` is "music", and `preview` and `final` hold the first slide's key. */
+  kind?: PieceKind;
+  /** A picture piece's pictures, in the order people swipe. */
+  slides?: SlideFile[];
+  /** A picture piece's small picture for lists. */
+  thumb?: { key: string; mediaId: string | null };
   /** The cut's shots by library asset, when it was uploaded with them. */
   clips?: CloudClips;
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips"> {
+export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb"> {
+  /** video, carousel or image. */
+  kind: PieceKind;
+  /** A picture piece's slide file names in order (slide-01.jpg, ...), each readable through /api/reels/media; empty for a video. */
+  slides: string[];
   job: string;
   brand: string;
   /** The `reel_cuts` row id: every request about the cut names it. */
@@ -184,6 +221,11 @@ export interface PendingUpload {
   caption: string;
   coverAt: number | null;
   music: StoredCutMusic | null;
+  /** Absent for a video upload. A picture upload: `key` is the first slide's key and `sizeBytes` the total of the slides. */
+  kind?: PictureKind;
+  /** A picture upload's slides as declared at start, in order. */
+  slides?: { file: string; key: string; sizeBytes: number }[];
+  thumbKey?: string;
   /** Opening-line drafts sent with the upload (kept for reference). Absent on uploads started before they were kept. */
   hookOptions?: string[];
   /** The sound bed declared at start, uploaded next to the video; checked and kept (with a clip list) at finish. */
@@ -196,4 +238,7 @@ export interface CutVersion {
   key: string;
   mediaId: string | null;
   replacedAt: string;
+  /** A picture piece's earlier slides (the files stay on R2). */
+  slides?: SlideFile[];
+  thumb?: { key: string; mediaId: string | null };
 }

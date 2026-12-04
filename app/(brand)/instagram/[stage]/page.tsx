@@ -9,8 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CutLane, LazyVideo } from "@/components/reels/cut-lane";
+import { CutLane, LazyPicture, LazyVideo } from "@/components/reels/cut-lane";
 import { FinalReview, Scheduled } from "@/components/reels/final-review";
+import { PictureFinal, PictureScheduled } from "@/components/reels/picture-final";
+import { PictureReview } from "@/components/reels/picture-review";
+import { isPicture, pictureSubtitle, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
+import { SlideViewer } from "@/components/reels/slide-viewer";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
 import { Player, Split, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
@@ -20,8 +24,8 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 // member who reaches the brand. What a cut offers here (voice-over, opening text, Edit clips) follows its flags.
 const STAGES = {
   // "voiceover" is the old separate recording stage; cuts left there finish in the same combined step.
-  cuts: { title: "Review and edit", blurb: "Watch each cut and trim it if needed, or send it back with a note. Where offered, add a voice-over or choose none and pick the opening text. Then accept.", show: ["cut_review", "voiceover"] },
-  final: { title: "Final review", blurb: "Finished videos. Confirm the cover and caption, then pick a time to put them on the calendar.", show: ["final_review", "editing", "scheduled"] },
+  cuts: { title: "Review and edit", blurb: "Look at each cut or post and send it back with a note if it needs changes. For videos you can also trim, add a voice-over or choose none, and pick the opening text. Then accept.", show: ["cut_review", "voiceover"] },
+  final: { title: "Final review", blurb: "Finished posts. Confirm the caption (and the cover, for a video), then pick a time to put them on the calendar.", show: ["final_review", "editing", "scheduled"] },
 } as const;
 type StageKey = keyof typeof STAGES;
 
@@ -29,6 +33,8 @@ const TILE_ACTION: Record<string, string> = { cut_review: "Review and edit", voi
 const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.stage === "voiceover";
 const modeLabel = (cut: ReelCutView) => (cut.mode === "voice" ? "voice-over" : "no voice-over");
 // A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
+// What a tile or dialog says under the title: seconds and voice-over for a video, the picture count for a carousel or single picture.
+const subtitle = (cut: ReelCutView) => (isPicture(cut) ? pictureSubtitle(cut) : `${cut.seconds}s${versionLabel(cut)}${inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}`);
 const versionLabel = (cut: ReelCutView) => (!cut.localOrigin && cut.version > 1 ? ` · v${cut.version}` : "");
 
 /** What the editor is working on for a cut that was accepted and handed over. */
@@ -84,7 +90,7 @@ export default function InstagramPipelinePage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
       <header>
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Review Pipeline · Instagram Reels</p>
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Review Pipeline · Instagram</p>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
         <p className="text-sm text-muted-foreground">{stage.blurb}</p>
         {withEditor > 0 && <p className="mt-1 text-sm text-muted-foreground">{withEditor} sent back and with the editor. {withEditor > 1 ? "They return" : "It returns"} here when the changes are made.</p>}
@@ -94,7 +100,7 @@ export default function InstagramPipelinePage() {
       {!isLoading && cuts.length === 0 && (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            Nothing here for {brand?.name ?? "this brand"} yet. Cuts show up here when they are sent for review.
+            Nothing here for {brand?.name ?? "this brand"} yet. Cuts and posts show up here when they are sent for review.
           </CardContent>
         </Card>
       )}
@@ -109,15 +115,17 @@ export default function InstagramPipelinePage() {
           <Card className="overflow-hidden">
             <CardContent className="flex flex-col gap-2 p-3">
               <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="relative block w-full" aria-label={`Open ${cut.title}`}>
-                <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />
+                {isPicture(cut)
+                  ? <LazyPicture thumb={slideUrl(cut, THUMB_NAME)} fallback={slideUrl(cut, cut.slides[0] ?? "slide-01.jpg")} alt={`${cut.title}: ${pictureSubtitle(cut)}`} />
+                  : <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />}
                 {/* The editor marked this cut for the reviewer's own voice and none is recorded yet. */}
-                {inFirstReview(cut) && cut.mode === "voice" && !cut.recorded && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
+                {!isPicture(cut) && inFirstReview(cut) && cut.mode === "voice" && !cut.recorded && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
                 {cut.rendering && <Badge variant="outline" className="absolute left-2 top-2 bg-background/80">Rendering your edit</Badge>}
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{cut.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{cut.seconds}s{versionLabel(cut)}{inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}</p>
+                  <p className="truncate text-xs text-muted-foreground">{subtitle(cut)}</p>
                 </div>
                 <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Expand ${cut.title}`}>
                   <Maximize2 className="h-4 w-4" aria-hidden="true" />
@@ -136,17 +144,23 @@ export default function InstagramPipelinePage() {
             <>
               <DialogHeader>
                 <DialogTitle>{openCut.title}</DialogTitle>
-                <DialogDescription>{openCut.job} · {openCut.seconds}s{versionLabel(openCut)}{inFirstReview(openCut) ? "" : ` · ${modeLabel(openCut)}`}</DialogDescription>
+                <DialogDescription>{openCut.job} · {subtitle(openCut)}</DialogDescription>
               </DialogHeader>
-              {inFirstReview(openCut) && <ReviewAndEdit key={keyOf(openCut)} cut={openCut} onDone={refresh} />}
-              {openCut.stage === "final_review" && <FinalReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />}
+              {inFirstReview(openCut) && (isPicture(openCut)
+                ? <PictureReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />
+                : <ReviewAndEdit key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
+              {openCut.stage === "final_review" && (isPicture(openCut)
+                ? <PictureFinal key={keyOf(openCut)} cut={openCut} onDone={refresh} />
+                : <FinalReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
               {openCut.stage === "editing" && (
-                <Split video={<Player cut={openCut} file={openCut.preview} />}>
+                <Split video={isPicture(openCut) ? <SlideViewer cut={openCut} /> : <Player cut={openCut} file={openCut.preview} />}>
                   <Badge variant="outline" className="w-fit">With the editor</Badge>
                   <p className="text-sm text-muted-foreground">{editorStatus(openCut)}</p>
                 </Split>
               )}
-              {openCut.stage === "scheduled" && <Scheduled key={keyOf(openCut)} cut={openCut} onDone={refresh} />}
+              {openCut.stage === "scheduled" && (isPicture(openCut)
+                ? <PictureScheduled key={keyOf(openCut)} cut={openCut} onDone={refresh} />
+                : <Scheduled key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
             </>
           )}
         </DialogContent>

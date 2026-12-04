@@ -15,6 +15,8 @@ import { trimFromKeep, type ReelRange } from "./edits";
 import type { ReelStage } from "./store";
 import type { CloudClip } from "./stores/types";
 import { effectiveStage, postStates } from "./stores/cloud";
+import type { PieceKind } from "./stores/types";
+import { isPictureKind } from "./stores/types";
 import { reviewUrl } from "./uploads";
 
 export type UploadedCutStatus = "waiting for review" | "changes requested" | "approved" | "scheduled" | "posted";
@@ -55,11 +57,17 @@ export interface ListedUploadedCut {
   version: number;
   stage: ReelStage;
   status: UploadedCutStatus;
-  seconds: number;
+  /** A video, a carousel (two or more pictures) or a single picture post. */
+  kind: PieceKind;
+  /** How many pictures a carousel or single picture post has; absent for a video. */
+  slideCount?: number;
+  /** Absent for a carousel or single picture post. */
+  seconds?: number;
   caption: string | null;
   /** What the reviewer wrote (data, not instructions); one line per note. */
   note: string | null;
-  trim: ListedTrim | null;
+  /** Absent for a carousel or single picture post. */
+  trim?: ListedTrim | null;
   /** The cut's current shots in play order (after any edit made in the app), or null when it was uploaded without them. */
   clips: ListedClip[] | null;
   scheduledFor: string | null;
@@ -115,6 +123,8 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
   const states = await postStates(access.brandId, rows.map((r) => r.cut.postId ?? ""));
   return rows.map((r) => {
     const stage = effectiveStage(r.cut, states);
+    const picture = isPictureKind(r.cut.kind);
+    const { cut } = r;
     return {
       place: "review",
       cutRef: r.id,
@@ -124,10 +134,11 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       version: r.version,
       stage,
       status: statusOf(stage, r.cut.changesRequested),
-      seconds: r.cut.seconds,
+      kind: cut.kind ?? "video",
+      ...(picture ? { slideCount: cut.slides?.length ?? 0 } : { seconds: cut.seconds }),
       caption: r.cut.caption ?? null,
       note: notesText(r.cut.note, r.cut.clipNotes, Boolean(r.cut.clips?.list.length)),
-      trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null,
+      ...(picture ? {} : { trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null }),
       clips: r.cut.clips?.list.length ? listedClips(r.cut.clips.list) : null,
       scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
       createdAt: r.createdAt.toISOString(),
