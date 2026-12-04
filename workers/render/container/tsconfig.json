@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["*.ts", "../src/contract.ts", "../src/plan.ts", "../test/local-e2e.ts"]
+  "include": ["*.ts", "../src/contract.ts", "../src/plan.ts", "../src/text.ts", "../test/local-e2e.ts"]
 }

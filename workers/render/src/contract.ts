@@ -32,12 +32,28 @@ export interface Output {
   contentType: "video/mp4";
 }
 
+/** Opening text burned into the first seconds of the cut, in the fixed house look (src/text.ts). */
+export interface RenderText {
+  /** 1 to 120 characters after trimming; "\n" is a hard line break, no other control character. */
+  value: string;
+  /** The text shows from 0 until this many seconds into the cut (0.5 to 10, capped to the cut's length). */
+  seconds: number;
+  /** Centre of the text block as a percentage of the frame width (10 to 90). */
+  x: number;
+  /** Centre of the text block as a percentage of the frame height (5 to 95). */
+  y: number;
+}
+
 export interface RenderJob {
   kind: "render";
   jobId: string;
   clips: RenderClip[];
   /** The bed: the audio of this file from 0, trimmed or padded with silence to the video length. */
   audio: { url: string } | null;
+  /** Opening text, or null for none. */
+  text: RenderText | null;
+  /** A recorded voice-over (audio only) that plays from 0 over the bed, or null for none. */
+  voice: { url: string } | null;
   output: Output;
   callbackUrl: string;
 }
@@ -57,6 +73,9 @@ export const MAX_URL_CHARS = 4096;
 /** 200 clips with 4 KiB links is about 850 KB, inside a Durable Object's 2 MB value limit. */
 export const MAX_BODY_CHARS = 1024 * 1024;
 export const MAX_SPEED = 2000;
+export const TEXT_MAX_CHARS = 120;
+export const TEXT_MIN_SECONDS = 0.5;
+export const TEXT_MAX_SECONDS = 10;
 /** Seconds; no source in a library is longer than a day. */
 const MAX_SOURCE_SECONDS = 86_400;
 
@@ -112,6 +131,22 @@ function validClip(v: unknown, n: number, opts: ValidateOptions): { clip: Render
   return { clip: { url, in: v.in, dur: v.dur, speed: v.speed, cropX, sound } };
 }
 
+/** Any control character but "\n": C0, DEL and C1. */
+const BAD_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+
+function validText(v: unknown): { text: RenderText | null } | { error: string } {
+  if (v === null || v === undefined) return { text: null };
+  if (!isRecord(v)) return { error: '"text" must be an object with "value", "seconds", "x" and "y", or null.' };
+  const value = typeof v.value === "string" ? v.value.trim() : "";
+  const chars = [...value].length;
+  if (chars < 1 || chars > TEXT_MAX_CHARS) return { error: `"text.value" must be 1 to ${TEXT_MAX_CHARS} characters.` };
+  if (BAD_CONTROL.test(value)) return { error: '"text.value" may only use line breaks as control characters.' };
+  if (!finite(v.seconds) || v.seconds < TEXT_MIN_SECONDS || v.seconds > TEXT_MAX_SECONDS) return { error: `"text.seconds" must be from ${TEXT_MIN_SECONDS} to ${TEXT_MAX_SECONDS}.` };
+  if (!finite(v.x) || v.x < 10 || v.x > 90) return { error: '"text.x" must be from 10 to 90.' };
+  if (!finite(v.y) || v.y < 5 || v.y > 95) return { error: '"text.y" must be from 5 to 95.' };
+  return { text: { value, seconds: v.seconds, x: v.x, y: v.y } };
+}
+
 /** The job with only its known fields, or the plain sentence that says what is wrong with it. */
 export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated {
   if (!isRecord(raw)) return bad("The job must be a JSON object.");
@@ -145,7 +180,15 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if (!url) return bad('"audio.url" must be an https link, or "audio" null.');
     audio = { url };
   }
-  return { ok: true, job: { kind: "render", jobId, clips, audio, output, callbackUrl } };
+  const text = validText(raw.text);
+  if ("error" in text) return bad(text.error);
+  let voice: { url: string } | null = null;
+  if (raw.voice !== null && raw.voice !== undefined) {
+    const url = isRecord(raw.voice) ? validUrl(raw.voice.url, opts) : null;
+    if (!url) return bad('"voice.url" must be an https link, or "voice" null.');
+    voice = { url };
+  }
+  return { ok: true, job: { kind: "render", jobId, clips, audio, text: text.text, voice, output, callbackUrl } };
 }
 
 // ---- secrets -------------------------------------------------------------------------------------------------
@@ -175,7 +218,11 @@ export const SIGNATURE_HEADER = "X-Nekter-Signature";
 // ---- the result and the callback -----------------------------------------------------------------------------
 
 export type JobResult =
-  | { ok: true; seconds: number; sizeBytes: number; width: number; height: number; computeSeconds: number }
+  | {
+      ok: true; seconds: number; sizeBytes: number; width: number; height: number; computeSeconds: number;
+      /** Render jobs: whether the opening text / the voice-over was really applied (false when the job had none). */
+      text?: boolean; voice?: boolean;
+    }
   | { ok: false; error: string };
 
 /** A pixel size: a whole number from 1 to 32768. */
@@ -184,10 +231,12 @@ export const validPixels = (n: unknown): n is number => typeof n === "number" &&
 /** The exact callback body (the signature covers these bytes). Key order: jobId, kind, ok, then the rest. */
 export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: JobResult): string {
   if (!result.ok) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: false, error: result.error });
-  return JSON.stringify({
+  const base = {
     jobId: job.jobId, kind: job.kind, ok: true,
     seconds: result.seconds, sizeBytes: result.sizeBytes, width: result.width, height: result.height, computeSeconds: result.computeSeconds,
-  });
+  };
+  // The app reads these two to tell a worker that applied them from an old one that ignored the fields.
+  return JSON.stringify(job.kind === "render" ? { ...base, text: result.text === true, voice: result.voice === true } : base);
 }
 
 /** A message safe to send back: no links, at most 200 characters. */

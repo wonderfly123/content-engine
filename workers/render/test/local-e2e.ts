@@ -43,6 +43,8 @@ function makeSources(): void {
   // A landscape clip stored sideways: the file says "rotate 90", so it is displayed 1080x1920.
   ff("-f", "lavfi", "-i", "color=c=black:size=1920x1080:rate=30:duration=3,geq=lum='X*255/W':cb=128:cr=128", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", join(dir, "flat.mp4"));
   ff("-display_rotation:v:0", "90", "-i", join(dir, "flat.mp4"), "-c", "copy", join(dir, "side.mp4"));
+  // The voice-over, as a browser's MediaRecorder makes it: 2 s of a 700 Hz tone in webm/opus.
+  ff("-f", "lavfi", "-i", "sine=frequency=700:duration=2", "-c:a", "libopus", join(dir, "voice.webm"));
   // The bed: the cut's current video, 20 s with a 220 Hz tone.
   ff("-f", "lavfi", "-i", "color=c=gray:size=270x480:rate=30:duration=20", "-f", "lavfi", "-i", "sine=frequency=220:duration=20",
     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", join(dir, "bed.mp4"));
@@ -216,7 +218,7 @@ async function main(): Promise<void> {
     check("picture: rotation metadata honoured (the gradient runs down the frame)", spread((i, j) => g[j * 8 + i]) > 3 * spread((i, j) => g[i * 8 + j]), `down the frame it changes by ${spread((i, j) => g[j * 8 + i])}, across by ${spread((i, j) => g[i * 8 + j])}`);
   }
   const rBody = JSON.parse(render.body);
-  check("render callback body has the contract's keys", ["jobId", "kind", "ok", "seconds", "sizeBytes", "width", "height", "computeSeconds"].every((k) => k in rBody) && rBody.kind === "render" && rBody.width === 1080 && rBody.height === 1920 && rBody.sizeBytes === puts.get("/put/render.mp4")?.length, render.body);
+  check("render callback body has the contract's keys", ["jobId", "kind", "ok", "seconds", "sizeBytes", "width", "height", "computeSeconds", "text", "voice"].every((k) => k in rBody) && rBody.text === false && rBody.voice === false && rBody.kind === "render" && rBody.width === 1080 && rBody.height === 1920 && rBody.sizeBytes === puts.get("/put/render.mp4")?.length, render.body);
 
   // ---- render with no bed and no sound shots: a silent AAC track ----
   const quiet = await runAndCallback({ kind: "render", jobId: "e2e-render-0002", clips: [clips[2]], audio: null, output: { url: `${base}/put/quiet.mp4`, contentType: "video/mp4" }, callbackUrl });
@@ -226,6 +228,68 @@ async function main(): Promise<void> {
   if (quiet.result.ok) {
     const peak = decodeAudio(join(dir, "quiet-out.mp4")).reduce((m, x) => Math.max(m, Math.abs(x)), 0);
     check("silent render: the track is silent", peak < 0.001, `peak ${peak}`);
+  }
+
+  // ---- render with opening text and a voice-over ----
+  // Two grey shots (a left-to-right gradient, so any yellow pixel is text): 1.5 s each, text for 2.5 s so it runs into the second shot.
+  const flat = [
+    { url: src("side.mp4"), in: 0, dur: 1.5, speed: 1, cropX: null, sound: false },
+    { url: src("side.mp4"), in: 1, dur: 1.5, speed: 1, cropX: null, sound: false },
+  ];
+  const textJob = await runAndCallback({
+    kind: "render", jobId: "e2e-render-0004", clips: flat, audio: { url: src("bed.mp4") },
+    text: { value: "Day one\nHELLO", seconds: 2.5, x: 50, y: 40 }, voice: { url: src("voice.webm") },
+    output: { url: `${base}/put/text.mp4`, contentType: "video/mp4" }, callbackUrl,
+  });
+  check("text render: ok", textJob.result.ok, textJob.result.ok ? `${textJob.result.seconds}s` : (textJob.result as { error: string }).error);
+  const textFile = join(dir, "text-out.mp4");
+  writeFileSync(textFile, puts.get("/put/text.mp4") ?? Buffer.alloc(0));
+  if (textJob.result.ok) {
+    const counted = sh("ffprobe", ["-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", textFile]).trim();
+    check("text render: exactly 90 frames", counted === "90", `counted ${counted}`);
+    const rgb = (t: number): Buffer => execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", textFile, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { maxBuffer: 64 * 1024 * 1024 });
+    /** Pixels near #E3A838: their count, centroid, and the rows they sit on. */
+    const yellow = (t: number) => {
+      const b = rgb(t);
+      let n = 0, sx = 0, sy = 0;
+      const rows = new Map<number, number>();
+      for (let y = 0; y < 1920; y++) for (let x = 0; x < 1080; x++) {
+        const i = (y * 1080 + x) * 3;
+        if (Math.abs(b[i] - 0xe3) < 40 && Math.abs(b[i + 1] - 0xa8) < 40 && Math.abs(b[i + 2] - 0x38) < 50) {
+          n++; sx += x; sy += y; rows.set(y, (rows.get(y) ?? 0) + 1);
+        }
+      }
+      return { n, cx: n ? sx / n : 0, cy: n ? sy / n : 0, rows: [...rows.keys()].sort((a, c) => a - c) };
+    };
+    const inside = yellow(1.0);
+    const clusters = inside.rows.reduce<number[][]>((acc, r) => (acc.length && r - acc[acc.length - 1][acc[acc.length - 1].length - 1] <= 4 ? acc[acc.length - 1].push(r) : acc.push([r]), acc), []);
+    check("text: yellow #E3A838 pixels at 1.0 s", inside.n > 3000, `${inside.n} pixels`);
+    check("text: centred on x 50% and y 40%", Math.abs(inside.cx - 540) < 20 && Math.abs(inside.cy - 768) < 60, `centroid ${inside.cx.toFixed(0)},${inside.cy.toFixed(0)}`);
+    check("text: two lines", clusters.length === 2, `${clusters.length} bands of rows`);
+    // HELLO has a flat bottom: its ink ends within a few pixels of the baseline (see src/text.ts).
+    const baseline2 = clusters[1]?.[clusters[1].length - 1] ?? 0;
+    check("text: second line's baseline where text.ts puts it", Math.abs(baseline2 - 842) <= 3, `ink ends at row ${baseline2}`);
+    check("text: still shown in the second shot (window offset by its start) at 2.2 s", yellow(2.2).n > 3000);
+    check("text: gone after the window at 2.7 s", yellow(2.7).n === 0, `${yellow(2.7).n} pixels`);
+    if (process.env.E2E_FRAME_OUT) ff("-ss", "1.0", "-i", textFile, "-frames:v", "1", "-q:v", "2", process.env.E2E_FRAME_OUT);
+
+    const pcm = decodeAudio(textFile);
+    const during = { p700: tonePower(pcm, 700, 0.3, 1.7), p220: tonePower(pcm, 220, 0.3, 1.7) };
+    const later = { p700: tonePower(pcm, 700, 2.3, 2.9), p220: tonePower(pcm, 220, 2.3, 2.9) };
+    check("voice: the 700 Hz tone plays from 0 and is over after its 2 s (the rest is padded with silence)", during.p700 > 1e-5 && later.p700 < during.p700 * 0.01, JSON.stringify({ during: during.p700, later: later.p700 }));
+    check("voice: the bed (220 Hz) drops under it and comes back", during.p220 < later.p220 * 0.5 && later.p220 > 1e-6, `${(10 * Math.log10(during.p220 / later.p220)).toFixed(1)} dB under the voice`);
+    check("text render: AAC 48 kHz stereo, length 3 s", (() => {
+      const a = probe(textFile, "stream=codec_name,sample_rate,channels", "a:0").streams[0];
+      return a?.codec_name === "aac" && a.sample_rate === "48000" && a.channels === 2 && Math.abs(Number(probe(textFile, "format=duration").format.duration) - 3) < 0.1;
+    })());
+    const tBody = JSON.parse(textJob.body);
+    check("text render callback says text: true, voice: true", tBody.ok === true && tBody.text === true && tBody.voice === true && Object.keys(tBody).slice(-3).join() === "computeSeconds,text,voice", textJob.body);
+  }
+
+  // ---- a voice-over that cannot be used fails the job before anything is cut ----
+  for (const [name, voice, want] of [["no sound", "flat.mp4", "The voice-over recording has no sound."], ["missing", "nothing.webm", "The voice-over recording could not be read."]] as const) {
+    const r = await runAndCallback({ kind: "render", jobId: `e2e-voice-${name.replace(" ", "")}`, clips: [flat[0]], audio: null, voice: { url: src(voice) }, output: { url: `${base}/put/never.mp4`, contentType: "video/mp4" }, callbackUrl });
+    check(`voice (${name}): the job fails with a plain sentence`, !r.result.ok && r.result.error === want, JSON.stringify(r.result));
   }
 
   // ---- render that fails: an unreachable clip -> ok:false, one plain sentence, no link ----

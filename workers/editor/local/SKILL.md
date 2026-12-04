@@ -153,8 +153,8 @@ reporting it (see "When something goes wrong").
 What the reviewer can do in Nekter: watch the cut, trim it (Start here, End here, Cut a section from here), write
 a note and press Send back, delete it, or press Accept. An accepted cut with no trim goes to Final review, where
 they confirm the cover and caption, pick a time and press Approve and schedule. A cut uploaded with `clips` also
-offers Edit clips (trim, reorder, split, delete shots; Nekter renders the new version itself) and notes on single
-clips. A voice-over and opening text are not offered for an uploaded cut: add text and voice before you upload.
+offers Edit clips (trim, reorder, split, delete shots), notes on single clips, a voice-over recorded in the app and
+opening text; Nekter renders each into a new version itself. Without `clips`, add text and voice before you upload.
 
 ## Revisions
 
