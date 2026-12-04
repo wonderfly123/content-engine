@@ -6,7 +6,7 @@
  *
  * Separation: a person belongs to one brand (`brand_id`). A tag (`asset_people`) has no brand of its own: it joins an
  * asset and a person, and lib/assets/people.ts only ever inserts one when both belong to the brand the caller was
- * checked against. Routes reach a person with `requireOwned(brandPeople, id)`. drizzle/0023 and 0025.
+ * checked against. Routes reach a person with `requireOwned(brandPeople, id)`. drizzle/0023, 0025 and 0026.
  */
 import { sql } from "drizzle-orm";
 import { index, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
@@ -29,6 +29,29 @@ export const brandPeople = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex("brand_people_brand_name_unique").on(t.brandId, sql`lower(${t.name})`)],
+);
+
+/** Where an extra reference photo came from: uploaded in the app, or a face from a tag a person confirmed. */
+export type PersonPhotoSource = "upload" | "confirmed";
+
+/**
+ * More reference photos of a person (up to 8 in all, with `brand_people.photo`, which stays the main one shown on cards).
+ * The matcher compares footage to all of them. Adding or removing one bumps `brand_people.photo_updated_at`.
+ */
+export const brandPeoplePhotos = pgTable(
+  "brand_people_photos",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => brandPeople.id, { onDelete: "cascade" }),
+    /** r2://<key> (lib/storage/keys.ts buildPersonPhotoKey). */
+    photo: text().notNull(),
+    source: text().$type<PersonPhotoSource>().notNull().default("upload"),
+    assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("brand_people_photos_person_idx").on(t.personId)],
 );
 
 /** Who made the tag: a person in the app (or the connector), or the face matcher. */

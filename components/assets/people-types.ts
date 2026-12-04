@@ -112,3 +112,45 @@ export async function tagPersonOnAssets(brandId: string, personId: string, asset
   }
   return done;
 }
+
+/** One of a person's extra reference photos (GET /api/assets/people/[id]/photos). The main photo is the person's `photoUrl`. */
+export interface ExtraPhoto {
+  id: string;
+  photoUrl: string | null;
+}
+
+/** The most photos one person may have, the main one included (lib/assets/people-photos.ts MAX_PERSON_PHOTOS). */
+export const MAX_PERSON_PHOTOS = 8;
+
+export const extraPhotosKey = (personId: string) => ["assets", "people", "photos", personId] as const;
+
+export function useExtraPhotos(personId: string | undefined) {
+  return useQuery({
+    queryKey: extraPhotosKey(personId ?? ""),
+    enabled: Boolean(personId),
+    queryFn: async (): Promise<ExtraPhoto[]> => {
+      const res = await fetch(`/api/assets/people/${personId}/photos`);
+      if (!res.ok) throw new Error("Could not load the photos.");
+      return ((await res.json()) as { photos?: ExtraPhoto[] }).photos ?? [];
+    },
+  });
+}
+
+/** Adds one more reference photo: checked here first, put straight to storage, then made small and kept by the server. */
+export async function addExtraPersonPhoto(personId: string, file: File): Promise<void> {
+  const refusal = photoRefusal({ name: file.name, type: file.type, size: file.size });
+  if (refusal) throw new Error(refusal.message);
+  const url = `/api/assets/people/${personId}/photos`;
+  const start = await fetch(url, json("POST", { action: "start", filename: file.name, contentType: file.type, size: file.size }));
+  if (!start.ok) throw await failure(start, "Could not start the upload.");
+  const { uploadId, url: putUrl } = (await start.json()) as { uploadId: string; url: string };
+  const put = await fetch(putUrl, { method: "PUT", body: file, headers: file.type ? { "content-type": file.type } : undefined }).catch(() => null);
+  if (!put?.ok) throw new Error("The photo didn't upload. Try again.");
+  const finish = await fetch(url, json("POST", { action: "finish", uploadId, filename: file.name }));
+  if (!finish.ok) throw await failure(finish, "Could not save the photo.");
+}
+
+export async function removeExtraPersonPhoto(personId: string, photoId: string): Promise<void> {
+  const res = await fetch(`/api/assets/people/${personId}/photos?photoId=${encodeURIComponent(photoId)}`, { method: "DELETE" });
+  if (!res.ok) throw await failure(res, "Could not remove the photo.");
+}

@@ -26,6 +26,8 @@ export const POST = guard(async (req: NextRequest, ctx: RouteContext): Promise<N
   const parsed = assetPersonSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body", details: parsed.error.flatten() }, { status: 400 });
   const { brandId, user } = await requireOwned(assets, id);
+  // Confirming a suggestion adds no face to the person's references here: extra references come from
+  // `brand_people_photos` (lib/assets/people-photos.ts), which people add on Assets > People.
   if (!(await tagAsset(id, brandId, parsed.data.personId, user.userId))) return NextResponse.json({ error: "Not found." }, { status: 404 });
   return answer(id, brandId);
 });
