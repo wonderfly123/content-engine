@@ -6,7 +6,7 @@ vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { describe, expect, it } from "vitest";
 import { allTools } from "../tools";
 import { musicFileName } from "../edit-brief";
-import { DEPENDENCIES, getEditBrief, getEditorSetup, VERIFY } from "../tools/setup";
+import { DEPENDENCIES, getEditBrief, getEditorSetup, mediaDriveSetup, VERIFY } from "../tools/setup";
 
 describe("setup tools", () => {
   it("are registered behind the reels switch, read only", () => {
@@ -27,6 +27,7 @@ describe("setup tools", () => {
       install: string[];
       dependencies: typeof DEPENDENCIES;
       next: string[];
+      media_drive: unknown;
     };
     expect(out.skill).toMatchObject({ name: "nekter-editor", installDir: "~/.claude/skills/nekter-editor" });
     expect(out.skill.downloadUrl).toMatch(/^https:\/\/app\.nekter\.io\/api\/mcp\/skill\?token=[A-Za-z0-9_-]{43}$/);
@@ -45,6 +46,11 @@ describe("setup tools", () => {
     const ffmpeg = DEPENDENCIES[0];
     for (const needle of ["libx264", "tile", "sidechaincompress"]) expect(ffmpeg.check).toContain(needle);
     expect(VERIFY.length).toBeGreaterThan(1);
+    // One shared bucket means no key can be limited to what one editor may see, so the drive is not offered and no credential is in the output.
+    expect(out.media_drive).toBeNull();
+    expect(mediaDriveSetup()).toBeNull();
+    const json = JSON.stringify(out);
+    for (const needle of ["ACCESS_KEY", "SECRET", "r2.cloudflarestorage.com"]) expect(json, needle).not.toContain(needle);
   });
 });
 

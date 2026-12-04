@@ -4,12 +4,13 @@
  *   SKILL.md          the local skill (workers/editor/local/SKILL.md)
  *   first-run.md, ... the local skill's other files (every other .md in workers/editor/local)
  *   guide/<path>      the cloud editor's guide: the current text of every editable file (Admin > Editor skill)
- *   scripts/<name>    the editing scripts, executable
+ *   scripts/<name>    the editing scripts, executable: the cloud editor's, plus the ones only this skill has
+ *                     (workers/editor/local/scripts, e.g. media-drive.sh)
  *
  * `buildSkillBundle` is the files; `skillArchive` packs them for GET /api/mcp/skill.
  */
 import { SKILL_DEFAULTS } from "@/lib/editor/skill-defaults.generated";
-import { LOCAL_SKILL_FILES, LOCAL_SKILL_MD, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
+import { LOCAL_SKILL_FILES, LOCAL_SKILL_MD, LOCAL_SKILL_SCRIPTS, SKILL_SCRIPTS } from "@/lib/editor/skill-scripts.generated";
 import { currentSkillFiles } from "@/lib/editor/skill-store";
 import { tarGz, type TarEntry } from "./tar";
 
@@ -29,6 +30,10 @@ export async function buildSkillBundle(): Promise<Record<string, string>> {
   for (const [name, text] of Object.entries(LOCAL_SKILL_FILES)) out[name] = text;
   for (const [p, text] of Object.entries(guide)) out[`guide/${p}`] = text;
   for (const [name, text] of Object.entries(SKILL_SCRIPTS)) out[`scripts/${name}`] = text;
+  for (const [name, text] of Object.entries(LOCAL_SKILL_SCRIPTS)) {
+    if (name in SKILL_SCRIPTS) throw new Error(`The local skill script "${name}" has the same name as a cloud editor script; rename one of them.`);
+    out[`scripts/${name}`] = text;
+  }
   return out;
 }
 
