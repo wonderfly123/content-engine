@@ -3,7 +3,7 @@
  * (src/index.ts FramesRunner) sends one job at a time:
  *
  *   GET  /health  -> 200 once the server listens
- *   POST /frames  { sourceUrl, sheetUrl, thumbUrl } -> { ok, durationSec? , error? }
+ *   POST /frames  { sourceUrl, sheetUrl, thumbUrl } -> { ok, durationSec?, width?, height?, error? }
  *
  * The work is app.py `frames`: ffprobe the presigned link, one frame per slice letterboxed into the same box,
  * tiled into the contact sheet, a 540 px thumbnail from the middle, both PUT to their presigned links. The
@@ -15,7 +15,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { durationOf, frameArgs, JOB_TIMEOUT_MS, planFrames, probeArgs, safeMessage, STEP_TIMEOUT_MS, thumbArgs, tileArgs, type FramesResult } from "../src/plan.ts";
+import { displayedSizeOf, durationOf, frameArgs, JOB_TIMEOUT_MS, planFrames, probeArgs, safeMessage, STEP_TIMEOUT_MS, thumbArgs, tileArgs, type FramesResult } from "../src/plan.ts";
 
 const PORT = Number(process.env.PORT) || 8080;
 const MAX_REQUEST_CHARS = 64 * 1024;
@@ -72,7 +72,8 @@ export async function takeFrames(job: { sourceUrl: string; sheetUrl: string; thu
     await run("ffmpeg", thumbArgs(job.sourceUrl, duration, thumb), left());
     await putJpeg(job.sheetUrl, sheet, deadline);
     await putJpeg(job.thumbUrl, thumb, deadline);
-    return { ok: true, durationSec: duration };
+    // The displayed size (rotation applied), so the app can fill what the browser did not record.
+    return { ok: true, durationSec: duration, ...displayedSizeOf(probe) };
   } catch (err) {
     // Never a raw message from anywhere else: it could hold a link.
     return { ok: false, error: err instanceof JobError ? err.message : `Unexpected error (${(err as Error)?.name ?? "Error"}).` };
@@ -115,7 +116,7 @@ const server = createServer(async (req, res) => {
     const urls = ["sourceUrl", "sheetUrl", "thumbUrl"].map((k) => job[k]);
     if (!urls.every((u) => typeof u === "string" && /^https?:\/\//.test(u))) return send(res, 400, { error: "invalid job" });
     const result = await takeFrames({ sourceUrl: urls[0] as string, sheetUrl: urls[1] as string, thumbUrl: urls[2] as string });
-    console.log(JSON.stringify({ ok: result.ok, durationSec: result.durationSec, error: result.error }));
+    console.log(JSON.stringify({ ok: result.ok, durationSec: result.durationSec, width: result.width, height: result.height, error: result.error }));
     send(res, 200, result);
   } catch {
     send(res, 400, { error: "invalid job" });

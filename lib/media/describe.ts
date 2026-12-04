@@ -29,6 +29,7 @@ import { keptMeta, ownTags, retagColumns } from "@/lib/assets/retag";
 import { UNREADABLE_PICTURE } from "@/lib/assets/upload-rules";
 import { isFinishedAsset } from "@/lib/assets/posted";
 import { orientationOf } from "@/lib/assets/vocab";
+import { MAX_PIXELS } from "@/lib/assets/video-size";
 import { buildTags, tagAsset, tagColumns, TAG_MODEL } from "@/lib/assets/tagging";
 import { vocabularyFor } from "@/lib/assets/tag-vocabulary";
 import { assetColumns, type AssetData } from "@/lib/assets/columns";
@@ -238,8 +239,24 @@ const framesResultSchema = z.object({
   assetId: z.string().uuid(),
   ok: z.boolean(),
   durationSec: z.number().nonnegative().nullable().optional(),
+  // The displayed size from the Cloudflare container; the Modal worker does not send it.
+  width: z.number().int().min(1).max(MAX_PIXELS).nullable().optional(),
+  height: z.number().int().min(1).max(MAX_PIXELS).nullable().optional(),
   error: z.string().nullable().optional(),
 });
+
+/** Size columns to fill from the worker's report: only the ones the row has no value for (the browser's or importer's stay). */
+export function sizeToFill(
+  row: { width: number | null; height: number | null; orientation: string | null },
+  reported: { width?: number | null; height?: number | null },
+): { width?: number; height?: number; orientation?: string } {
+  const out: { width?: number; height?: number; orientation?: string } = {};
+  if (row.width == null && reported.width) out.width = reported.width;
+  if (row.height == null && reported.height) out.height = reported.height;
+  const o = row.orientation == null ? orientationOf(out.width ?? row.width, out.height ?? row.height) : null;
+  if (o) out.orientation = o;
+  return out;
+}
 
 /** The worker's (already signature-checked) callback. Applied once: the job id must still be current. */
 export async function applyFramesResult(payload: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -263,6 +280,7 @@ export async function applyFramesResult(payload: unknown): Promise<{ status: num
     .set({
       thumbnailUrl: `${R2_URI_PREFIX}${frameKey(row.workspaceId, row.asset.id, "thumb")}`,
       ...(r.durationSec ? { durationSec: Math.round(r.durationSec) } : {}),
+      ...sizeToFill(row.asset, r),
     })
     .where(eq(assets.id, row.asset.id));
   const described = await describeAndSave(row.asset, row.workspaceId, presignGet(frameKey(row.workspaceId, row.asset.id, "sheet"), LINK_SECONDS));

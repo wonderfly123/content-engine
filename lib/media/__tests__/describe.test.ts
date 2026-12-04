@@ -297,6 +297,50 @@ describe("the frames callback", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("fills width, height and orientation from the container when the row has none", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    await db.update(schema.assets).set({ width: null, height: null, orientation: null }).where(eq(schema.assets.id, row.id));
+    const res = await signed(frames, "http://localhost/api/media/frames", { jobId: row.describeJobId, assetId: row.id, ok: true, durationSec: 7, width: 1080, height: 1920 });
+    expect(res.status).toBe(200);
+    expect(await asset()).toMatchObject({ width: 1080, height: 1920, orientation: "vertical", durationSec: 7 });
+  });
+
+  it("never overwrites a size the browser or importer recorded", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    await db.update(schema.assets).set({ width: 3840, height: 2160, orientation: "horizontal" }).where(eq(schema.assets.id, row.id));
+    await signed(frames, "http://localhost/api/media/frames", { jobId: row.describeJobId, assetId: row.id, ok: true, width: 1080, height: 1920 });
+    expect(await asset()).toMatchObject({ width: 3840, height: 2160, orientation: "horizontal" });
+  });
+
+  it("fills only the missing side and keeps a recorded orientation", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    await db.update(schema.assets).set({ width: 1080, height: null, orientation: "vertical" }).where(eq(schema.assets.id, row.id));
+    await signed(frames, "http://localhost/api/media/frames", { jobId: row.describeJobId, assetId: row.id, ok: true, width: 500, height: 1920 });
+    expect(await asset()).toMatchObject({ width: 1080, height: 1920, orientation: "vertical" });
+  });
+
+  it("still accepts a callback without a size (the Modal worker), leaving the columns null", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    await db.update(schema.assets).set({ width: null, height: null, orientation: null }).where(eq(schema.assets.id, row.id));
+    const res = await signed(frames, "http://localhost/api/media/frames", { jobId: row.describeJobId, assetId: row.id, ok: true, durationSec: 7 });
+    expect(res.status).toBe(200);
+    expect(await asset()).toMatchObject({ width: null, height: null, orientation: null, describeStatus: "done" });
+  });
+
+  it("refuses a size that is not a bounded positive whole number", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    for (const bad of [{ width: 0, height: 10 }, { width: -5, height: 10 }, { width: 10.5, height: 10 }, { width: 10, height: 99999 }, { width: "10", height: 10 }]) {
+      const res = await signed(frames, "http://localhost/api/media/frames", { jobId: row.describeJobId, assetId: row.id, ok: true, ...bad });
+      expect(res.status).toBe(400);
+    }
+    expect((await asset()).describeStatus).toBe("pending");
+  });
+
   it("records the worker's failure", async () => {
     await optimizeAlphaClip();
     const row = await asset();
