@@ -1,0 +1,5 @@
+# The people matcher (scripts/people-match/match.py). Install into a virtual environment, never system-wide:
+#   python3 -m venv .venv-people && .venv-people/bin/pip install -r scripts/people-match/requirements.txt
+# opencv-python-headless: Apache-2.0 (no GUI, no Qt). numpy: BSD-3-Clause.
+opencv-python-headless==4.14.0.94
+numpy==2.5.5
