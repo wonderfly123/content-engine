@@ -16,6 +16,8 @@ export default defineConfig({
       'app/**/__tests__/**/*.test.ts',
       // The frames service's pure parts (workers/frames/src/plan.ts) against the app's own rules.
       'workers/frames/test/**/*.test.ts',
+      // The render service's pure parts (workers/render/src), its contract against the app's verifier.
+      'workers/render/test/**/*.test.ts',
     ],
     exclude: ['node_modules/**', '**/node_modules/**', '.next/**'],
   },

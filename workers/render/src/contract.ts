@@ -1,0 +1,226 @@
+/**
+ * The contract of the render service, shared by the Worker (src/index.ts) and the container (container/*.ts):
+ * the two job kinds with their strict validation, the bearer check, the callback body and its signature, and
+ * the retry and pool helpers. No Cloudflare or Node imports, so vitest runs it as is (test/*.test.ts) and the
+ * container runs it with Node's type stripping (erasable TypeScript only: no enums, no parameter properties).
+ *
+ * Nothing in this file knows which app calls it. Copying the service into another app changes names only
+ * (README.md, "Using this in another app").
+ */
+import { MAX_OUTPUT_SECONDS, shotFrames, FPS } from "./plan.ts";
+
+// ---- the jobs ----------------------------------------------------------------------------------------------
+
+export interface RenderClip {
+  /** https presigned GET of the ORIGINAL file. */
+  url: string;
+  /** Seconds into the source where the shot starts. */
+  in: number;
+  /** Seconds of source the shot uses. */
+  dur: number;
+  /** Playback speed (> 0, at most 2000). */
+  speed: number;
+  /** Horizontal crop position 0..1 for sources that are not 9:16; null means centred. */
+  cropX: number | null;
+  /** Keep the clip's own sound under its place in the timeline. */
+  sound: boolean;
+}
+
+export interface Output {
+  /** https presigned PUT. */
+  url: string;
+  contentType: "video/mp4";
+}
+
+export interface RenderJob {
+  kind: "render";
+  jobId: string;
+  clips: RenderClip[];
+  /** The bed: the audio of this file from 0, trimmed or padded with silence to the video length. */
+  audio: { url: string } | null;
+  output: Output;
+  callbackUrl: string;
+}
+
+export interface ProxyJob {
+  kind: "proxy";
+  jobId: string;
+  source: { url: string };
+  output: Output;
+  callbackUrl: string;
+}
+
+export type Job = RenderJob | ProxyJob;
+
+export const MAX_CLIPS = 200;
+export const MAX_URL_CHARS = 4096;
+/** 200 clips with 4 KiB links is about 850 KB, inside a Durable Object's 2 MB value limit. */
+export const MAX_BODY_CHARS = 1024 * 1024;
+export const MAX_SPEED = 2000;
+/** Seconds; no source in a library is longer than a day. */
+const MAX_SOURCE_SECONDS = 86_400;
+
+export type Validated = { ok: true; job: Job } | { ok: false; error: string };
+
+export interface ValidateOptions {
+  /** Accept http links and local hosts. Only the local end-to-end check turns this on. */
+  allowInsecure?: boolean;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const bad = (error: string): Validated => ({ ok: false, error });
+
+/** Hosts a presigned link never has: names that stay inside a network, and bare IP addresses. */
+function privateHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || !h.includes(".");
+}
+
+/** The link as given when it is a usable https link (or http when allowed), else null. */
+export function validUrl(value: unknown, opts: ValidateOptions = {}): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_URL_CHARS) return null;
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return null;
+  }
+  if (opts.allowInsecure) return u.protocol === "https:" || u.protocol === "http:" ? value : null;
+  if (u.protocol !== "https:" || u.username || u.password || privateHost(u.hostname)) return null;
+  return value;
+}
+
+function validOutput(v: unknown, opts: ValidateOptions): Output | null {
+  if (!isRecord(v) || v.contentType !== "video/mp4") return null;
+  const url = validUrl(v.url, opts);
+  return url ? { url, contentType: "video/mp4" } : null;
+}
+
+function validClip(v: unknown, n: number, opts: ValidateOptions): { clip: RenderClip } | { error: string } {
+  const at = `Clip ${n}`;
+  if (!isRecord(v)) return { error: `${at} must be an object.` };
+  const url = validUrl(v.url, opts);
+  if (!url) return { error: `${at} needs an https url.` };
+  if (!finite(v.in) || v.in < 0 || v.in > MAX_SOURCE_SECONDS) return { error: `${at} needs "in" as seconds from 0 to ${MAX_SOURCE_SECONDS}.` };
+  if (!finite(v.dur) || v.dur <= 0 || v.dur > MAX_SOURCE_SECONDS) return { error: `${at} needs "dur" as seconds above 0.` };
+  if (!finite(v.speed) || v.speed <= 0 || v.speed > MAX_SPEED) return { error: `${at} needs "speed" above 0 and at most ${MAX_SPEED}.` };
+  const cropX = v.cropX === undefined ? null : v.cropX;
+  if (cropX !== null && (!finite(cropX) || cropX < 0 || cropX > 1)) return { error: `${at} needs "cropX" from 0 to 1, or null.` };
+  const sound = v.sound === undefined ? false : v.sound;
+  if (typeof sound !== "boolean") return { error: `${at} needs "sound" as true or false.` };
+  return { clip: { url, in: v.in, dur: v.dur, speed: v.speed, cropX, sound } };
+}
+
+/** The job with only its known fields, or the plain sentence that says what is wrong with it. */
+export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated {
+  if (!isRecord(raw)) return bad("The job must be a JSON object.");
+  const jobId = raw.jobId;
+  if (typeof jobId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(jobId)) return bad('"jobId" must be 8 to 64 letters, digits, dashes or underscores.');
+  const callbackUrl = validUrl(raw.callbackUrl, opts);
+  if (!callbackUrl) return bad('"callbackUrl" must be an https link.');
+  const output = validOutput(raw.output, opts);
+  if (!output) return bad('"output" needs an https "url" and "contentType" video/mp4.');
+
+  if (raw.kind === "proxy") {
+    const url = isRecord(raw.source) ? validUrl(raw.source.url, opts) : null;
+    if (!url) return bad('"source.url" must be an https link.');
+    return { ok: true, job: { kind: "proxy", jobId, source: { url }, output, callbackUrl } };
+  }
+  if (raw.kind !== "render") return bad('"kind" must be "render" or "proxy".');
+
+  if (!Array.isArray(raw.clips) || raw.clips.length < 1 || raw.clips.length > MAX_CLIPS) return bad(`"clips" must hold 1 to ${MAX_CLIPS} clips.`);
+  const clips: RenderClip[] = [];
+  let frames = 0;
+  for (let i = 0; i < raw.clips.length; i++) {
+    const c = validClip(raw.clips[i], i + 1, opts);
+    if ("error" in c) return bad(c.error);
+    frames += shotFrames(c.clip.dur, c.clip.speed);
+    clips.push(c.clip);
+  }
+  if (frames > MAX_OUTPUT_SECONDS * FPS) return bad(`The cut would be longer than ${MAX_OUTPUT_SECONDS} seconds.`);
+  let audio: { url: string } | null = null;
+  if (raw.audio !== null && raw.audio !== undefined) {
+    const url = isRecord(raw.audio) ? validUrl(raw.audio.url, opts) : null;
+    if (!url) return bad('"audio.url" must be an https link, or "audio" null.');
+    audio = { url };
+  }
+  return { ok: true, job: { kind: "render", jobId, clips, audio, output, callbackUrl } };
+}
+
+// ---- secrets -------------------------------------------------------------------------------------------------
+
+const encoder = new TextEncoder();
+const hex = (buf: ArrayBuffer): string => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Whether the Authorization header is exactly "Bearer <secret>", compared in constant time (both sides hashed first). */
+export async function bearerMatches(header: string | null, secret: string): Promise<boolean> {
+  if (!secret) return false;
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", encoder.encode(header ?? "")), crypto.subtle.digest("SHA-256", encoder.encode(`Bearer ${secret}`))]);
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+/** Hex HMAC-SHA256 of the raw body: the X-Nekter-Signature value the app checks. The key is the bearer secret, as in the frames service. */
+export async function signBody(secret: string, rawBody: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody)));
+}
+
+export const SIGNATURE_HEADER = "X-Nekter-Signature";
+
+// ---- the result and the callback -----------------------------------------------------------------------------
+
+export type JobResult =
+  | { ok: true; seconds: number; sizeBytes: number; width: number; height: number; computeSeconds: number }
+  | { ok: false; error: string };
+
+/** A pixel size: a whole number from 1 to 32768. */
+export const validPixels = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 32768;
+
+/** The exact callback body (the signature covers these bytes). Key order: jobId, kind, ok, then the rest. */
+export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: JobResult): string {
+  if (!result.ok) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: false, error: result.error });
+  return JSON.stringify({
+    jobId: job.jobId, kind: job.kind, ok: true,
+    seconds: result.seconds, sizeBytes: result.sizeBytes, width: result.width, height: result.height, computeSeconds: result.computeSeconds,
+  });
+}
+
+/** A message safe to send back: no links, at most 200 characters. */
+export const safeMessage = (text: string): string => text.replace(/[a-z][a-z0-9+.-]*:\/\/\S*[^\s:,.]/gi, "[link]").trim().slice(0, 200);
+
+// ---- time limits and retries ---------------------------------------------------------------------------------
+
+/** One whole job, from the container's first byte read to the last byte written: 25 minutes. */
+export const JOB_TIMEOUT_MS = 25 * 60_000;
+/** Times a job is submitted when the container itself fails or loses it (not when a clip is bad). */
+export const MAX_RUN_ATTEMPTS = 2;
+/** Times the callback is tried while the app answers 5xx or cannot be reached. */
+export const MAX_CALLBACK_ATTEMPTS = 6;
+
+/** Wait before try number `attempt + 1`: 2 s, 4 s, 8 s ... capped at 5 minutes. */
+export const retryDelayMs = (attempt: number): number => Math.min(5 * 60_000, 2000 * 2 ** Math.max(0, attempt - 1));
+
+/** Which of the `size` runners takes a job: a stable hash of the job id, so a resent job lands on the same runner. */
+export function runnerName(jobId: string, size: number): string {
+  const n = Math.max(1, Math.floor(size) || 1);
+  let h = 2166136261;
+  for (let i = 0; i < jobId.length; i++) h = Math.imul(h ^ jobId.charCodeAt(i), 16777619) >>> 0;
+  return `runner-${h % n}`;
+}
+
+export const INSTANCE_TYPES = ["lite", "standard-1", "standard-2", "standard-3", "standard-4"] as const;
+export type InstanceType = (typeof INSTANCE_TYPES)[number];
+
+/** The instance type from the Worker's RENDER_INSTANCE var; anything unknown is standard-4 (4 vCPU, 12 GiB). */
+export const instanceType = (value: string | undefined): InstanceType => (INSTANCE_TYPES as readonly string[]).includes(value?.trim() ?? "") ? (value!.trim() as InstanceType) : "standard-4";
+
+/** The pool size from the Worker's RENDER_POOL_SIZE var: 1 to 32, default 2 (each runner is a 4 vCPU container). */
+export const poolSize = (value: string | undefined): number => {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 32 ? n : 2;
+};

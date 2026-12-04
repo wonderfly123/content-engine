@@ -1,0 +1,163 @@
+/**
+ * Pure rules for cuts whose shots are library assets (`cut.clips`, lib/reels/stores/types.ts CloudClips): the clip
+ * editor's `Clip` (whose `file` carries the asset id) to and from the stored shape, when a render in flight counts as
+ * failed, and the row after a render lands or a revert. No database, no storage: lib/reels/cloud-render.ts does that.
+ */
+import { totalSeconds, type Clip } from "./clips";
+import type { CloudClip, CloudRender, CutVersion, UploadedCut } from "./stores/types";
+
+/** A render still in flight after this long counts as failed (cleared on the next save; shown as failed on read). */
+export const RENDER_TIMEOUT_MS = 30 * 60 * 1000;
+export const RENDER_TOO_LONG = "Your edit took too long to render.";
+export const RENDERING_NOW = "Your edit is still rendering. Wait for it to finish, then try again.";
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+export const toClip = (c: CloudClip): Clip => ({
+  file: c.assetId,
+  in: c.in,
+  dur: c.dur,
+  speed: c.speed,
+  ...(c.cropX === undefined ? {} : { cropX: c.cropX }),
+  ...(c.sound ? { sound: true } : {}),
+});
+
+export const fromClip = (c: Clip): CloudClip => ({
+  assetId: c.file.toLowerCase(),
+  in: round(c.in),
+  dur: round(c.dur),
+  speed: round(c.speed),
+  ...(c.cropX === undefined || c.cropX === null ? {} : { cropX: round(c.cropX) }),
+  ...(c.sound ? { sound: true } : {}),
+});
+
+const key = (c: CloudClip) => [c.assetId.toLowerCase(), round(c.in), round(c.dur), round(c.speed), c.cropX === undefined ? "" : round(c.cropX), c.sound ? 1 : 0].join("|");
+
+/** The same shots in the same order (to the millisecond). */
+export function sameClips(a: readonly CloudClip[], b: readonly CloudClip[]): boolean {
+  return a.length === b.length && a.every((c, i) => key(c) === key(b[i]));
+}
+
+/** Seconds the declared video length may differ from the shots' timeline: rounding per shot plus a little drift. */
+export const timelineTolerance = (clipCount: number, seconds: number): number => 0.5 + clipCount / 30 + 0.02 * seconds;
+
+/** Whether the shots add up to the video's length, within the tolerance. */
+export function timelineMatches(clips: readonly CloudClip[], seconds: number): boolean {
+  return Math.abs(totalSeconds(clips.map(toClip)) - seconds) <= timelineTolerance(clips.length, seconds);
+}
+
+/** The cut has a cloud clip list: Edit clips and notes pinned to clips work on it from the library. */
+export const hasCloudClips = (cut: Pick<UploadedCut, "clips">): boolean => Boolean(cut.clips?.list?.length);
+
+/** The render in flight that still counts (less than 30 minutes old), or null. */
+export function liveRender(cut: Pick<UploadedCut, "clips">, now: Date): CloudRender | null {
+  const r = cut.clips?.render;
+  if (!r) return null;
+  const at = Date.parse(r.requestedAt);
+  return Number.isFinite(at) && now.getTime() - at < RENDER_TIMEOUT_MS ? r : null;
+}
+
+/** A render was recorded but is older than 30 minutes: it counts as failed. */
+export const renderTimedOut = (cut: Pick<UploadedCut, "clips">, now: Date): boolean => Boolean(cut.clips?.render) && !liveRender(cut, now);
+
+/** What the view says about rendering: since when, and why the last one failed. */
+export function renderState(cut: Pick<UploadedCut, "clips">, now: Date): { rendering: string | null; renderError: string | null } {
+  const live = liveRender(cut, now);
+  if (live) return { rendering: live.requestedAt, renderError: null };
+  if (renderTimedOut(cut, now)) return { rendering: null, renderError: RENDER_TOO_LONG };
+  const last = cut.clips?.lastRender;
+  return { rendering: null, renderError: last && !last.ok ? last.error ?? "Your edit could not be rendered." : null };
+}
+
+/** Every asset the cut's shots use or used (current list, the original, a render in flight): the footage it may use. */
+export function assetIdsOf(cut: Pick<UploadedCut, "clips">): string[] {
+  const c = cut.clips;
+  if (!c) return [];
+  return [...new Set([...c.list, ...(c.original?.list ?? []), ...(c.render?.list ?? [])].map((x) => x.assetId.toLowerCase()))];
+}
+
+export interface RowState {
+  cut: UploadedCut;
+  history: CutVersion[];
+  version: number;
+}
+
+/** The cut's current video goes to `history` (both files when the finished one differs). */
+function retire(cut: UploadedCut, history: CutVersion[], version: number, now: Date): void {
+  if (cut.preview) history.push({ version, key: cut.preview, mediaId: cut.mediaId ?? null, replacedAt: now.toISOString() });
+  if (cut.final && cut.final !== cut.preview) history.push({ version, key: cut.final, mediaId: cut.finalMediaId ?? null, replacedAt: now.toISOString() });
+}
+
+/**
+ * Pure: the row after the render in flight landed as `key` (counted by media row `mediaId`). The old video goes to
+ * history, preview and final both become the new file, version + 1, the first edit keeps what the uploader made as
+ * `original`, the list becomes the rendered one, the light trim is dropped (it was made on the old video). Review
+ * state (notes, caption, stage) is kept.
+ */
+export function landRender(input: RowState, done: { key: string; mediaId: string; seconds: number; computeSeconds: number | null; now: Date }): RowState {
+  const cut: UploadedCut = structuredClone(input.cut);
+  const clips = cut.clips;
+  const render = clips?.render;
+  if (!clips || !render) throw new Error("no render in flight");
+  const history = [...input.history];
+  const oldKey = cut.preview;
+  retire(cut, history, input.version, done.now);
+  const seconds = Math.round(done.seconds * 100) / 100;
+  cut.clips = {
+    ...clips,
+    list: render.list,
+    original: clips.original ?? { list: clips.list, key: oldKey, seconds: cut.seconds },
+    render: null,
+    lastRender: { at: done.now.toISOString(), jobId: render.jobId, ok: true, computeSeconds: done.computeSeconds },
+  };
+  cut.preview = done.key;
+  cut.final = done.key;
+  cut.mediaId = done.mediaId;
+  delete cut.finalMediaId;
+  cut.seconds = seconds;
+  if (cut.coverAt !== undefined && cut.coverAt > seconds) cut.coverAt = 0;
+  delete cut.edits;
+  return { cut, history, version: input.version + 1 };
+}
+
+/** Pure: the cut after the render in flight failed: the old video stays, the error is recorded for the view. */
+export function failRender(cut: UploadedCut, error: string, computeSeconds: number | null, now: Date): UploadedCut {
+  const next: UploadedCut = structuredClone(cut);
+  const render = next.clips?.render;
+  if (!next.clips || !render) return next;
+  next.clips = { ...next.clips, render: null, lastRender: { at: now.toISOString(), jobId: render.jobId, ok: false, computeSeconds, error: error.slice(0, 300) } };
+  return next;
+}
+
+/**
+ * Pure: the row after "Back to the original cut": the uploader's list and video come back (no render), the edited
+ * video goes to history, version + 1. The original key's own history entry is taken out (it is current again).
+ */
+export function revertToOriginal(input: RowState, now: Date): RowState {
+  const cut: UploadedCut = structuredClone(input.cut);
+  const original = cut.clips?.original;
+  if (!cut.clips || !original) throw new Error("this cut has not been edited");
+  const restored = input.history.find((h) => h.key === original.key);
+  const history = input.history.filter((h) => h.key !== original.key);
+  retire(cut, history, input.version, now);
+  const { original: _o, ...rest } = cut.clips;
+  cut.clips = { ...rest, list: original.list, render: null };
+  cut.preview = original.key;
+  cut.final = original.key;
+  if (restored?.mediaId) cut.mediaId = restored.mediaId;
+  else delete cut.mediaId;
+  delete cut.finalMediaId;
+  cut.seconds = original.seconds;
+  if (cut.coverAt !== undefined && cut.coverAt > original.seconds) cut.coverAt = 0;
+  delete cut.edits;
+  return { cut, history, version: input.version + 1 };
+}
+
+/**
+ * The audio a render plays under the shots: the cut's sound bed when it has one; otherwise the audio of the video as
+ * it was uploaded (the original once an edit has landed, else the current one), never a later render, so music runs
+ * from 0 and nothing compounds across edits.
+ */
+export function renderAudioKey(cut: Pick<UploadedCut, "clips" | "preview">): string | null {
+  return cut.clips?.bed?.key ?? cut.clips?.original?.key ?? (cut.preview || null);
+}

@@ -13,6 +13,7 @@ import { uploadedMusicSchema } from "@/lib/editor/manifest";
 import { finishExternalCut } from "@/lib/editor/external-cut";
 import { AccessError } from "@/lib/auth/workspace";
 import { listUploadedForConnector } from "@/lib/reels/uploaded-list";
+import { uploadClipSchema } from "@/lib/reels/upload-clips";
 import { finishUpload, startUpload } from "@/lib/reels/uploads";
 import { defineTool } from "../registry";
 import type { ToolContext } from "../run-tool";
@@ -50,8 +51,19 @@ export const startCutUpload = defineTool({
     cut_id: z.string().max(120).regex(NAME, "cut_id may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The cut's id in the job's manifest. Default: made from the title (a trailing \" v2\" is ignored)."),
     cover_at: z.number().min(0).max(600).optional().describe("Suggested cover frame, in seconds into the video. The reviewer confirms or changes it."),
     caption: z.string().max(5000).optional().describe("The post caption to start from."),
-    hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines. Kept for reference; the app cannot add opening text to an uploaded cut."),
+    hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines. Kept with the cut for reference; the app cannot add opening text to an uploaded cut."),
     music: uploadedMusicSchema.optional().describe("The Epidemic Sound track the cut uses, exactly as get_music_download returned it (recording_id, title, artist, file); leave out for any other music."),
+    bed: z
+      .object({
+        size_bytes: z.number().int().positive().max(50 * 1024 * 1024).describe("The bed file's exact size in bytes."),
+        content_type: z.enum(["audio/mp4", "audio/mpeg", "audio/wav"]).describe("audio/mp4 (.m4a), audio/mpeg (.mp3) or audio/wav."),
+      })
+      .optional()
+      .describe(
+        "The cut's sound bed: its music and voice-over mixed WITHOUT any clip's own sound, exactly as long as the video (at most 50 MB). " +
+          "Needed when you will send `clips` with a shot that keeps its own sound (sound: true): Nekter re-renders an edited cut over this bed and adds those shots' sound where they land. " +
+          "Upload it to bedUploadUrl with the bedUploadHeaders, like the video.",
+      ),
   },
   handler: async (args, ctx) => {
     const r = await startUpload(access(ctx), {
@@ -65,14 +77,18 @@ export const startCutUpload = defineTool({
       caption: args.caption,
       hookOptions: args.hook_options,
       music: args.music,
+      bed: args.bed ? { sizeBytes: args.bed.size_bytes, contentType: args.bed.content_type } : undefined,
     });
     return {
       cut_ref: r.cutRef,
       version: r.version,
       uploadUrl: r.uploadUrl,
       uploadHeaders: r.uploadHeaders,
+      ...(r.bedUploadUrl ? { bedUploadUrl: r.bedUploadUrl, bedUploadHeaders: r.bedUploadHeaders } : {}),
       expiresAt: r.expiresAt,
-      next: `Run: curl -X PUT --upload-file <path-to-mp4> -H "Content-Type: video/mp4" "<uploadUrl>" — then call finish_cut_upload with cut_ref.`,
+      next: r.bedUploadUrl
+        ? `Run: curl -X PUT --upload-file <path-to-mp4> -H "Content-Type: video/mp4" "<uploadUrl>" and curl -X PUT --upload-file <path-to-bed> -H "Content-Type: ${args.bed?.content_type}" "<bedUploadUrl>" — then call finish_cut_upload with cut_ref and clips.`
+        : `Run: curl -X PUT --upload-file <path-to-mp4> -H "Content-Type: video/mp4" "<uploadUrl>" — then call finish_cut_upload with cut_ref.`,
     };
   },
 });
@@ -83,18 +99,32 @@ export const finishCutUpload = defineTool({
   description:
     "Step 2 of sending a cut: after the curl upload from start_cut_upload has completed, call this with the cut_ref it returned. " +
     "It checks the file arrived whole, then puts the cut on Review and edit (replacing the earlier version of the same cut) and returns the link to share. " +
+    "When every shot of the cut comes from the brand's library, also pass `clips`: the shot list in play order, each shot naming its library " +
+    "asset_id (from search_assets, get_asset or finish_asset_upload) with in, dur, speed, crop_x and sound exactly as the video was rendered. " +
+    "With it the reviewer can edit the clips and pin notes to them in the app, with no computer involved. The shots must add up to the video's length. " +
+    "If any shot keeps its own sound (sound: true), the cut must have been started with `bed` (its music and voice-over without the clips' own sound) and the bed uploaded; otherwise clips is refused. " +
+    "Leave clips out when any shot is not in the library (a re-upload without clips drops the earlier list). " +
     "Safe to call again. (An upload started before cut_ref existed is finished with its conversation_id and job_id instead.)",
   feature: "reels",
   mode: "write",
   brandScoped: true,
   input: {
     cut_ref: UUID.optional().describe("From start_cut_upload."),
+    clips: z
+      .array(uploadClipSchema)
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "The cut's shots in play order, when every shot is a library video of this brand: asset_id, in (seconds into the asset), dur (seconds of the asset used), " +
+          "speed (1 = real time), crop_x (0-1 horizontal crop for landscape footage, or null) and sound (true when the shot keeps its own sound). Only with cut_ref.",
+      ),
     conversation_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
     job_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
   },
   handler: async (args, ctx) => {
     if (args.cut_ref) {
-      const r = await finishUpload(access(ctx), args.cut_ref);
+      const r = await finishUpload(access(ctx), args.cut_ref, args.clips);
       return {
         cut_ref: r.cutRef,
         version: r.version,
@@ -115,8 +145,10 @@ export const listCutsTool = defineTool({
   title: "List cuts",
   description:
     "The brand's recent cuts. Cuts uploaded for review (`place: review`) show title, version, stage, a plain status " +
-    "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file and seconds), the trim they asked for " +
+    "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file, " +
+    "or library asset id, and seconds), the trim they asked for " +
     "(`trim`: start, end and removed sections in seconds into the uploaded video, plus a one-line summary) and when it is scheduled. " +
+    "A cut uploaded with `clips` lists its current shots (`clips`, the finish_cut_upload shape), including any clip edit the reviewer made and rendered in the app. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +
     "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted.",
   feature: "reels",

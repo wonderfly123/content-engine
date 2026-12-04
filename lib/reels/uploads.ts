@@ -5,7 +5,16 @@
  * no thread is made.
  *
  *   start   { title, seconds, sizeBytes, job?, cutId?, coverAt?, ... } -> cut_ref + a one-hour link to PUT the mp4
- *   finish  { cutRef }                                                    -> checks the file arrived whole, then shows it
+ *   finish  { cutRef, clips? }                                            -> checks the file arrived whole, then shows it
+ *
+ * `clips` (optional, on finish) is the cut's shot list by library asset id (lib/reels/upload-clips.ts). With it the
+ * cut can be edited in the app with no computer; without it the stored list is cleared, so the video and the list
+ * always match. Web copies of those library videos are asked for right away (lib/assets/web-copy.ts).
+ *
+ * `bed` (optional, on start) declares the cut's sound bed: its music and voice-over without any shot's own sound, as
+ * long as the video, sent to a second link next to the video. Finish checks it arrived whole and keeps it with the clip
+ * list (`clips.bed`, one more media row so it counts against storage); a clip list with a shot that keeps its own sound
+ * is refused without one. Renders play the bed under the shots.
  *
  * One `reel_cuts` row per (brand, job, cut id). The same cut uploaded again is the next version IN THE SAME
  * ROW: the new file replaces the old one in review, the stage goes back to Review and edit, the reviewer's
@@ -24,10 +33,12 @@ import { AccessError } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
 import { appBase, startSchema, storedMusic, withStorage, MAX_CUT_SECONDS, UPLOAD_CONTENT_TYPE, type BrandAccess } from "@/lib/editor/external-cut";
 import { storageRoom } from "@/lib/limits/storage";
-import { buildReelCutKey } from "@/lib/storage/keys";
+import { ensureWebCopies } from "@/lib/assets/web-copy";
+import { BED_CONTENT_TYPES, buildReelBedKey, buildReelCutKey, type BedContentType } from "@/lib/storage/keys";
 import { headObject, presignPut } from "@/lib/storage/r2";
 import { postStates, type ReelCutRow, type Tx } from "./stores/cloud";
-import type { CutVersion, PendingUpload, UploadedCut } from "./stores/types";
+import type { CloudClip, CutVersion, PendingUpload, UploadedCut } from "./stores/types";
+import { checkUploadClips } from "./upload-clips";
 
 const { mediaObjects, reelCuts } = schema;
 
@@ -41,10 +52,20 @@ export const DEFAULT_JOB = "uploads";
 const name = (what: string) =>
   z.string().trim().max(120, `Keep ${what} under 120 characters.`).regex(SAFE_NAME, `${what} may only use letters, digits, ".", "_" and "-", and must start with a letter or digit.`);
 
+/** Largest sound bed accepted. */
+export const MAX_BED_BYTES = 50 * 1024 * 1024;
+
+export const bedSchema = z.object({
+  sizeBytes: z.number().int().positive("The bed's size_bytes must be its size in bytes.").max(MAX_BED_BYTES, "The bed is over 50 MB. Export it smaller."),
+  contentType: z.enum(Object.keys(BED_CONTENT_TYPES) as [BedContentType, ...BedContentType[]], { message: "The bed must be audio/mp4, audio/mpeg or audio/wav." }),
+});
+
 export const uploadSchema = startSchema.extend({
   job: name("job").optional(),
   cutId: name("cut_id").optional(),
   coverAt: z.number().min(0, "cover_at must be 0 or more.").max(MAX_CUT_SECONDS, "cover_at is past the end of the cut.").optional(),
+  /** The cut's music and voice-over without any shot's own sound, uploaded next to the video (needed with sound shots in `clips`). */
+  bed: bedSchema.optional(),
 });
 export type StartUploadInput = z.input<typeof uploadSchema>;
 
@@ -53,6 +74,9 @@ export interface UploadStarted {
   version: number;
   uploadUrl: string;
   uploadHeaders: Record<string, string>;
+  /** Where to PUT the sound bed, when one was declared. */
+  bedUploadUrl?: string;
+  bedUploadHeaders?: Record<string, string>;
   expiresAt: string;
 }
 
@@ -96,11 +120,11 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
   if (d.coverAt !== undefined && d.coverAt > d.seconds) throw refuse("cover_at is past the end of the cut.");
 
   const room = await storageRoom(access.workspaceId);
-  if (room.full || room.usedBytes + d.sizeBytes > room.limitBytes) {
+  if (room.full || room.usedBytes + d.sizeBytes + (d.bed?.sizeBytes ?? 0) > room.limitBytes) {
     throw refuse("This workspace is out of storage for a file this size. Archive or delete files in the app, then try again.");
   }
 
-  const { rowId, version, key } = await db.transaction(async (tx) => {
+  const { rowId, version, key, bedKey } = await db.transaction(async (tx) => {
     const placeholder: UploadedCut = { id: cutId, title: d.title, seconds: d.seconds, mode: d.mode, stage: "cut_review", preview: "" };
     await tx
       .insert(reelCuts)
@@ -115,6 +139,7 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
     await refuseWhileScheduled(tx, row);
     const next = row.version + 1;
     const fileKey = buildReelCutKey({ workspaceId: access.workspaceId, rowId: row.id, version: next });
+    const bed = d.bed ? { key: buildReelBedKey({ workspaceId: access.workspaceId, rowId: row.id, version: next, contentType: d.bed.contentType }), sizeBytes: d.bed.sizeBytes, contentType: d.bed.contentType } : null;
     const pending: PendingUpload = {
       key: fileKey,
       version: next,
@@ -127,17 +152,21 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
       caption: d.caption,
       coverAt: d.coverAt ?? null,
       music: d.music ? storedMusic(d.music) : null,
+      ...(d.hookOptions.length ? { hookOptions: d.hookOptions } : {}),
+      ...(bed ? { bed } : {}),
     };
     await tx.update(reelCuts).set({ pending, updatedAt: row.updatedAt }).where(eq(reelCuts.id, row.id));
-    return { rowId: row.id, version: next, key: fileKey };
+    return { rowId: row.id, version: next, key: fileKey, bedKey: bed?.key ?? null };
   });
 
   const uploadUrl = await withStorage(() => presignPut(key, UPLOAD_LINK_SECONDS));
+  const bedUploadUrl = bedKey ? await withStorage(() => presignPut(bedKey, UPLOAD_LINK_SECONDS)) : null;
   return {
     cutRef: rowId,
     version,
     uploadUrl,
     uploadHeaders: { "Content-Type": UPLOAD_CONTENT_TYPE },
+    ...(bedUploadUrl && d.bed ? { bedUploadUrl, bedUploadHeaders: { "Content-Type": d.bed.contentType } } : {}),
     expiresAt: new Date(Date.now() + UPLOAD_LINK_SECONDS * 1000).toISOString(),
   };
 }
@@ -146,9 +175,10 @@ const notFound = () => new AccessError(404, "No uploaded cut with that cut_ref b
 
 /**
  * Confirms the file arrived whole and puts this version in review, replacing the one before. Calling it again
- * after it worked returns the same answer without changing anything.
+ * after it worked returns the same answer without changing anything. `clips` is the shot list by library asset
+ * (checked against this brand's library); leaving it out clears any list the earlier version had.
  */
-export async function finishUpload(access: BrandAccess, cutRef: string): Promise<UploadFinished> {
+export async function finishUpload(access: BrandAccess, cutRef: string, clips?: unknown): Promise<UploadFinished> {
   const scope = and(eq(reelCuts.id, cutRef.toLowerCase()), eq(reelCuts.brandId, access.brandId), eq(reelCuts.workspaceId, access.workspaceId));
   const [row] = await db.select().from(reelCuts).where(scope).limit(1);
   if (!row) throw notFound();
@@ -158,13 +188,22 @@ export async function finishUpload(access: BrandAccess, cutRef: string): Promise
     throw refuse("That upload cannot be finished. Start a new one with start_cut_upload.");
   }
   if (Date.now() - Date.parse(pending.startedAt) > FINISH_WITHIN_MS) throw refuse("That upload was started more than a day ago. Start a new one with start_cut_upload.");
+  const list: CloudClip[] | null = clips === undefined || clips === null ? null : await checkUploadClips(access, clips, pending.seconds, Boolean(pending.bed));
 
   const head = await withStorage(() => headObject(pending.key));
   const again = "Upload it with the curl command from start_cut_upload (the link lasts an hour; start again if it ran out), then call finish_cut_upload again.";
   if (!head) throw refuse(`No video has arrived yet. ${again}`);
   if (head.size !== pending.sizeBytes) throw refuse(`The video that arrived is ${head.size} bytes but size_bytes said ${pending.sizeBytes}. ${again}`);
+  // The bed is checked (and kept) only with a clip list: a render is the only thing that plays it.
+  const bed = list && pending.bed ? pending.bed : null;
+  if (bed) {
+    const bedHead = await withStorage(() => headObject(bed.key));
+    const bedAgain = "Upload it with the bedUploadUrl from start_cut_upload (the link lasts an hour; start again if it ran out), then call finish_cut_upload again.";
+    if (!bedHead) throw refuse(`No sound bed has arrived yet. ${bedAgain}`);
+    if (bedHead.size !== bed.sizeBytes) throw refuse(`The sound bed that arrived is ${bedHead.size} bytes but the bed's size_bytes said ${bed.sizeBytes}. ${bedAgain}`);
+  }
 
-  return db.transaction(async (tx) => {
+  const finished = await db.transaction(async (tx) => {
     const [locked] = await tx.select().from(reelCuts).where(scope).for("update");
     if (!locked) throw notFound();
     // Finished meanwhile by a call racing this one: same answer.
@@ -186,6 +225,20 @@ export async function finishUpload(access: BrandAccess, cutRef: string): Promise
         uploadedBy: pending.startedBy,
       })
       .returning({ id: mediaObjects.id });
+    // The bed counts against the workspace's storage like the video: one more media row (no thread).
+    if (bed) {
+      await tx.insert(mediaObjects).values({
+        workspaceId: locked.workspaceId,
+        brandId: locked.brandId,
+        kind: "preview",
+        r2Key: bed.key,
+        filename: `${locked.cutId}-v${pending.version}-bed.${BED_CONTENT_TYPES[bed.contentType]}`,
+        contentType: bed.contentType,
+        sizeBytes: bed.sizeBytes,
+        status: "ready",
+        uploadedBy: pending.startedBy,
+      });
+    }
 
     const old = locked.cut;
     const now = new Date();
@@ -207,6 +260,8 @@ export async function finishUpload(access: BrandAccess, cutRef: string): Promise
       coverAt: pending.coverAt ?? (locked.version > 0 ? old.coverAt : undefined) ?? 0,
       mediaId: media.id,
       music: pending.music,
+      ...(pending.hookOptions?.length ? { hookOptions: pending.hookOptions } : {}),
+      ...(list ? { clips: { list, ...(bed ? { bed } : {}) } } : {}),
       updatedAt: now.toISOString(),
     };
     await tx
@@ -215,4 +270,8 @@ export async function finishUpload(access: BrandAccess, cutRef: string): Promise
       .where(eq(reelCuts.id, locked.id));
     return { cutRef: locked.id, version: pending.version, reviewUrl: reviewUrl() };
   });
+  // The editor plays the shots from web copies: ask for them now so they are ready when someone opens Edit clips.
+  // The upload has already succeeded; a problem here only means they are asked for again when the editor opens.
+  if (list) await ensureWebCopies(list.map((c) => c.assetId), access).catch((err) => console.warn(`[reels] web copies for ${cutRef} not asked for: ${(err as Error).message}`));
+  return finished;
 }

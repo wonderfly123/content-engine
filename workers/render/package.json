@@ -1,0 +1,16 @@
+{
+  "name": "nekter-render",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "e2e": "node test/local-e2e.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p container/tsconfig.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261202.1",
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3",
+    "wrangler": "4.171.0"
+  }
+}
