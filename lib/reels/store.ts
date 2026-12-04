@@ -1,8 +1,10 @@
 /**
- * Instagram Reel review pipeline, local-first.
+ * Instagram Reel review pipeline: the shape of a cut, and the owner's local job folders.
  *
- * The video skill writes one manifest per job at <jobs>/<job>/_cuts/review.json.
- * The app reads and updates those manifests; the media stays on disk.
+ * Review state lives in `reel_cuts` rows (lib/reels/stores). On the owner's machine each job keeps
+ * <jobs>/<job>/_cuts/review.json as a WORKING COPY for the editing sessions, kept in step with the rows by
+ * scripts/reel-sync.ts (pull before reading, push after writing). This file has the paths and the manifest's
+ * read and write; nothing in the app reads review.json for review state.
  */
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -20,7 +22,7 @@ export interface ReelCut {
   /** music = no voice-over. voice = has a recorded voice-over (and so gets captions). The editor's suggestion until the reviewer chooses in cut review. */
   mode: "music" | "voice";
   stage: ReelStage;
-  /** Paths relative to the job's _cuts folder. */
+  /** In review.json: a path relative to the job's _cuts folder. On a row (lib/reels/stores/types.ts): an R2 key. */
   preview: string;
   /** The clip list (EDL) the preview was rendered from. With it, the reviewer can edit individual clips in the app. */
   edl?: string;
@@ -63,13 +65,8 @@ export interface ReelManifest {
   /** Brand slug this job posts under. */
   brand: string;
   cuts: ReelCut[];
-  /** Cuts the reviewer deleted in the app. Kept here (and their files left on disk) so a delete can be undone by hand. */
+  /** Cuts taken out of review. Kept (and their files left on disk) so a delete can be undone. */
   deleted?: ReelCut[];
-}
-
-export interface ReelCutView extends ReelCut {
-  job: string;
-  brand: string;
 }
 
 export function jobsDir(): string {
@@ -110,68 +107,36 @@ export function resolveInCuts(job: string, relative: string): string {
   return full;
 }
 
-function manifestPath(job: string): string {
-  return path.join(cutsDir(job), "review.json");
+/** The working copy the editing sessions read and write, and the snapshot of what the last pull wrote. */
+export const MANIFEST_FILE = "review.json";
+export const BASE_FILE = "review.base.json";
+
+export function manifestPath(job: string, name: string = MANIFEST_FILE): string {
+  return path.join(cutsDir(job), name);
 }
 
-export async function readManifest(job: string): Promise<ReelManifest | null> {
+/** A JSON file, or null when it is missing or unreadable. */
+export async function readJsonFile<T>(file: string): Promise<T | null> {
   try {
-    return JSON.parse(await fs.readFile(manifestPath(job), "utf8")) as ReelManifest;
+    return JSON.parse(await fs.readFile(file, "utf8")) as T;
   } catch {
     return null;
   }
 }
 
-export async function writeManifest(manifest: ReelManifest): Promise<void> {
-  const file = manifestPath(manifest.job);
-  await fs.writeFile(file + ".tmp", JSON.stringify(manifest, null, 2) + "\n");
+/** Writes JSON atomically: a temporary file next to it, then a rename. */
+export async function writeJsonFile(file: string, value: unknown): Promise<void> {
+  await fs.writeFile(file + ".tmp", JSON.stringify(value, null, 2) + "\n");
   await fs.rename(file + ".tmp", file);
 }
 
-export async function listCuts(brandSlug?: string): Promise<ReelCutView[]> {
-  let jobs: string[] = [];
+export const readManifest = (job: string, name: string = MANIFEST_FILE): Promise<ReelManifest | null> => readJsonFile<ReelManifest>(manifestPath(job, name));
+
+/** The job folders on this machine (safe names only). */
+export async function listJobs(): Promise<string[]> {
   try {
-    jobs = (await fs.readdir(jobsDir(), { withFileTypes: true })).filter((d) => d.isDirectory() && SAFE_NAME.test(d.name)).map((d) => d.name);
+    return (await fs.readdir(jobsDir(), { withFileTypes: true })).filter((d) => d.isDirectory() && SAFE_NAME.test(d.name)).map((d) => d.name);
   } catch {
     return [];
   }
-  const out: ReelCutView[] = [];
-  for (const job of jobs) {
-    const m = await readManifest(job);
-    if (!m || (brandSlug && m.brand !== brandSlug)) continue;
-    for (const cut of m.cuts) out.push({ ...cut, job: m.job, brand: m.brand });
-  }
-  return out;
-}
-
-/** One change to a job's manifest at a time, so two saves close together (a script being written, the reviewer typing) cannot overwrite each other. */
-const queues = new Map<string, Promise<unknown>>();
-function inTurn<T>(job: string, work: () => Promise<T>): Promise<T> {
-  const next = (queues.get(job) ?? Promise.resolve()).then(work, work);
-  queues.set(job, next.catch(() => undefined));
-  return next;
-}
-
-export function updateCut(job: string, id: string, change: (cut: ReelCut) => void): Promise<ReelCutView> {
-  return inTurn(job, async () => {
-    const m = await readManifest(job);
-    const cut = m?.cuts.find((c) => c.id === id);
-    if (!m || !cut) throw new Error(`cut ${job}/${id} not found`);
-    change(cut);
-    cut.updatedAt = new Date().toISOString();
-    await writeManifest(m);
-    return { ...cut, job: m.job, brand: m.brand };
-  });
-}
-
-/** Takes a cut out of review. Nothing is erased: the entry moves to the manifest's `deleted` list and its files stay on disk. */
-export async function deleteCut(job: string, id: string, allowed: readonly ReelStage[]): Promise<void> {
-  const m = await readManifest(job);
-  const cut = m?.cuts.find((c) => c.id === id);
-  if (!m || !cut) throw new Error(`cut ${job}/${id} not found`);
-  if (!allowed.includes(cut.stage)) throw new Error("this cut is not waiting for review");
-  cut.updatedAt = new Date().toISOString();
-  m.cuts = m.cuts.filter((c) => c !== cut);
-  m.deleted = [...(m.deleted ?? []), cut];
-  await writeManifest(m);
 }
