@@ -37,7 +37,8 @@ export type BackfillSource = { use: "file" } | { use: "picture" } | { use: "skip
 export function classifySource(facts: SourceFacts): BackfillSource {
   const url = facts.storageUrl;
   if ((url && url.startsWith(R2_URI_PREFIX)) || isDirectMediaUrl(url)) return { use: "file" };
-  if (facts.sheetStored || (facts.thumbnailUrl && facts.thumbnailUrl.startsWith(R2_URI_PREFIX))) return { use: "picture" };
+  // A post imported from Instagram keeps its cover picture at a direct https link (not in R2): that is a picture we hold too.
+  if (facts.sheetStored || (facts.thumbnailUrl && facts.thumbnailUrl.startsWith(R2_URI_PREFIX)) || /^https:\/\//i.test(facts.thumbnailUrl ?? "")) return { use: "picture" };
   return { use: "skip", reason: NOT_A_FILE_REASON };
 }
 
