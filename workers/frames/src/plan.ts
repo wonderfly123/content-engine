@@ -72,14 +72,24 @@ export const SIGNATURE_HEADER = "X-Nekter-Signature";
 export interface FramesResult {
   ok: boolean;
   durationSec?: number;
+  /** The displayed size (rotation applied); each only when known. */
+  width?: number;
+  height?: number;
   error?: string;
 }
 
-/** The callback body, in app.py's key order: { jobId, assetId, ok, durationSec?, error? }. */
+/** A pixel size the app will accept: a whole number from 1 to 32768 (the app's callback check allows the same). */
+export const validPixels = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 32768;
+
+/** The callback body, in app.py's key order, with the size appended: { jobId, assetId, ok, durationSec?, error?, width?, height? }. */
 export function callbackBody(job: Pick<FramesJob, "jobId" | "assetId">, result: FramesResult): string {
   const body: Record<string, unknown> = { jobId: job.jobId, assetId: job.assetId, ok: result.ok };
   if (result.ok && typeof result.durationSec === "number") body.durationSec = result.durationSec;
   if (!result.ok) body.error = result.error ?? "Taking frames failed.";
+  if (result.ok && validPixels(result.width) && validPixels(result.height)) {
+    body.width = result.width;
+    body.height = result.height;
+  }
   return JSON.stringify(body);
 }
 
@@ -197,4 +207,31 @@ export const thumbArgs = (source: string, durationSec: number, out: string): str
 export function durationOf(probe: unknown): number {
   const d = Number((probe as { format?: { duration?: unknown } } | null)?.format?.duration);
   return Number.isFinite(d) && d > 0 ? d : 0;
+}
+
+interface ProbedVideoStream {
+  codec_type?: unknown;
+  width?: unknown;
+  height?: unknown;
+  side_data_list?: Array<{ rotation?: unknown }>;
+  tags?: { rotate?: unknown };
+}
+
+/**
+ * The video's displayed size from ffprobe's JSON (-show_streams): the first video stream's width and height, swapped
+ * when its rotation (the display matrix's side data, else the old `rotate` tag) is 90 or 270 degrees either way.
+ * null when there is no video stream or its size is not a positive whole number.
+ * The app has the same rule in lib/assets/video-size.ts (workers/frames/test/plan.test.ts pins both to the same cases).
+ */
+export function displayedSizeOf(probe: unknown): { width: number; height: number } | null {
+  const streams = (probe as { streams?: unknown } | null)?.streams;
+  if (!Array.isArray(streams)) return null;
+  const s = (streams as ProbedVideoStream[]).find((x) => x && x.codec_type === "video" && validPixels(x.width) && validPixels(x.height));
+  if (!s) return null;
+  const width = s.width as number;
+  const height = s.height as number;
+  const fromMatrix = s.side_data_list?.find((d) => d && d.rotation !== undefined)?.rotation;
+  const rotation = Number(fromMatrix ?? s.tags?.rotate ?? 0);
+  const turns = Number.isFinite(rotation) ? ((Math.round(rotation) % 360) + 360) % 360 : 0;
+  return turns === 90 || turns === 270 ? { width: height, height: width } : { width, height };
 }

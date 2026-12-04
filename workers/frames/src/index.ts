@@ -9,7 +9,7 @@
  * Accepting a job only stores it: the Worker hands it to one of FRAMES_POOL_SIZE Durable Objects (FramesRunner),
  * which writes it to its own storage and sets an alarm, then answers. The alarm does the work, so a caller that
  * goes away loses nothing. A runner takes its jobs one at a time: it starts its container (ffmpeg, container/
- * server.ts), waits for it, sends it the job, then POSTs { jobId, assetId, ok, durationSec?, error? } to the
+ * server.ts), waits for it, sends it the job, then POSTs { jobId, assetId, ok, durationSec?, error?, width?, height? } to the
  * callback, signed X-Nekter-Signature = hex HMAC-SHA256(raw body, FRAMES_SECRET), the same as Modal.
  *
  * Retries: a container that fails or cannot be reached is asked again (MAX_FRAME_ATTEMPTS); a clip that cannot be
@@ -19,7 +19,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import {
-  bearerMatches, callbackBody, instanceType, MAX_BODY_CHARS, MAX_CALLBACK_ATTEMPTS, MAX_FRAME_ATTEMPTS, JOB_TIMEOUT_MS, poolSize, retryDelayMs, runnerName, safeMessage, signBody, SIGNATURE_HEADER, validFramesJob,
+  bearerMatches, callbackBody, instanceType, MAX_BODY_CHARS, MAX_CALLBACK_ATTEMPTS, MAX_FRAME_ATTEMPTS, JOB_TIMEOUT_MS, poolSize, retryDelayMs, runnerName, safeMessage, signBody, SIGNATURE_HEADER, validFramesJob, validPixels,
   type FramesJob, type FramesResult,
 } from "./plan";
 
@@ -146,7 +146,7 @@ export class FramesRunner extends DurableObject<Env> {
       entry.stage = "callback";
       entry.notBefore = 0;
       await this.ctx.storage.put(key, entry);
-      console.log(JSON.stringify({ jobId: entry.job.jobId, ok: entry.result.ok, durationSec: entry.result.durationSec, error: entry.result.error, attempts: entry.attempts }));
+      console.log(JSON.stringify({ jobId: entry.job.jobId, ok: entry.result.ok, durationSec: entry.result.durationSec, width: entry.result.width, height: entry.result.height, error: entry.result.error, attempts: entry.attempts }));
     }
     const delivered = await this.callback(entry);
     entry.callbackAttempts++;
@@ -196,7 +196,14 @@ export class FramesRunner extends DurableObject<Env> {
       throw new ContainerError(`The frames container failed (HTTP ${res.status}).`);
     }
     const out = (await res.json()) as FramesResult;
-    return out.ok ? { ok: true, durationSec: typeof out.durationSec === "number" ? out.durationSec : undefined } : { ok: false, error: safeMessage(out.error ?? "Taking frames failed.") };
+    return out.ok
+      ? {
+          ok: true,
+          durationSec: typeof out.durationSec === "number" ? out.durationSec : undefined,
+          width: validPixels(out.width) ? out.width : undefined,
+          height: validPixels(out.height) ? out.height : undefined,
+        }
+      : { ok: false, error: safeMessage(out.error ?? "Taking frames failed.") };
   }
 
   private async startContainer(): Promise<void> {
