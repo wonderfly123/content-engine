@@ -9,11 +9,17 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+/** Everyone tagged on the asset now, and the face matcher's suggestions still waiting. */
+async function answer(id: string, brandId: string): Promise<NextResponse> {
+  const [people, suggested] = await Promise.all([peopleOfAsset(id, brandId), peopleOfAsset(id, brandId, "suggested")]);
+  return NextResponse.json({ people, suggested });
+}
+
 /**
  * POST /api/assets/[id]/people { personId }
  *
- * Tags a person in this asset: { people } (everyone on it now). The person must be one of the asset's own brand;
- * anyone else answers 404, the same as an asset that is not the caller's.
+ * Tags a person in this asset by hand, which also confirms a suggestion: { people, suggested }. The person must be one
+ * of the asset's own brand; anyone else answers 404, the same as an asset that is not the caller's.
  */
 export const POST = guard(async (req: NextRequest, ctx: RouteContext): Promise<NextResponse> => {
   const { id } = await ctx.params;
@@ -21,15 +27,18 @@ export const POST = guard(async (req: NextRequest, ctx: RouteContext): Promise<N
   if (!parsed.success) return NextResponse.json({ error: "invalid_body", details: parsed.error.flatten() }, { status: 400 });
   const { brandId, user } = await requireOwned(assets, id);
   if (!(await tagAsset(id, brandId, parsed.data.personId, user.userId))) return NextResponse.json({ error: "Not found." }, { status: 404 });
-  return NextResponse.json({ people: await peopleOfAsset(id, brandId) });
+  return answer(id, brandId);
 });
 
-/** DELETE /api/assets/[id]/people?personId= : takes the person off this asset. { people }. */
+/**
+ * DELETE /api/assets/[id]/people?personId= : takes the person off this asset, or answers "Not them" to a suggestion.
+ * The tag is kept as rejected so the face matcher never adds it back. { people, suggested }.
+ */
 export const DELETE = guard(async (req: NextRequest, ctx: RouteContext): Promise<NextResponse> => {
   const { id } = await ctx.params;
   const parsed = assetPersonSchema.safeParse(Object.fromEntries(req.nextUrl.searchParams.entries()));
   if (!parsed.success) return NextResponse.json({ error: "invalid_query", details: parsed.error.flatten() }, { status: 400 });
   const { brandId } = await requireOwned(assets, id);
   if (!(await untagAsset(id, brandId, parsed.data.personId))) return NextResponse.json({ error: "Not found." }, { status: 404 });
-  return NextResponse.json({ people: await peopleOfAsset(id, brandId) });
+  return answer(id, brandId);
 });

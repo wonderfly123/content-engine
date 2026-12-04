@@ -83,8 +83,8 @@ export interface AssetPerson {
 /** Which rows a read returns: the tags (everywhere), or the matcher's suggestions waiting for a person. */
 export type AssetPeopleView = "tagged" | "suggested";
 
-/** A tag that counts (the library, counts, the connector). */
-const counted = eq(assetPeople.status, "tagged");
+/** A tag that counts (the library, counts, the connector). Built on use, not at import (tests mock the schema). */
+const counted = () => eq(assetPeople.status, "tagged");
 
 const PHOTO_SECONDS = 6 * 60 * 60;
 
@@ -109,7 +109,7 @@ export async function listPeople(brandId: string): Promise<PersonWithCount[]> {
   const rows = await db
     .select({ person: brandPeople, assetCount: sql<number>`count(${assets.id})::int` })
     .from(brandPeople)
-    .leftJoin(assetPeople, and(eq(assetPeople.personId, brandPeople.id), counted))
+    .leftJoin(assetPeople, and(eq(assetPeople.personId, brandPeople.id), counted()))
     .leftJoin(assets, and(eq(assets.id, assetPeople.assetId), eq(assets.archived, false)))
     .where(eq(brandPeople.brandId, brandId))
     .groupBy(brandPeople.id)

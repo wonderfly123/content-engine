@@ -23,6 +23,7 @@ vi.mock("@/lib/auth/session", () => ({ getAccess: async () => state.current }));
 
 import { getAsset, listPeopleTool, searchAssets } from "../tools/assets";
 import { createPerson, tagAssets } from "@/lib/assets/people";
+import { upsertAutoMatches } from "@/lib/assets/people-auto";
 
 let db: TestDb;
 let a: Seeded;
@@ -82,6 +83,30 @@ describe("search_assets by person", () => {
     // Brand B's Jordan is tagged in nothing, so brand B finds nothing; brand A's Jordan id means nothing in brand B.
     expect(((await searchAssets.handler({ person: "Jordan" }, ctx(brandB))) as Found).assets).toEqual([]);
     expect(((await searchAssets.handler({ person: jordan }, ctx(brandB))) as Found).error).toMatch(/No one called/);
+  });
+});
+
+describe("on-screen times from face matching", () => {
+  it("lists when each person is on screen in a video; suggestions are not people on it", async () => {
+    const brand = (await db.insert(schema.brands).values({ workspaceId: a.workspaceId, name: "C", slug: "mcp-c", status: "active" }).returning())[0].id;
+    const video = (await db.insert(schema.assets).values({ brandId: brand, kind: "video", label: "Bar shift", storageUrl: "https://files.test/b.mp4" }).returning())[0].id;
+    const sam = (await createPerson(brand, { name: "Sam" })).id;
+    const kim = (await createPerson(brand, { name: "Kim" })).id;
+    const ranges = [{ start: 4, end: 11 }, { start: 20, end: 31 }];
+    await upsertAutoMatches(brand, [{ assetId: video, matches: [
+      { personId: sam, status: "tagged", confidence: 0.5, ranges, secondsOnScreen: 18 },
+      { personId: kim, status: "suggested", confidence: 0.32, ranges: [{ start: 1, end: 2 }], secondsOnScreen: 1 },
+    ] }], [sam, kim]);
+    const c = { ...ctx(brand), brand: { ...ctx(brand).brand!, id: brand, slug: "mcp-c" } };
+    const found = (await searchAssets.handler({ person: "sam" }, c)) as { assets: Array<{ people: string[]; onScreen?: unknown[] }> };
+    expect(found.assets[0].people).toEqual(["Sam"]);
+    expect(found.assets[0].onScreen).toEqual([{ person: "Sam", personId: sam, seconds: 18, ranges, foundBy: "face match" }]);
+    expect(((await searchAssets.handler({ person: "kim" }, c)) as Found).assets).toEqual([]);
+    const one = (await getAsset.handler({ assetId: video }, c)) as { onScreen?: Array<{ ranges: unknown }> };
+    expect(one.onScreen?.[0].ranges).toEqual(ranges);
+    // A hand-tagged clip with no face-match times has no onScreen at all.
+    const plain = (await getAsset.handler({ assetId: clip }, ctx(brandA))) as Record<string, unknown>;
+    expect(plain).not.toHaveProperty("onScreen");
   });
 });
 
