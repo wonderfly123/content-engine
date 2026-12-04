@@ -12,6 +12,8 @@ import { AssetDetailNav } from "@/components/assets/asset-detail-nav";
 import { AssetDetailEditor } from "@/components/assets/asset-detail-editor";
 import { ArchiveDialog } from "@/components/assets/archive-dialog";
 import { AssetAiCard } from "@/components/assets/asset-ai-card";
+import { AssetPeopleChips } from "@/components/assets/asset-people-chips";
+import type { AssetPersonChip } from "@/components/assets/people-types";
 import { usePick } from "@/components/assets/use-pick";
 import { formatDuration, type AssetRow } from "@/components/assets/asset-card";
 import { isFinishedAsset, isPostedAsset } from "@/lib/assets/posted";
@@ -25,7 +27,7 @@ interface UsedByRow {
   role: string;
 }
 
-type Load = { state: "loading" } | { state: "missing" } | { state: "ready"; asset: AssetRow; usedBy: UsedByRow[] };
+type Load = { state: "loading" } | { state: "missing" } | { state: "ready"; asset: AssetRow; usedBy: UsedByRow[]; people: AssetPersonChip[] };
 
 function Preview({ asset }: { asset: AssetRow }) {
   const frame = "overflow-hidden rounded-lg border bg-muted";
@@ -111,10 +113,10 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
     let cancelled = false;
     setLoad({ state: "loading" });
     fetch(`/api/assets/${id}`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { asset: AssetRow; usedBy?: UsedByRow[] }) : null))
+      .then(async (r) => (r.ok ? ((await r.json()) as { asset: AssetRow; usedBy?: UsedByRow[]; people?: AssetPersonChip[] }) : null))
       .then((d) => {
         if (cancelled) return;
-        setLoad(d ? { state: "ready", asset: { ...d.asset, tags: d.asset.tags ?? [] }, usedBy: d.usedBy ?? [] } : { state: "missing" });
+        setLoad(d ? { state: "ready", asset: { ...d.asset, tags: d.asset.tags ?? [] }, usedBy: d.usedBy ?? [], people: d.people ?? [] } : { state: "missing" });
       })
       .catch(() => !cancelled && setLoad({ state: "missing" }));
     return () => {
@@ -150,14 +152,14 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const { asset, usedBy } = load;
+  const { asset, usedBy, people } = load;
   const posted = isPostedAsset(asset);
   const finished = isFinishedAsset(asset);
   const instagramUrl = posted && /^https?:\/\//i.test(asset.storageUrl) ? asset.storageUrl : null;
   const from = finished ? asset.aiJson?.finishedFrom : undefined;
   const sourceIds = from?.sourceAssetIds ?? [];
   const clipCount = Math.max(from?.clipCount ?? 0, sourceIds.length);
-  const setAsset = (a: AssetRow) => setLoad({ state: "ready", asset: a, usedBy });
+  const setAsset = (a: AssetRow) => setLoad({ state: "ready", asset: a, usedBy, people });
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -218,6 +220,7 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
 
         <div className="space-y-4">
           {asset.kind !== "logo" && !finished && !posted && <AssetAiCard asset={asset} onChange={setAsset} />}
+          <AssetPeopleChips key={asset.id} brandId={asset.brandId} assetId={asset.id} initial={people} />
           <AssetDetailEditor key={`${asset.id}-${asset.taggedAt ?? ""}`} asset={asset} onSaved={setAsset} />
           <div className="flex flex-wrap gap-2 border-t pt-4">
             <PickButton asset={asset} />

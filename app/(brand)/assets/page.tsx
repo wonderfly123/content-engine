@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { CalendarDays, Loader2, Upload } from "lucide-react";
+import { CalendarDays, Loader2, Upload, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { UploadZone } from "@/components/assets/upload-zone";
 import { AssetGrid } from "@/components/assets/asset-grid";
@@ -84,6 +84,12 @@ function Library() {
             <Link href="/assets/events">
               <CalendarDays className="mr-1.5 h-4 w-4" aria-hidden />
               Events
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/assets/people">
+              <Users className="mr-1.5 h-4 w-4" aria-hidden />
+              People
             </Link>
           </Button>
           <Button variant={uploadOpen ? "secondary" : "outline"} aria-expanded={uploadOpen} onClick={() => setUploadOpen((o) => !o)}>

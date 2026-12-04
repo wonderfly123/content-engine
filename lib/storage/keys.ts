@@ -141,5 +141,17 @@ export function buildReelCutKey({ workspaceId, rowId, version }: { workspaceId: 
   return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${randomUUID()}.mp4`;
 }
 
+/**
+ * A face photo of a person in a brand's footage (Assets > People): `ws/<workspaceId>/people/<personId>/<uuid>.<ext>`.
+ * `upload` is the original as the browser put it; `.jpg` is the small copy the server makes from it and keeps.
+ * Built here from ids the server checked, never taken from the browser.
+ */
+export function buildPersonPhotoKey({ workspaceId, personId, uploadId, stage }: { workspaceId: string; personId: string; uploadId: string; stage: "upload" | "photo" }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["person", personId], ["upload", uploadId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  return `ws/${workspaceId.toLowerCase()}/people/${personId.toLowerCase()}/${uploadId.toLowerCase()}${stage === "upload" ? "-upload" : ".jpg"}`;
+}
+
 /** Where an asset's contact sheet (the tagging picture, up to 1280px) and thumbnail live: ws/<workspace>/frames/<asset>-sheet.jpg. */
 export const frameKey = (workspaceId: string, assetId: string, which: "sheet" | "thumb") => `ws/${workspaceId.toLowerCase()}/frames/${assetId.toLowerCase()}-${which}.jpg`;

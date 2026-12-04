@@ -73,6 +73,8 @@ export * from "./schema-editor";
 export * from "./schema-campaigns";
 // Cuts uploaded through the connector for the Reels review pipeline (lib/reels/stores/cloud.ts).
 export * from "./schema-reels";
+// People who appear in a brand's footage, and the assets they are tagged in (lib/assets/people.ts).
+export * from "./schema-people";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });

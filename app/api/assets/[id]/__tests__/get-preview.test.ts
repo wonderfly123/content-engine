@@ -9,6 +9,7 @@ vi.mock("@/lib/db/schema", () => ({ assets: {}, draftAssets: {}, drafts: {} }));
 vi.mock("drizzle-orm", () => ({ and: () => ({}), eq: () => ({}), sql: Object.assign(() => ({}), { raw: () => ({}) }) }));
 vi.mock("@/lib/assets/list", () => ({ getAssetRow: async () => assetRow }));
 vi.mock("@/lib/assets/events", () => ({ assignAssetEvent: vi.fn(), updateEvent: vi.fn() }));
+vi.mock("@/lib/assets/people", () => ({ peopleOfAsset: async () => [] }));
 vi.mock("@/lib/assets/viewable", () => ({ viewable: <T,>(r: T) => r }));
 vi.mock("@/lib/storage/r2", () => ({ presignGet: (key: string) => `https://signed.test/${key}` }));
 vi.mock("@/lib/auth/workspace", () => ({

@@ -19,6 +19,8 @@ export interface AssetFilters {
   /** Only these assets (the clips a finished video was made from). */
   assetIds: string[];
   eventIds: string[];
+  /** People of the brand (Assets > People): every one chosen must be tagged in the asset. URL: person=<id>. */
+  personIds: string[];
   months: string[];
   clients: string[];
   eventTypes: string[];
@@ -44,6 +46,7 @@ export const DEFAULT_FILTERS: AssetFilters = {
   tags: [],
   assetIds: [],
   eventIds: [],
+  personIds: [],
   months: [],
   clients: [],
   eventTypes: [],
@@ -86,6 +89,7 @@ export function parseFilters(params: URLSearchParams): AssetFilters {
     tags: unique(params.getAll("tag")).slice(0, 20),
     assetIds: unique(params.getAll("assetId")).filter((e) => UUID.test(e)).slice(0, 50),
     eventIds: unique(params.getAll("eventId")).filter((e) => UUID.test(e)).slice(0, 20),
+    personIds: unique(params.getAll("person")).filter((e) => UUID.test(e)).slice(0, 10),
     months: unique(params.getAll("month")).filter((m) => MONTH.test(m)),
     picked: params.get("picked") === "true",
     finished: params.get("finished") === "1" || params.get("finished") === "true",
@@ -113,6 +117,7 @@ export function toUrlParams(f: AssetFilters): URLSearchParams {
   f.tags.forEach((v) => p.append("tag", v));
   f.assetIds.forEach((v) => p.append("assetId", v));
   f.eventIds.forEach((v) => p.append("eventId", v));
+  f.personIds.forEach((v) => p.append("person", v));
   f.months.forEach((v) => p.append("month", v));
   for (const [field, param] of LISTS) f[field].forEach((v) => p.append(param, v));
   if (f.capturedFrom) p.set("capturedFrom", f.capturedFrom);
@@ -141,7 +146,7 @@ export function toggle<T>(list: readonly T[], value: T): T[] {
 export function activeFilterCount(f: AssetFilters): number {
   return (
     (f.kind ? 1 : 0) + (f.picked ? 1 : 0) + (f.needsTagging ? 1 : 0) + (f.finished ? 1 : 0) + (f.posted ? 1 : 0) + (f.search ? 1 : 0) + (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0) +
-    f.tags.length + f.assetIds.length + f.eventIds.length + f.months.length +
+    f.tags.length + f.assetIds.length + f.eventIds.length + f.personIds.length + f.months.length +
     LISTS.reduce((n, [field]) => n + f[field].length, 0)
   );
 }

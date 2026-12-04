@@ -23,6 +23,8 @@ export interface FacetEvent {
 export interface FacetLists {
   kinds: FacetCount[];
   events: FacetEvent[];
+  /** People of the brand tagged in the matching assets; absent on an older server. */
+  people?: Array<{ id: string; name: string; count: number }>;
   tags: FacetCount[];
   /** The brand's fixed-list tags under their group headings (config order); absent on an older server. */
   tagGroups?: Array<{ group: string; tags: FacetCount[] }>;

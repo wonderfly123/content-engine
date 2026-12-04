@@ -109,4 +109,13 @@ describe("asset library filters", () => {
     expect(activeFilterCount(f)).toBe(1);
     expect(toApiParams("b1", f, { limit: 5, offset: 0 }).get("needsTagging")).toBe("1");
   });
+
+  it("person=<id> (a People card's link) is read, written back, counted and sent to the API; anything not an id is dropped", () => {
+    const id = "3f2b8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    const f = parse(`person=${id}&person=not-an-id`);
+    expect(f.personIds).toEqual([id]);
+    expect(toUrlParams(f).getAll("person")).toEqual([id]);
+    expect(activeFilterCount(f)).toBe(1);
+    expect(toApiParams("b1", f, { limit: 5, offset: 0 }).getAll("person")).toEqual([id]);
+  });
 });

@@ -63,6 +63,8 @@ export const listAssetsQuerySchema = z.object({
   assetId: many(z.string().uuid()),
   /** Any event id given (the ids in the events facet). */
   eventId: many(z.string().uuid()),
+  /** People of the brand (Assets > People) by id: every person given must be tagged in the asset (AND). */
+  person: many(z.string().uuid()),
   /** Any client given (exact, as shown in the clients facet). */
   client: many(z.string().min(1).max(160)),
   eventType: many(z.enum(eventTypeValues)),
