@@ -7,6 +7,10 @@
  * errors carry the operation, the HTTP status and R2's error code, never the URL.
  */
 import { createHash, createHmac } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { stat as fsStat } from "node:fs/promises";
+import { request as httpsRequest } from "node:https";
+import { pipeline } from "node:stream/promises";
 
 export class StorageNotConfiguredError extends Error {
   constructor() {
@@ -253,6 +257,31 @@ export async function getObjectStream(key: string): Promise<{ body: ReadableStre
   if (!res.body) throw new StorageRequestError("get", res.status, "NoBody");
   const size = Number(res.headers.get("content-length"));
   return { body: res.body, size: Number.isFinite(size) ? size : null };
+}
+
+/**
+ * Uploads a file on this machine to `key` with one streaming PUT (the file is never read into memory whole; up
+ * to 5 GB). Used on the owner's machine to keep a cut's cloud copy current (lib/reels/stores/cloud-file.ts).
+ */
+export async function putObjectFile(key: string, file: string, contentType: string): Promise<{ size: number }> {
+  const { creds, host, path } = target(key);
+  const { size } = await fsStat(file);
+  const headers = signHeaders({ method: "PUT", host, path, headers: { "content-type": contentType, "content-length": String(size) }, payloadHash: UNSIGNED_PAYLOAD, date: new Date(), creds });
+  await new Promise<void>((resolve, reject) => {
+    const req = httpsRequest({ host, path: uriEncode(path, true), method: "PUT", headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("error", reject);
+      res.on("end", () => {
+        const status = res.statusCode ?? 0;
+        if (status >= 200 && status < 300) resolve();
+        else reject(new StorageRequestError("put", status, errorCode(Buffer.concat(chunks).toString("utf8"))));
+      });
+    });
+    req.on("error", reject);
+    pipeline(createReadStream(file), req).catch(reject);
+  });
+  return { size };
 }
 
 export async function deleteObject(key: string): Promise<void> {
