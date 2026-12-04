@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bell, ChevronsUpDown, LogOut, Plug, Plus, Settings, ShieldCheck } from "lucide-react";
+import { ChevronsUpDown, LogOut, Plug, Plus, Settings, ShieldCheck } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +15,6 @@ import { accessFromClaims, type Access } from "@/lib/auth/access";
 import { createClient } from "@/lib/supabase/browser";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
-import { AlertsSheet, useAlerts } from "./alert-badge";
 import { useIsWorkspaceOwner } from "@/lib/stores/brand-store";
 
 /** The signed-in user, for display only. Authorization happens on the server. */
@@ -58,16 +57,12 @@ const initials = (user: CurrentUser) => {
   return ((parts[0]?.[0] ?? "") + (user.name ? parts[1]?.[0] ?? "" : "")).toUpperCase() || "?";
 };
 
-/** Your name at the bottom of the sidebar; click it for alerts, settings, adding a brand, admin and signing out. */
+/** Your name at the bottom of the sidebar; click it for the Claude connector, settings, adding a brand, admin and signing out. */
 export function UserMenu({ collapsed, user }: { collapsed: boolean; user: CurrentUser | null }) {
-  const [alertsOpen, setAlertsOpen] = useState(false);
-  const { data: alerts } = useAlerts();
   const canAddBrands = useIsWorkspaceOwner();
   if (!user) return null;
   const label = user.name ?? user.email;
-  const alertCount = alerts?.length ?? 0;
   return (
-    <>
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
@@ -78,9 +73,6 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
       >
         <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-semibold text-white">
           {initials(user)}
-          {alertCount > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-destructive" aria-label={`${alertCount} alerts`} />
-          )}
         </span>
         {!collapsed && (
           <>
@@ -98,19 +90,17 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
           {user.name && <span className="block truncate text-xs text-muted-foreground">{user.email}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem
+          asChild
+          className="bg-orange-500/10 font-medium text-orange-700 focus:bg-orange-500/15 focus:ring-1 focus:ring-orange-500/50 focus:text-orange-800 dark:text-orange-300 dark:focus:text-orange-200"
+        >
+          <Link href="/claude-code"><Plug className="text-orange-600 dark:text-orange-400" aria-hidden="true" />Claude connector</Link>
+        </DropdownMenuItem>
         {canAddBrands && (
           <DropdownMenuItem asChild>
             <Link href="/onboarding"><Plus aria-hidden="true" />Add brand</Link>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => setAlertsOpen(true)}>
-          <Bell aria-hidden="true" />
-          Alerts
-          {alertCount > 0 && <span className="ml-auto rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">{alertCount > 9 ? "9+" : alertCount}</span>}
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href="/claude-code"><Plug aria-hidden="true" />Claude connector</Link>
-        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/settings"><Settings aria-hidden="true" />Settings</Link>
         </DropdownMenuItem>
@@ -127,7 +117,5 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         </form>
       </DropdownMenuContent>
     </DropdownMenu>
-    <AlertsSheet open={alertsOpen} onOpenChange={setAlertsOpen} />
-    </>
   );
 }
