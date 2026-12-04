@@ -16,7 +16,7 @@ import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
 import { callRoute, ROOT } from "./separation/call";
 import { ACTION_ATTACKS, ROUTE_ATTACKS } from "./separation/index";
-import { seedEditorJob, seedReelCut, seedRestrictedStaff, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
+import { seedCloudReelCut, seedEditorJob, seedReelCut, seedRestrictedStaff, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
 
 const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
@@ -82,6 +82,8 @@ async function setUp(home: "own workspace" | "staff only"): Promise<void> {
   await seedEditorJob(db, victim, "VICTIMDATA");
   await seedReelCut(db, partnerOwn, "Partner");
   await seedReelCut(db, victim, "VICTIMDATA");
+  await seedCloudReelCut(db, partnerOwn, "Partner");
+  await seedCloudReelCut(db, victim, "VICTIMDATA");
   if (home === "staff only") {
     await db.delete(schema.workspaceMembers).where(eq(schema.workspaceMembers.workspaceId, partnerOwn.workspaceId));
   }

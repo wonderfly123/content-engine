@@ -21,6 +21,10 @@ export async function workspaceStorageLimit(workspaceId: string): Promise<number
 /**
  * Bytes of uploaded files across the workspace: its brands' assets plus its media objects on R2
  * (clips still uploading count, so a batch cannot overshoot; deleted ones do not).
+ *
+ * A library video's web copy (assets.web_copy_size_bytes, lib/assets/web-copy.ts) is NOT counted: it is derived from
+ * the original, small, and made again on demand, so it is the platform's cost, not the workspace's upload. A cut
+ * rendered in the cloud from its clips (lib/reels/cloud-render.ts) IS counted, through its media_objects row.
  */
 export async function workspaceStorageBytes(workspaceId: string): Promise<number> {
   const [assets] = await db

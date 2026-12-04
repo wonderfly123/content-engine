@@ -1,0 +1,272 @@
+/**
+ * Local end-to-end check of the render service: needs only ffmpeg and ffprobe (and Node 23.6+, which runs this file
+ * as is). Run it from this folder:  node test/local-e2e.ts
+ *
+ * It makes small sources (a 4K 10-bit HEVC HLG landscape clip, a vertical SDR clip whose audio is a 1000 Hz tone, a
+ * sideways-stored clip, a bed with a 220 Hz tone), serves them over HTTP with Range support, then runs the real
+ * `runJob` of container/jobs.ts for a render job and a proxy job against those links, with a local PUT sink for the
+ * output and a local callback sink. The callback is built and signed with the Worker's own code (src/contract.ts,
+ * src/callback.ts). ffprobe and a Goertzel analysis of the decoded audio check the results.
+ */
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deliverCallback } from "../src/callback.ts";
+import { callbackBody, validateJob, type Job, type JobResult } from "../src/contract.ts";
+import { runJob } from "../container/jobs.ts";
+
+const SECRET = "local-e2e-secret";
+const dir = mkdtempSync(join(tmpdir(), "render-e2e-"));
+const sh = (cmd: string, args: string[]): string => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const ff = (...args: string[]) => sh("ffmpeg", ["-v", "error", "-y", ...args]);
+const probe = (file: string, entries: string, select?: string): Record<string, any> => JSON.parse(sh("ffprobe", ["-v", "error", ...(select ? ["-select_streams", select] : []), "-show_entries", entries, "-print_format", "json", file]));
+
+let failures = 0;
+function check(name: string, ok: boolean, detail = ""): void {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+  if (!ok) failures++;
+}
+
+// ---- sources -----------------------------------------------------------------------------------------------------
+
+function makeSources(): void {
+  // 4 s of 3840x2160 10-bit HEVC, HLG / bt2020, with a 330 Hz tone (it must not be heard: sound is off for it).
+  ff("-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=330:duration=4",
+    "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1",
+    "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-c:a", "aac", join(dir, "hdr.mov"));
+  // 6 s vertical SDR with a 1000 Hz tone.
+  ff("-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30:duration=6", "-f", "lavfi", "-i", "sine=frequency=1000:duration=6",
+    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", join(dir, "vert.mp4"));
+  // A landscape clip stored sideways: the file says "rotate 90", so it is displayed 1080x1920.
+  ff("-f", "lavfi", "-i", "color=c=black:size=1920x1080:rate=30:duration=3,geq=lum='X*255/W':cb=128:cr=128", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", join(dir, "flat.mp4"));
+  ff("-display_rotation:v:0", "90", "-i", join(dir, "flat.mp4"), "-c", "copy", join(dir, "side.mp4"));
+  // The bed: the cut's current video, 20 s with a 220 Hz tone.
+  ff("-f", "lavfi", "-i", "color=c=gray:size=270x480:rate=30:duration=20", "-f", "lavfi", "-i", "sine=frequency=220:duration=20",
+    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", join(dir, "bed.mp4"));
+}
+
+// ---- local HTTP: sources with Range, a PUT sink, a callback sink ------------------------------------------------------
+
+const stats = new Map<string, { requests: number; ranged: number; bytes: number }>();
+const puts = new Map<string, Buffer>();
+const callbacks: Array<{ raw: string; signature: string | undefined }> = [];
+
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://x");
+  if (req.method === "PUT") {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      puts.set(url.pathname, Buffer.concat(chunks));
+      res.writeHead(200).end();
+    });
+    return;
+  }
+  if (req.method === "POST") {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      callbacks.push({ raw: Buffer.concat(chunks).toString("utf8"), signature: req.headers["x-nekter-signature"] as string | undefined });
+      res.writeHead(200).end();
+    });
+    return;
+  }
+  let data: Buffer;
+  try {
+    data = readFileSync(join(dir, url.pathname.replace(/^\/src\//, "")));
+  } catch {
+    return void res.writeHead(404).end();
+  }
+  const st = stats.get(url.pathname) ?? { requests: 0, ranged: 0, bytes: 0 };
+  st.requests++;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  let body = data;
+  const headers: Record<string, string | number> = { "accept-ranges": "bytes", "content-type": "video/mp4" };
+  let status = 200;
+  if (m) {
+    const start = m[1] === "" ? Math.max(0, data.length - Number(m[2])) : Number(m[1]);
+    const end = m[1] === "" || m[2] === "" ? data.length - 1 : Math.min(Number(m[2]), data.length - 1);
+    if (start >= data.length) return void res.writeHead(416, { "content-range": `bytes */${data.length}` }).end();
+    body = data.subarray(start, end + 1);
+    headers["content-range"] = `bytes ${start}-${end}/${data.length}`;
+    status = 206;
+    st.ranged++;
+  }
+  st.bytes += req.method === "HEAD" ? 0 : body.length;
+  stats.set(url.pathname, st);
+  headers["content-length"] = body.length;
+  res.writeHead(status, headers).end(req.method === "HEAD" ? undefined : body);
+});
+
+// ---- audio analysis ------------------------------------------------------------------------------------------------
+
+function decodeAudio(file: string): Float32Array {
+  const raw = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vn", "-map", "0:a:0", "-f", "f32le", "-ac", "1", "-ar", "48000", "pipe:1"], { maxBuffer: 256 * 1024 * 1024 });
+  return new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.byteLength / 4));
+}
+
+/** Power of one frequency in samples [from, to) seconds (Goertzel). */
+function tonePower(pcm: Float32Array, hz: number, from: number, to: number): number {
+  const a = Math.floor(from * 48000);
+  const b = Math.min(pcm.length, Math.floor(to * 48000));
+  const k = 2 * Math.cos((2 * Math.PI * hz) / 48000);
+  let s1 = 0;
+  let s2 = 0;
+  for (let i = a; i < b; i++) {
+    const s = pcm[i] + k * s1 - s2;
+    s2 = s1;
+    s1 = s;
+  }
+  return (s1 * s1 + s2 * s2 - k * s1 * s2) / ((b - a) * (b - a));
+}
+
+// ---- running a job the way the container and the runner do -----------------------------------------------------------
+
+async function runAndCallback(raw: unknown): Promise<{ job: Job; result: JobResult; body: string }> {
+  const checked = validateJob(raw, { allowInsecure: true });
+  if (!checked.ok) throw new Error(`job rejected: ${checked.error}`);
+  const result = await runJob(checked.job, { tmpRoot: dir });
+  const body = callbackBody(checked.job, result);
+  const delivered = await deliverCallback(checked.job.callbackUrl, SECRET, body);
+  check(`${checked.job.kind} ${checked.job.jobId}: callback delivered`, delivered);
+  return { job: checked.job, result, body };
+}
+
+/** Only what the mp4 format itself writes is left: its brands, language und, handler names, vendor id. */
+const metadataStripped = (meta: Record<string, any>): boolean =>
+  Object.keys(meta.format?.tags ?? {}).every((k) => ["major_brand", "minor_version", "compatible_brands"].includes(k)) &&
+  (meta.streams as Array<{ tags?: Record<string, string> }>).every((s) => Object.keys(s.tags ?? {}).every((k) => ["language", "handler_name", "vendor_id"].includes(k)));
+
+const keyframeGaps = (file: string): { first: number; maxGap: number; count: number } => {
+  const packets = probe(file, "packet=flags", "v:0").packets as Array<{ flags: string }>;
+  const keys = packets.map((p, i) => (p.flags.startsWith("K") ? i : -1)).filter((i) => i >= 0);
+  return { first: keys[0], maxGap: Math.max(...keys.map((k, i) => (i === 0 ? 0 : k - keys[i - 1])), packets.length - 1 - keys[keys.length - 1]), count: keys.length };
+};
+
+function faststart(file: string): boolean {
+  const b = readFileSync(file);
+  const moov = b.indexOf("moov");
+  const mdat = b.indexOf("mdat");
+  return moov > 0 && mdat > 0 && moov < mdat;
+}
+
+async function main(): Promise<void> {
+  makeSources();
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const src = (name: string) => `${base}/src/${name}`;
+  const callbackUrl = `${base}/callback`;
+
+  // ---- render: four shots, a bed, one shot with its own sound ----
+  const clips = [
+    { url: src("hdr.mov"), in: 0.5, dur: 2, speed: 1, cropX: 0.3, sound: false }, // 60 frames, 0.0 to 2.0 s
+    { url: src("vert.mp4"), in: 1, dur: 3, speed: 1.5, cropX: null, sound: true }, // 60 frames, 2.0 to 4.0 s, own sound
+    { url: src("side.mp4"), in: 0, dur: 1, speed: 1, cropX: null, sound: false }, // 30 frames, 4.0 to 5.0 s
+    { url: src("hdr.mov"), in: 0, dur: 3.6, speed: 40, cropX: null, sound: false }, // 3 frames; keyframes only decode nothing here: falls back
+    { url: src("vert.mp4"), in: 0, dur: 3, speed: 30, cropX: null, sound: false }, // 3 frames, keyframes only
+  ];
+  const expectedFrames = 60 + 60 + 30 + 3 + 3;
+  const render = await runAndCallback({
+    kind: "render", jobId: "e2e-render-0001", clips, audio: { url: src("bed.mp4") },
+    output: { url: `${base}/put/render.mp4`, contentType: "video/mp4" }, callbackUrl,
+  });
+  check("render: ok", render.result.ok, render.result.ok ? `${render.result.seconds}s, ${render.result.computeSeconds}s compute` : (render.result as { error: string }).error);
+  const outFile = join(dir, "render-out.mp4");
+  writeFileSync(outFile, puts.get("/put/render.mp4") ?? Buffer.alloc(0));
+  if (render.result.ok) {
+    const v = probe(outFile, "stream=codec_name,profile,width,height,r_frame_rate,pix_fmt,color_space,color_primaries,color_transfer", "v:0");
+    const s = v.streams[0];
+    check("render: H.264 high, 1080x1920, 30 fps", s.codec_name === "h264" && s.profile === "High" && s.width === 1080 && s.height === 1920 && s.r_frame_rate === "30/1", JSON.stringify([s.profile, s.width, s.height, s.r_frame_rate]));
+    check("render: yuv420p, bt709 tags", s.pix_fmt === "yuv420p" && s.color_space === "bt709" && s.color_primaries === "bt709" && s.color_transfer === "bt709", JSON.stringify([s.pix_fmt, s.color_space, s.color_primaries, s.color_transfer]));
+    const counted = sh("ffprobe", ["-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", outFile]).trim();
+    check(`render: exactly ${expectedFrames} frames`, counted === String(expectedFrames), `counted ${counted}`);
+    const a = probe(outFile, "stream=codec_name,sample_rate,channels", "a:0").streams[0];
+    check("render: AAC 48 kHz stereo", a?.codec_name === "aac" && a.sample_rate === "48000" && a.channels === 2, JSON.stringify(a));
+    const dur = Number(probe(outFile, "format=duration").format.duration);
+    check("render: length is frames / 30", Math.abs(dur - expectedFrames / 30) < 0.1, `${dur}s`);
+    const meta = probe(outFile, "format_tags:stream_tags");
+    check("render: metadata stripped", metadataStripped(meta), JSON.stringify(meta));
+    check("render: faststart (moov before mdat)", faststart(outFile));
+    check("render: no x264 version string in the file", !readFileSync(outFile).includes("x264 - core"));
+
+    const pcm = decodeAudio(outFile);
+    const win = (from: number, to: number) => ({ p220: tonePower(pcm, 220, from, to), p1000: tonePower(pcm, 1000, from, to), p1500: tonePower(pcm, 1500, from, to), p330: tonePower(pcm, 330, from, to) });
+    const before = win(0.4, 1.8);
+    const inside = win(2.3, 3.7);
+    const after = win(4.2, 5.0);
+    check("audio: bed (220 Hz) alone before the sound shot", before.p220 > 1e-6 && before.p1000 < before.p220 * 0.01, JSON.stringify(before));
+    check("audio: the shot's own 1000 Hz tone is at 2.0 to 4.0 s, pitch kept at speed 1.5", inside.p1000 > inside.p220 * 3 && inside.p1000 > inside.p1500 * 100, JSON.stringify(inside));
+    check("audio: the bed is lowered under it (about 8 dB)", inside.p220 < before.p220 * 0.45 && inside.p220 > before.p220 * 0.1, `${(10 * Math.log10(inside.p220 / before.p220)).toFixed(1)} dB`);
+    check("audio: bed alone again after it", after.p220 > before.p220 * 0.5 && after.p1000 < after.p220 * 0.01, JSON.stringify(after));
+    check("audio: a shot without sound:true does not leak its own audio (330 Hz)", before.p330 < before.p220 * 0.01 && after.p330 < after.p220 * 0.01);
+    check("audio: no tone starts before 2.0 s (position on the timeline)", win(1.0, 1.9).p1000 < before.p220 * 0.01 && win(4.1, 5.0).p1000 < before.p220 * 0.01);
+
+    // Ranged reads: ffmpeg seeked into the sources with Range requests.
+    const h = stats.get("/src/hdr.mov");
+    check("sources were read with Range requests", !!h && h.ranged > 0, JSON.stringify(h));
+    // Pictures: the HDR shot is tonemapped (not washed out), the crop took the left of the landscape clip, rotation honoured.
+    const gray = (t: number): Buffer => execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", outFile, "-frames:v", "1", "-vf", "scale=8:8:flags=area,format=gray", "-f", "rawvideo", "pipe:1"]);
+    check("picture: shots are not black", [0.5, 1.5, 3, 4.5].every((t) => gray(t).reduce((a, x) => a + x, 0) / 64 > 20));
+    // The sideways clip (a left-to-right gradient stored rotated): after rotation the gradient runs down the frame, so rows differ and columns do not.
+    const g = gray(4.5);
+    const spread = (get: (i: number, j: number) => number) => Math.max(...Array.from({ length: 8 }, (_, i) => Array.from({ length: 8 }, (_, j) => get(i, j))).map((row) => Math.max(...row) - Math.min(...row)));
+    check("picture: rotation metadata honoured (the gradient runs down the frame)", spread((i, j) => g[j * 8 + i]) > 3 * spread((i, j) => g[i * 8 + j]), `down the frame it changes by ${spread((i, j) => g[j * 8 + i])}, across by ${spread((i, j) => g[i * 8 + j])}`);
+  }
+  const rBody = JSON.parse(render.body);
+  check("render callback body has the contract's keys", ["jobId", "kind", "ok", "seconds", "sizeBytes", "width", "height", "computeSeconds"].every((k) => k in rBody) && rBody.kind === "render" && rBody.width === 1080 && rBody.height === 1920 && rBody.sizeBytes === puts.get("/put/render.mp4")?.length, render.body);
+
+  // ---- render with no bed and no sound shots: a silent AAC track ----
+  const quiet = await runAndCallback({ kind: "render", jobId: "e2e-render-0002", clips: [clips[2]], audio: null, output: { url: `${base}/put/quiet.mp4`, contentType: "video/mp4" }, callbackUrl });
+  writeFileSync(join(dir, "quiet-out.mp4"), puts.get("/put/quiet.mp4") ?? Buffer.alloc(0));
+  const qa = quiet.result.ok ? probe(join(dir, "quiet-out.mp4"), "stream=codec_name,channels,sample_rate", "a:0").streams[0] : null;
+  check("silent render: AAC track present", qa?.codec_name === "aac" && qa.channels === 2 && qa.sample_rate === "48000", JSON.stringify(qa));
+  if (quiet.result.ok) {
+    const peak = decodeAudio(join(dir, "quiet-out.mp4")).reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    check("silent render: the track is silent", peak < 0.001, `peak ${peak}`);
+  }
+
+  // ---- render that fails: an unreachable clip -> ok:false, one plain sentence, no link ----
+  const failed = await runAndCallback({ kind: "render", jobId: "e2e-render-0003", clips: [{ url: src("missing.mov"), in: 0, dur: 1, speed: 1, cropX: null, sound: false }], audio: null, output: { url: `${base}/put/never.mp4`, contentType: "video/mp4" }, callbackUrl });
+  const fBody = JSON.parse(failed.body);
+  check("failed render: ok false, short sentence, no link", fBody.ok === false && typeof fBody.error === "string" && fBody.error.length < 200 && !/https?:|127\.0\.0\.1/.test(fBody.error), failed.body);
+  check("failed render: nothing was uploaded", !puts.has("/put/never.mp4"));
+
+  // ---- proxy: the 4K HDR clip, and the sideways clip ----
+  const proxy = await runAndCallback({ kind: "proxy", jobId: "e2e-proxy-0001", source: { url: src("hdr.mov") }, output: { url: `${base}/put/proxy.mp4`, contentType: "video/mp4" }, callbackUrl });
+  const proxyFile = join(dir, "proxy-out.mp4");
+  writeFileSync(proxyFile, puts.get("/put/proxy.mp4") ?? Buffer.alloc(0));
+  if (proxy.result.ok) {
+    const s = probe(proxyFile, "stream=codec_name,profile,width,height,r_frame_rate,pix_fmt,color_space,color_primaries,color_transfer", "v:0").streams[0];
+    check("proxy: H.264 main, long edge 960, even sizes", s.codec_name === "h264" && s.profile === "Main" && s.width === 960 && s.height === 540, JSON.stringify([s.profile, s.width, s.height]));
+    check("proxy: SDR bt709 yuv420p, at most 30 fps", s.pix_fmt === "yuv420p" && s.color_space === "bt709" && s.color_transfer === "bt709" && eval(s.r_frame_rate) <= 30, JSON.stringify([s.pix_fmt, s.color_space, s.color_transfer, s.r_frame_rate]));
+    const k = keyframeGaps(proxyFile);
+    check("proxy: a keyframe every 15 frames", k.first === 0 && k.maxGap <= 15 && k.count >= 8, JSON.stringify(k));
+    const a = probe(proxyFile, "stream=codec_name,bit_rate,channels", "a:0").streams[0];
+    check("proxy: AAC about 96k", a?.codec_name === "aac" && Number(a.bit_rate) > 60000 && Number(a.bit_rate) < 130000, JSON.stringify(a));
+    check("proxy: faststart, no metadata", faststart(proxyFile) && metadataStripped(probe(proxyFile, "format_tags:stream_tags")), JSON.stringify(probe(proxyFile, "format_tags:stream_tags")));
+    const pBody = JSON.parse(proxy.body);
+    check("proxy callback body has the contract's keys", pBody.kind === "proxy" && pBody.width === 960 && pBody.height === 540 && pBody.sizeBytes === puts.get("/put/proxy.mp4")?.length && "computeSeconds" in pBody, proxy.body);
+  } else check("proxy: ok", false, proxy.result.error);
+  const side = await runAndCallback({ kind: "proxy", jobId: "e2e-proxy-0002", source: { url: src("side.mp4") }, output: { url: `${base}/put/side.mp4`, contentType: "video/mp4" }, callbackUrl });
+  check("proxy: rotation applied (sideways clip comes out 540x960)", side.result.ok && side.result.width === 540 && side.result.height === 960, JSON.stringify(side.result));
+
+  // ---- the callbacks: signature = hex HMAC-SHA256(raw body, secret) in X-Nekter-Signature ----
+  check("callbacks: every one verifies", callbacks.length >= 5 && callbacks.every((c) => c.signature === createHmac("sha256", SECRET).update(c.raw, "utf8").digest("hex")), `${callbacks.length} received`);
+  check("callbacks: a wrong secret does not verify", callbacks[0].signature !== createHmac("sha256", "other").update(callbacks[0].raw, "utf8").digest("hex"));
+  check("callbacks: none holds a link or a secret", callbacks.every((c) => !/https?:\/\/|local-e2e-secret/.test(c.raw)));
+}
+
+main()
+  .catch((err) => {
+    console.error(err);
+    failures++;
+  })
+  .finally(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+    console.log(failures === 0 ? "\nAll checks passed." : `\n${failures} check(s) FAILED.`);
+    process.exit(failures === 0 ? 0 : 1);
+  });

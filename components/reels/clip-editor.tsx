@@ -27,19 +27,34 @@ interface ClipEditorProps {
 }
 
 /** Full-screen clip editor. Opens over the review dialog; nothing changes on disk until Save. */
+/** What the clips route answers. A cut with cloud clips also lists its library footage and whether each web copy is ready. */
+interface ClipsAnswer {
+  clips: EditorClip[];
+  footage?: Array<{ id: string; ready: boolean }>;
+  problem?: string | null;
+}
+
+const playing = (a: ClipsAnswer) => (a.footage ?? []).filter((f) => a.clips.some((c) => c.file === f.id));
+const waiting = (a: ClipsAnswer) => playing(a).filter((f) => !f.ready);
+
 export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement }: ClipEditorProps) {
   const clipsQ = useQuery({
     queryKey: ["reel-clips", cut.ref, cut.version, cut.updatedAt],
-    queryFn: async () => {
+    queryFn: async (): Promise<ClipsAnswer> => {
       const res = await fetch(`/api/reels/clips?ref=${encodeURIComponent(cut.ref)}`, { cache: "no-store" });
-      const body = (await res.json().catch(() => ({}))) as { clips?: Array<Clip & { max: number }>; error?: string };
+      const body = (await res.json().catch(() => ({}))) as { clips?: Array<Clip & { max: number }>; footage?: ClipsAnswer["footage"]; problem?: string | null; error?: string };
       if (!res.ok || !body.clips) throw new Error(body.error ?? `HTTP ${res.status}`);
-      return body.clips.map((c, i): EditorClip => ({ ...c, key: `c${i}` }));
+      return { clips: body.clips.map((c, i): EditorClip => ({ ...c, key: `c${i}` })), footage: body.footage, problem: body.problem };
     },
     enabled: open,
     staleTime: Infinity,
     gcTime: 0,
+    // Library clips play from small web copies; until every one is ready, ask again every few seconds.
+    refetchInterval: (q) => (open && q.state.data && waiting(q.state.data).length ? 5000 : false),
   });
+  // The library videos the cut plays now, and how many of their web copies are still being made.
+  const footage = clipsQ.data?.footage ? playing(clipsQ.data) : undefined;
+  const preparing = clipsQ.data ? waiting(clipsQ.data).length : 0;
 
   return (
     <Dialog open={open} onOpenChange={() => undefined}>
@@ -50,12 +65,18 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
         className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 p-0 sm:max-w-none"
       >
         <DialogDescription className="sr-only">Trim, extend, reorder, split and delete the clips in this cut.</DialogDescription>
-        {clipsQ.data ? (
-          <EditorBody cut={cut} initial={clipsQ.data} onClose={onClose} onSaved={onSaved} hook={hook} placement={placement} onPlacement={onPlacement} />
+        {clipsQ.data && preparing === 0 ? (
+          <EditorBody cut={cut} initial={clipsQ.data.clips} onClose={onClose} onSaved={onSaved} hook={hook} placement={placement} onPlacement={onPlacement} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
             <DialogTitle className="text-base">Edit clips · {cut.title}</DialogTitle>
-            <p className="text-sm text-muted-foreground">{clipsQ.isError ? `Could not open the clips: ${(clipsQ.error as Error).message}` : "Loading the clips…"}</p>
+            <p className="text-sm text-muted-foreground">
+              {clipsQ.isError
+                ? `Could not open the clips: ${(clipsQ.error as Error).message}`
+                : footage && preparing > 0
+                  ? clipsQ.data?.problem ?? `Preparing clips (${footage.length - preparing} of ${footage.length}). This can take a minute or two.`
+                  : "Loading the clips…"}
+            </p>
             <Button variant="outline" onClick={onClose}>Close</Button>
           </div>
         )}
@@ -155,12 +176,18 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
       const res = await fetch("/api/reels/clips", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: cut.ref, ...body }) });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
     },
-    onSuccess: (_d, body) => { toast.success("revert" in body ? "Back to the original cut" : "Saved. The preview now shows your edit."); onSaved(); onClose(); },
+    onSuccess: (_d, body) => {
+      // A cut with cloud clips renders after the save: the review shows "Rendering your edit" until the new video is in.
+      toast.success("revert" in body ? "Back to the original cut" : cut.cloudClips ? "Saved. Your edit is rendering; the cut shows it when it is ready." : "Saved. The preview now shows your edit.");
+      onSaved();
+      onClose();
+    },
     onError: (e) => toast.error((e as Error).message),
   });
   const saveClips = () => {
     player.pause();
-    save.mutate({ clips: flatten(hist.present).map(({ file, in: start, dur, speed, cropX }) => ({ file, in: start, dur, speed, ...(cropX === undefined ? {} : { cropX }) })) });
+    // `sound` is not edited here but travels with each clip (and its splits and copies) so a shot keeps its own sound.
+    save.mutate({ clips: flatten(hist.present).map(({ file, in: start, dur, speed, cropX, sound }) => ({ file, in: start, dur, speed, ...(cropX === undefined ? {} : { cropX }), ...(sound ? { sound: true } : {}) })) });
   };
 
   // Keyboard, CapCut-style. Kept in a ref so the listener always sees the latest state.
@@ -195,7 +222,7 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
         <DialogTitle className="mr-auto text-base">Edit clips · {cut.title}</DialogTitle>
         {cut.edited && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
         <Button size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{dirty ? "Discard changes" : "Close"}</Button>
-        <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? "Rendering…" : "Save"}</Button>
+        <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? (cut.cloudClips ? "Saving…" : "Rendering…") : "Save"}</Button>
       </header>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
@@ -204,7 +231,7 @@ function EditorBody({ cut, initial, onClose, onSaved, hook, placement, onPlaceme
           <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
           {hook && player.time < placement.seconds && <HookOverlay text={hook} x={placement.x} y={placement.y} onMove={(x, y) => onPlacement({ ...placement, x, y })} />}
         </div>
-        {save.isPending && (
+        {save.isPending && !cut.cloudClips && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-center text-sm text-white">
             Rendering your edit into a new preview.<br />This usually takes a minute or two. Keep this window open.
           </div>

@@ -1,0 +1,210 @@
+/**
+ * The render service's contract: strict job validation, the bearer check, and the callback body and signature, checked
+ * against the app's own verifier (lib/media/worker-signature.ts). Drop that one import when copying the service to another app.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isValidWorkerSignature, signWorkerBody } from "@/lib/media/worker-signature";
+import { deliverCallback } from "../src/callback.ts";
+import {
+  bearerMatches, callbackBody, instanceType, poolSize, retryDelayMs, runnerName, safeMessage, signBody, SIGNATURE_HEADER, validateJob, validUrl, type ProxyJob, type RenderJob,
+} from "../src/contract.ts";
+
+const URL1 = "https://acct.r2.cloudflarestorage.com/b/ws/library/a.mov?X-Amz-Signature=abc";
+const render = (over: Record<string, unknown> = {}) => ({
+  kind: "render", jobId: "11111111-1111-4111-8111-111111111111",
+  clips: [{ url: URL1, in: 1, dur: 3, speed: 1, cropX: 0.5, sound: false }],
+  audio: { url: "https://acct.r2.cloudflarestorage.com/b/ws/cuts/c.mp4?X-Amz-Signature=def" },
+  output: { url: "https://acct.r2.cloudflarestorage.com/b/ws/cuts/out.mp4?X-Amz-Signature=ghi", contentType: "video/mp4" },
+  callbackUrl: "https://app.nekter.io/api/reels/render-callback", ...over,
+});
+const proxy = (over: Record<string, unknown> = {}) => ({
+  kind: "proxy", jobId: "22222222-2222-4222-8222-222222222222", source: { url: URL1 },
+  output: { url: "https://acct.r2.cloudflarestorage.com/b/ws/proxy/a.mp4?X-Amz-Signature=jkl", contentType: "video/mp4" },
+  callbackUrl: "https://app.nekter.io/api/reels/render-callback", ...over,
+});
+const error = (raw: unknown) => {
+  const v = validateJob(raw);
+  return v.ok ? null : v.error;
+};
+
+describe("validateJob: render", () => {
+  it("accepts the contract's job and keeps only its fields", () => {
+    const v = validateJob(render({ extra: 1, clips: [{ url: URL1, in: 0, dur: 2, speed: 2000, cropX: null, sound: true, junk: 1 }] }));
+    expect(v.ok && (v.job as RenderJob).clips[0]).toEqual({ url: URL1, in: 0, dur: 2, speed: 2000, cropX: null, sound: true });
+    expect(v.ok && Object.keys(v.job)).toEqual(["kind", "jobId", "clips", "audio", "output", "callbackUrl"]);
+  });
+
+  it("takes audio null or missing, and cropX or sound missing as null / false", () => {
+    for (const audio of [null, undefined]) {
+      const v = validateJob(render({ audio, clips: [{ url: URL1, in: 0, dur: 1, speed: 1 }] }));
+      expect(v.ok && (v.job as RenderJob).audio).toBeNull();
+      expect(v.ok && (v.job as RenderJob).clips[0]).toMatchObject({ cropX: null, sound: false });
+    }
+  });
+
+  it("holds 1 to 200 clips", () => {
+    const c = { url: URL1, in: 0, dur: 0.5, speed: 1, cropX: null, sound: false };
+    expect(error(render({ clips: [] }))).toMatch(/1 to 200/);
+    expect(error(render({ clips: "x" }))).toMatch(/1 to 200/);
+    expect(error(render({ clips: Array(201).fill(c) }))).toMatch(/1 to 200/);
+    expect(error(render({ clips: Array(200).fill(c) }))).toBeNull();
+  });
+
+  it("checks every clip field's type and range, naming the clip", () => {
+    const bad = (over: Record<string, unknown>) => error(render({ clips: [{ url: URL1, in: 0, dur: 1, speed: 1, cropX: null, sound: false }, { url: URL1, in: 0, dur: 1, speed: 1, cropX: null, sound: false, ...over }] }));
+    expect(bad({ in: -1 })).toMatch(/^Clip 2 .*"in"/);
+    expect(bad({ in: "1" })).toMatch(/"in"/);
+    expect(bad({ dur: 0 })).toMatch(/"dur"/);
+    expect(bad({ dur: Infinity })).toMatch(/"dur"/);
+    expect(bad({ speed: 0 })).toMatch(/"speed"/);
+    expect(bad({ speed: -1 })).toMatch(/"speed"/);
+    expect(bad({ speed: 2001 })).toMatch(/"speed"/);
+    expect(bad({ speed: 2000 })).toBeNull();
+    expect(bad({ cropX: 1.01 })).toMatch(/"cropX"/);
+    expect(bad({ cropX: -0.1 })).toMatch(/"cropX"/);
+    expect(bad({ cropX: "0.5" })).toMatch(/"cropX"/);
+    expect(bad({ cropX: 0 })).toBeNull();
+    expect(bad({ cropX: 1 })).toBeNull();
+    expect(bad({ sound: "yes" })).toMatch(/"sound"/);
+    expect(bad({ url: "http://acct.r2.cloudflarestorage.com/a.mov" })).toMatch(/https/);
+    expect(error(render({ clips: [null] }))).toMatch(/^Clip 1/);
+  });
+
+  it("refuses a cut longer than 180 seconds, counted in output frames", () => {
+    const c = (dur: number, speed = 1) => ({ url: URL1, in: 0, dur, speed, cropX: null, sound: false });
+    expect(error(render({ clips: [c(180)] }))).toBeNull();
+    expect(error(render({ clips: [c(180.04)] }))).toMatch(/180 seconds/);
+    expect(error(render({ clips: [c(100), c(80)] }))).toBeNull();
+    expect(error(render({ clips: [c(100), c(80.1)] }))).toMatch(/180 seconds/);
+    expect(error(render({ clips: [c(3600, 20)] }))).toBeNull(); // 180 s once sped up
+    expect(error(render({ clips: [c(7200, 2)] }))).toMatch(/180 seconds/);
+  });
+
+  it("checks the bed, output, callback and job id", () => {
+    expect(error(render({ audio: { url: "ftp://x.example.com/a" } }))).toMatch(/audio/);
+    expect(error(render({ audio: "x" }))).toMatch(/audio/);
+    expect(error(render({ output: { url: URL1, contentType: "video/quicktime" } }))).toMatch(/video\/mp4/);
+    expect(error(render({ output: { url: "http://x.example.com/o", contentType: "video/mp4" } }))).toMatch(/output/);
+    expect(error(render({ output: null }))).toMatch(/output/);
+    expect(error(render({ callbackUrl: "http://app.nekter.io/cb" }))).toMatch(/callbackUrl/);
+    expect(error(render({ callbackUrl: undefined }))).toMatch(/callbackUrl/);
+    expect(error(render({ jobId: "short" }))).toMatch(/jobId/);
+    expect(error(render({ jobId: "../../etc/passwd-and-more" }))).toMatch(/jobId/);
+    expect(error(render({ jobId: 12345678 }))).toMatch(/jobId/);
+    expect(error(render({ kind: "other" }))).toMatch(/kind/);
+    expect(error([])).toMatch(/object/);
+    expect(error(null)).toMatch(/object/);
+  });
+});
+
+describe("validateJob: proxy", () => {
+  it("accepts the contract's job", () => {
+    const v = validateJob(proxy());
+    expect(v.ok && (v.job as ProxyJob).source.url).toBe(URL1);
+  });
+  it("needs an https source", () => {
+    expect(error(proxy({ source: { url: "http://x.example.com/a" } }))).toMatch(/source\.url/);
+    expect(error(proxy({ source: null }))).toMatch(/source\.url/);
+    expect(error(proxy({ output: { url: URL1, contentType: "image/jpeg" } }))).toMatch(/video\/mp4/);
+  });
+});
+
+describe("links", () => {
+  it("must be https, with no credentials, no local names and no bare IP addresses", () => {
+    for (const u of ["http://a.example.com/x", "https://user:pw@a.example.com/x", "https://localhost/x", "https://127.0.0.1/x", "https://10.0.0.5:8080/x", "https://[::1]/x", "https://db.internal/x", "https://nas.local/x", "https://intranet/x", "file:///etc/passwd", "javascript:alert(1)", "", "x"]) {
+      expect(validUrl(u), u).toBeNull();
+    }
+    expect(validUrl(URL1)).toBe(URL1);
+    expect(validUrl(`https://a.example.com/${"x".repeat(5000)}`)).toBeNull();
+  });
+  it("allows http and local hosts only when asked (the local end-to-end check)", () => {
+    expect(validUrl("http://127.0.0.1:8080/x", { allowInsecure: true })).toBe("http://127.0.0.1:8080/x");
+    expect(validUrl("ftp://127.0.0.1/x", { allowInsecure: true })).toBeNull();
+  });
+});
+
+describe("secrets and the callback", () => {
+  it("compares the bearer token exactly", async () => {
+    expect(await bearerMatches("Bearer s3cret", "s3cret")).toBe(true);
+    expect(await bearerMatches("Bearer s3cret ", "s3cret")).toBe(false);
+    expect(await bearerMatches("bearer s3cret", "s3cret")).toBe(false);
+    expect(await bearerMatches("s3cret", "s3cret")).toBe(false);
+    expect(await bearerMatches(null, "s3cret")).toBe(false);
+    expect(await bearerMatches("Bearer ", "")).toBe(false);
+  });
+
+  it("builds the contract's callback bodies in a fixed key order", () => {
+    const job = { jobId: "11111111-1111-4111-8111-111111111111", kind: "render" as const };
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1658944, width: 1080, height: 1920, computeSeconds: 6.2 })).toBe(
+      '{"jobId":"11111111-1111-4111-8111-111111111111","kind":"render","ok":true,"seconds":5.2,"sizeBytes":1658944,"width":1080,"height":1920,"computeSeconds":6.2}',
+    );
+    expect(callbackBody({ ...job, kind: "proxy" }, { ok: false, error: "Clip 2 could not be read." })).toBe('{"jobId":"11111111-1111-4111-8111-111111111111","kind":"proxy","ok":false,"error":"Clip 2 could not be read."}');
+  });
+
+  it("signs the raw body so the app's verifier accepts it, and only with the same secret", async () => {
+    const body = callbackBody({ jobId: "11111111-1111-4111-8111-111111111111", kind: "proxy" }, { ok: true, seconds: 4, sizeBytes: 9, width: 960, height: 540, computeSeconds: 2 });
+    const signature = await signBody("shared-secret", body);
+    expect(signature).toBe(signWorkerBody("shared-secret", body));
+    expect(isValidWorkerSignature("shared-secret", body, signature)).toBe(true);
+    expect(isValidWorkerSignature("other-secret", body, signature)).toBe(false);
+    expect(isValidWorkerSignature("shared-secret", `${body} `, signature)).toBe(false);
+    expect(SIGNATURE_HEADER).toBe("X-Nekter-Signature");
+  });
+
+  it("strips links from messages and caps them", () => {
+    expect(safeMessage("ffmpeg failed: Server returned 403 for https://x.r2.cloudflarestorage.com/a.mov?X-Amz-Signature=abc, retry")).toBe("ffmpeg failed: Server returned 403 for [link], retry");
+    expect(safeMessage("x".repeat(500))).toHaveLength(200);
+  });
+});
+
+describe("deliverCallback", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const send = async (status: number | Error) => {
+    const fetchMock = vi.fn(async () => {
+      if (status instanceof Error) throw status;
+      return new Response(null, { status });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const log: string[] = [];
+    const ok = await deliverCallback("https://app.nekter.io/cb", "k", '{"a":1}', (m) => log.push(m));
+    return { ok, log, call: fetchMock.mock.calls[0] as unknown as [string, RequestInit] };
+  };
+
+  it("POSTs the body with its signature header", async () => {
+    const { ok, call } = await send(200);
+    expect(ok).toBe(true);
+    expect(call[0]).toBe("https://app.nekter.io/cb");
+    expect(call[1].method).toBe("POST");
+    expect(call[1].body).toBe('{"a":1}');
+    expect((call[1].headers as Record<string, string>)[SIGNATURE_HEADER]).toBe(await signBody("k", '{"a":1}'));
+  });
+  it("retries only 5xx and network errors; a refusal is logged, not retried", async () => {
+    expect((await send(500)).ok).toBe(false);
+    expect((await send(new Error("x"))).ok).toBe(false);
+    const refused = await send(403);
+    expect(refused.ok).toBe(true);
+    expect(refused.log[0]).toMatch(/403/);
+  });
+});
+
+describe("pool, retries and instance", () => {
+  it("spreads job ids over the runners, the same id always to the same one", () => {
+    const names = new Set(Array.from({ length: 200 }, (_, i) => runnerName(`job-${i}-aaaaaaaa`, 3)));
+    expect([...names].sort()).toEqual(["runner-0", "runner-1", "runner-2"]);
+    expect(runnerName("11111111-1111", 4)).toBe(runnerName("11111111-1111", 4));
+    expect(runnerName("x", 0)).toBe("runner-0");
+  });
+  it("defaults to a 4 vCPU instance and 2 runners, and ignores unknown values", () => {
+    expect(instanceType(undefined)).toBe("standard-4");
+    expect(instanceType("standard-3")).toBe("standard-3");
+    expect(instanceType("huge")).toBe("standard-4");
+    expect(poolSize(undefined)).toBe(2);
+    expect(poolSize("5")).toBe(5);
+    expect(poolSize("0")).toBe(2);
+    expect(poolSize("99")).toBe(2);
+  });
+  it("backs off 2 s, 4 s, 8 s ... to 5 minutes", () => {
+    expect([1, 2, 3, 4].map(retryDelayMs)).toEqual([2000, 4000, 8000, 16000]);
+    expect(retryDelayMs(30)).toBe(300000);
+  });
+});
