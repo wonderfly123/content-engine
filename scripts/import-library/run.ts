@@ -4,6 +4,10 @@
  * and tag it with Haiku (logos are filed without tagging). Bounded concurrency; one failed file never stops the
  * others; the cost guard stops the run before the ceiling; re-running skips what is done (the asset id and keys are
  * derived from the brand and path, and the row is unique per brand and path).
+ *
+ * --frames=cloud: a video is not opened here at all. Its original goes to R2, its row is filed, and the Cloudflare frames
+ * container makes its pictures; the app tags it on the callback (lib/library-import/cloud-frames.ts says how the cost
+ * limits apply). Photos are made and tagged here as always.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,10 +25,11 @@ import { CostGuard, ESTIMATED_EVENT_FACTS_USD, estimateTagUsd } from "@/lib/libr
 import { deterministicAssetId, resolveInside } from "@/lib/library-import/paths";
 import { eventKey, type EventSummary, type ScannedFile } from "@/lib/library-import/plan";
 import type { RunReport } from "@/lib/library-import/report";
-import { frameKey } from "@/lib/media/describe";
+import { frameKey, requestDescribe } from "@/lib/media/describe";
+import type { CloudCap } from "@/lib/library-import/cloud-frames";
 import { buildLibraryKey } from "@/lib/storage/keys";
 import { FINISHED_PATH_PREFIX } from "@/lib/assets/finished";
-import { presignGet, R2_URI_PREFIX } from "@/lib/storage/r2";
+import { headObject, presignGet, R2_URI_PREFIX } from "@/lib/storage/r2";
 import { prepareMedia } from "./media";
 import { putBuffer, putFile } from "./upload";
 
@@ -86,6 +91,15 @@ export interface RunInput {
   retagFailed: boolean;
   /** MD5 of a planned file's bytes (cached from the planning pass, so no second read of the folder). */
   md5: (rel: string) => Promise<string>;
+  /** --frames=cloud: the container makes videos' pictures, at most this many this run. Absent = local ffmpeg. */
+  cloud?: CloudCap;
+}
+
+/** Hands a filed video to the frames container (the app tags it on the callback). True when the job was taken. */
+export async function sendToCloud(assetId: string): Promise<boolean> {
+  await requestDescribe(assetId, null);
+  const [row] = await db.select({ status: assets.describeStatus }).from(assets).where(eq(assets.id, assetId)).limit(1);
+  return row?.status === "pending";
 }
 
 type Image = Parameters<typeof tagAsset>[1];
@@ -168,7 +182,13 @@ export async function runImport(input: RunInput): Promise<RunReport> {
       const tagged = f.kind !== "logo";
       const tagKind = f.kind === "video" ? "video" : "image";
       const projected = tagged ? estimateTagUsd(tagKind) : 0;
-      if (!guard.tryReserve(projected)) return;
+      const cloud = input.cloud && f.kind === "video" ? input.cloud : null;
+      if (cloud && !cloud.take()) return;
+      if (!guard.tryReserve(projected)) {
+        cloud?.giveBack();
+        return;
+      }
+      let sent = false;
       report.attempted++;
       const ev = eventRows.get(eventKey(f.event!.name))!;
       const assetId = deterministicAssetId(target.brandId, f.rel);
@@ -176,13 +196,16 @@ export async function runImport(input: RunInput): Promise<RunReport> {
       let reserved = true;
       try {
         const abs = resolveInside(root, f.rel);
-        const prepared = await prepareMedia(abs, f.type, tmp);
+        // In the cloud the video is never read here: the container makes its pictures from the stored original.
+        const prepared = cloud ? null : await prepareMedia(abs, f.type, tmp);
         const key = buildLibraryKey({ workspaceId: target.workspaceId, assetId, filename: basename(f.rel) });
         const thumbKey = frameKey(target.workspaceId, assetId, "thumb");
         const viewKey = frameKey(target.workspaceId, assetId, "sheet");
         const uploaded = await putFile(key, abs, f.bytes, f.type.mime);
-        await putBuffer(thumbKey, prepared.thumb, "image/jpeg");
-        if (tagged) await putBuffer(viewKey, prepared.view, "image/jpeg");
+        if (prepared) {
+          await putBuffer(thumbKey, prepared.thumb, "image/jpeg");
+          if (tagged) await putBuffer(viewKey, prepared.view, "image/jpeg");
+        }
         if (uploaded) report.uploadedBytes += f.bytes;
 
         const contentMd5 = await input.md5(f.rel);
@@ -197,11 +220,11 @@ export async function runImport(input: RunInput): Promise<RunReport> {
             label: tagged ? ev.name : logoLabel(f.rel),
             tags: lead,
             storageUrl: `${R2_URI_PREFIX}${key}`,
-            thumbnailUrl: `${R2_URI_PREFIX}${thumbKey}`,
-            durationSec: prepared.durationSec ? Math.round(prepared.durationSec) : null,
-            width: prepared.width,
-            height: prepared.height,
-            orientation: orientationOf(prepared.width, prepared.height),
+            thumbnailUrl: prepared ? `${R2_URI_PREFIX}${thumbKey}` : null,
+            durationSec: prepared?.durationSec ? Math.round(prepared.durationSec) : null,
+            width: prepared?.width ?? null,
+            height: prepared?.height ?? null,
+            orientation: orientationOf(prepared?.width, prepared?.height),
             mimeType: f.type.mime,
             sizeBytes: f.bytes <= MAX_INT ? f.bytes : null,
             contentMd5,
@@ -220,7 +243,19 @@ export async function runImport(input: RunInput): Promise<RunReport> {
           return;
         }
         report.imported++;
-        if (tagged) {
+        if (cloud) {
+          reserved = false;
+          sent = true;
+          // Counted at its estimate: the real call happens in the app, after the callback.
+          let queued = false;
+          try {
+            queued = await sendToCloud(assetId);
+          } finally {
+            guard.settle(projected, queued ? projected : 0);
+          }
+          if (queued) report.framesQueued = (report.framesQueued ?? 0) + 1;
+          else report.tagFailed++;
+        } else if (prepared && tagged) {
           reserved = false; // tagWith settles the reservation
           await tagWith(assetId, { brandName: target.name, brandContext: target.description, event: { name: ev.name, month: ev.month, client: ev.client, eventType: ev.eventType, notes: ev.notes }, sheet: tagKind === "video" }, { type: "base64", data: prepared.view.toString("base64") }, tagKind, lead, ev.name);
         }
@@ -229,6 +264,7 @@ export async function runImport(input: RunInput): Promise<RunReport> {
         report.failed.push({ rel: f.rel, error: short(err) });
         console.log(`[${n + 1}/${items.length}] FAILED ${f.rel}: ${short(err)}`);
       } finally {
+        if (cloud && !sent) cloud.giveBack();
         if (reserved) guard.release(projected);
         await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
       }
@@ -237,6 +273,10 @@ export async function runImport(input: RunInput): Promise<RunReport> {
     const reached = await pool(input.items, input.concurrency, () => interrupted || guard.hitCeiling, doFile);
     report.notReached = items.length - reached;
     if (input.retagFailed && !interrupted && !guard.hitCeiling) await retagFailed(input, tagWith, report);
+    if (input.cloud) {
+      report.framesQueued ??= 0;
+      report.framesCapped = input.cloud.capped;
+    }
   } finally {
     process.off("SIGINT", onSigint);
   }
@@ -263,8 +303,28 @@ async function retagFailed(input: RunInput, tagWith: TagWith, report: RunReport)
       console.log(`SKIPPED ${row.sourcePath}: a finished video; use "Tag again" in the app.`);
       continue;
     }
+    const sheetKey = frameKey(target.workspaceId, row.id, "sheet");
+    // A video sent to the container whose pictures never came back has no stored sheet: in the cloud, ask again.
+    if (input.cloud && kind === "video" && !(await headObject(sheetKey))) {
+      if (!input.cloud.take()) continue;
+      const projected = estimateTagUsd(kind);
+      if (!guard.tryReserve(projected)) {
+        input.cloud.giveBack();
+        break;
+      }
+      let queued = false;
+      try {
+        queued = await sendToCloud(row.id);
+      } catch (err) {
+        report.failed.push({ rel: row.sourcePath ?? row.id, error: short(err) });
+      } finally {
+        guard.settle(projected, queued ? projected : 0);
+      }
+      if (queued) report.framesQueued = (report.framesQueued ?? 0) + 1;
+      continue;
+    }
     if (!guard.tryReserve(estimateTagUsd(kind))) break;
-    const url = presignGet(frameKey(target.workspaceId, row.id, "sheet"), 3600);
+    const url = presignGet(sheetKey, 3600);
     const lead = event ? [event.name, event.month].filter((x): x is string => !!x) : [];
     await tagWith(row.id, { brandName: target.name, brandContext: target.description, event: event ? { name: event.name, month: event.month, client: event.client, eventType: event.eventType, notes: event.notes } : null, sheet: kind === "video", finished: kind === "video" && row.section === "finished_edits" }, { type: "url", url }, kind, lead, row.label).catch((err) => {
       report.failed.push({ rel: row.sourcePath ?? row.id, error: short(err) });
