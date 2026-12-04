@@ -1,23 +1,34 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Clapperboard, PartyPopper } from "lucide-react";
+import { PartyPopper } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CopyBlock } from "@/components/settings/claude-setup-cards";
+import { setupPrompt } from "@/lib/mcp/setup-prompt";
+import { setupVideo } from "@/lib/onboarding/setup-video";
 import { useBrandStore, type Brand } from "@/lib/stores/brand-store";
 
-/** Step 7. "Make your first video" opens the dashboard on the new brand, at its start card. */
-export function Done({ brand }: { brand: Brand }) {
+interface DoneProps {
+  brand: Brand;
+  appHost: string;
+  videoUrl?: string;
+}
+
+/** Step 7. Walks them into Claude Code, then opens the dashboard on the new brand. */
+export function Done({ brand, appHost, videoUrl }: DoneProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const setActive = useBrandStore((s) => s.setActive);
+  const video = setupVideo(videoUrl);
 
   const go = () => {
     // Drop the cached brand list so the switcher loads it fresh (with this brand) instead of resetting.
     queryClient.removeQueries({ queryKey: ["brands"] });
     setActive(brand);
-    router.push(`/dashboard?brand=${encodeURIComponent(brand.slug)}#start-video`);
+    router.push(`/dashboard?brand=${encodeURIComponent(brand.slug)}`);
   };
 
   return (
@@ -29,10 +40,44 @@ export function Done({ brand }: { brand: Brand }) {
         </CardTitle>
         <CardDescription>Your editor now knows how {brand.name} sounds and which facts it may use.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-5">
+        <section className="space-y-3">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold">Set up Claude Code</h2>
+            <p className="text-sm text-muted-foreground">Videos are edited in Claude Code on your computer. This takes about five minutes.</p>
+          </div>
+          {video?.kind === "file" && <video src={video.src} controls preload="metadata" className="w-full rounded-md border" />}
+          {video?.kind === "embed" && (
+            <div className="aspect-video w-full overflow-hidden rounded-md border">
+              <iframe src={video.src} title="How to set up Claude Code" allowFullScreen className="h-full w-full" />
+            </div>
+          )}
+          <ol className="list-decimal space-y-5 pl-5 text-sm">
+            <li className="space-y-2 pl-1">
+              <p className="font-medium">Download the Claude desktop app</p>
+              <Button asChild variant="outline" size="sm">
+                <a href="https://claude.com/download" target="_blank" rel="noreferrer">
+                  Download Claude
+                </a>
+              </Button>
+              <p className="text-muted-foreground">Open it, sign in, and choose the Code tab.</p>
+            </li>
+            <li className="space-y-2 pl-1">
+              <p className="font-medium">Copy this message and paste it into Claude Code</p>
+              <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost)} />
+              <p className="text-muted-foreground">It will ask you to sign in, then paste it once more to finish.</p>
+            </li>
+          </ol>
+          <p className="text-xs text-muted-foreground">
+            You can find this again in{" "}
+            <Link href="/settings/claude" className="underline underline-offset-2">
+              Settings → Claude
+            </Link>
+            .
+          </p>
+        </section>
         <Button size="lg" onClick={go}>
-          <Clapperboard className="mr-2 h-4 w-4" aria-hidden="true" />
-          Make your first video
+          Go to dashboard
         </Button>
       </CardContent>
     </Card>

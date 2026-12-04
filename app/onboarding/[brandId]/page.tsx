@@ -14,6 +14,7 @@ import { ResearchProgress } from "./steps/research-progress";
 import { ReviewForm } from "./steps/review-form";
 import { Extras } from "./steps/extras";
 import { Done } from "./steps/done";
+import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -89,7 +90,13 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
           redirectUri={process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI}
         />
       )}
-      {step === 7 && <Done brand={{ id: brand.id, name: brand.name, slug: brand.slug }} />}
+      {step === 7 && (
+        <Done
+          brand={{ id: brand.id, name: brand.name, slug: brand.slug }}
+          appHost={SITE.appHost}
+          videoUrl={process.env.NEXT_PUBLIC_SETUP_VIDEO_URL}
+        />
+      )}
     </div>
   );
 }
