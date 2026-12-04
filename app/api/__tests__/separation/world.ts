@@ -31,6 +31,8 @@ export interface Seeded {
   assetId: string;
   /** The library event the asset belongs to ("<label> event", month 2026-05). */
   assetEventId: string;
+  /** A person in the brand's footage ("<label> person", Assets > People), tagged in the asset. */
+  personId: string;
   postId: string;
   jobId: string;
   campaignId: string;
@@ -123,6 +125,8 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
     .values({ brandId, kind: "video", label: `${label} asset`, eventId: assetEvent.id, storageUrl: `https://files.test/${slug}/video.mp4`, thumbnailUrl: `https://files.test/${slug}/thumb.jpg`, mimeType: "video/mp4", sizeBytes: 1000 })
     .returning();
   await db.insert(schema.draftAssets).values({ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" });
+  const [person] = await db.insert(schema.brandPeople).values({ brandId, name: `${label} person`, notes: `${label} notes` }).returning();
+  await db.insert(schema.assetPeople).values({ assetId: asset.id, personId: person.id, addedBy: userId });
   const [post] = await db
     .insert(schema.posts)
     .values({ draftId: draft.id, brandId, channel: "instagram", status: "published", scheduledFor: new Date("2026-01-01T00:00:00Z"), publishedAt: new Date("2026-01-01T00:00:00Z"), externalPostId: `${slug}-post`, externalUrl: `https://instagram.test/${slug}` })
@@ -193,6 +197,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
     draftId: draft.id,
     assetId: asset.id,
     assetEventId: assetEvent.id,
+    personId: person.id,
     postId: post.id,
     jobId: job.id,
     campaignId,
