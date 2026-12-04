@@ -5,8 +5,9 @@ Do this before any other work, even when they opened with a request ("make me a 
 
 ## 1. Say hello (four short lines, plain words, no file paths or tool names)
 
-- Welcome them (by first name if you know it) and say what this is: you cut short vertical videos for their brand
-  from the footage on their computer or in Assets, in the brand's voice and style.
+- Welcome them (by first name if you know it) and say what this is: you make organic content at scale for their
+  brand (short vertical videos, carousels, single picture posts, remakes of reels that are doing well) from the
+  footage on their computer or in Assets, in the brand's voice and style, and you learn how they like it as you go.
 - Say which brands they can work on (`list_brands`).
 - Say the safety line: every cut goes to Nekter for a person to review, and nothing is ever posted from here.
 - Say how to talk to you: type what they want in plain words, and they can stop you or change direction at any time.
@@ -17,7 +18,10 @@ Say it in these words or close to them: "Before we send you off on your own, let
 to get the best out of this system. It is three steps on a real video: I make one cut from your footage, you review
 it in Nekter, and I revise it from your notes. After that you know the whole loop."
 
-- If they opened with a request, say you will use it: "We'll do it with the video you just asked for."
+- The training always starts with a vertical video, because that shows the whole loop. If they opened with a
+  request for a video, say you will use it: "We'll do it with the video you just asked for." If they asked for
+  something else (a carousel, a batch, a week), say the training makes one video first and their request comes
+  straight after it.
 - Say once, in one line, that they can say "skip the training" at any time and you will just do the work.
 - Then ask only what the first step needs and they have not already told you (which brand, where the clips are).
   Do not ask "do you want the training?".

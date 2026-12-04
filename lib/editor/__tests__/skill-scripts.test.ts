@@ -48,7 +48,7 @@ describe("bundled skill scripts", () => {
     expect(welcome).toMatch(/is NOT a skip/);
     const run = LOCAL_SKILL_FILES["first-run.md"];
     expect(run).toMatch(/The core is Stages 1 to 3/);
-    expect(run).toMatch(/Stages 4 to 10 are extras/);
+    expect(run).toMatch(/Stages 4 to 11 are extras/);
     expect(run).toMatch(/"core": true/);
     expect(run).toMatch(/`request` in the progress file/);
     expect(run).toMatch(/Go find a reel you like/);
@@ -57,5 +57,46 @@ describe("bundled skill scripts", () => {
   it("SKILL.md points at each walkthrough file and the learned file", () => {
     for (const n of ["welcome.md", "first-run.md", "links.md", "reference-copy.md", "voice-over.md", "_learned/<brand-slug>.md"]) expect(LOCAL_SKILL_MD).toContain(n);
     expect(LOCAL_SKILL_MD).toMatch(/description: .*check my notes/);
+  });
+  it("is about organic content at scale: video first, carousels and picture posts, batches and weeks, for whatever brands the person has", () => {
+    expect(LOCAL_SKILL_MD).toMatch(/description: Use when making organic content for a Nekter brand at scale/);
+    for (const n of ["carousel.md", "scale.md", "media-drive.md"]) {
+      expect(LOCAL_SKILL_MD, n).toContain(`\`${n}\``);
+      expect(localExtras, n).toContain(n);
+    }
+    // Nekter is multi-brand through list_brands: nothing from the Wonderfly skill this was ported from may be left in.
+    for (const [n, text] of [["SKILL.md", LOCAL_SKILL_MD], ...Object.entries(LOCAL_SKILL_FILES)]) expect(text, n).not.toMatch(/wonderfly|\bArena\b|Bubble Ball|start_carousel_upload/i);
+    const welcome = LOCAL_SKILL_FILES["welcome.md"];
+    expect(welcome).toMatch(/The training always starts with a vertical video/);
+    const run = LOCAL_SKILL_FILES["first-run.md"];
+    expect(run).toMatch(/The core is always a vertical\s+video/);
+    // The carousel is the last extra, so progress saved before it existed keeps its stage numbers.
+    expect(run).toMatch(/\n10\. Voice-over/);
+    expect(run).toMatch(/## Stage 11 \(extra\): a carousel/);
+    expect(run).toMatch(/## Stage 12: wrap up/);
+  });
+  it("learns over time in two files, never by editing itself, and a learned note never loosens a rule", () => {
+    expect(LOCAL_SKILL_MD).toContain("## You get better over time");
+    expect(LOCAL_SKILL_MD).toContain("`_learned/workflow.md`");
+    expect(LOCAL_SKILL_MD).toMatch(/Never edit this skill's own files to record a lesson/);
+    expect(LOCAL_SKILL_MD).toMatch(/A learned note never loosens a rule in this file/);
+    expect(LOCAL_SKILL_FILES["cleanup.md"]).toContain("`workflow.md`");
+  });
+  it("a carousel goes through the draft a person fills in the app: the skill never attaches, approves or schedules", () => {
+    const carousel = LOCAL_SKILL_FILES["carousel.md"];
+    expect(carousel).toMatch(/You never attach, approve or schedule/);
+    expect(carousel).toMatch(/There is no\s+upload tool for a carousel/);
+    expect(carousel).toContain("-map_metadata -1");
+    expect(carousel).toMatch(/Do not try to make a draft another way/);
+  });
+  it("the media drive is offered only when the server says so, is read only, and its key never reaches Claude", () => {
+    const drive = LOCAL_SKILL_FILES["media-drive.md"];
+    expect(drive).toMatch(/`null`: the drive is not available for this workspace\. Do not offer it/);
+    expect(drive).toMatch(/The person runs the setup themselves, in their own Terminal, never through you/);
+    expect(drive).toMatch(/The key is never yours/);
+    expect(drive).toMatch(/you never choose footage by browsing it/);
+    expect(drive).toMatch(/Link, never copy/);
+    expect(LOCAL_SKILL_MD).toMatch(/The media drive is read only: never write, move or delete on it, never browse it for footage, never copy files\s+off it, and never touch its key/);
+    expect(LOCAL_SKILL_MD).toMatch(/Never offer it before you have checked/);
   });
 });

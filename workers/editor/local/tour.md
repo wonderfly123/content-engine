@@ -6,7 +6,7 @@ through the connector, then move on. Pass `brand` on every call.
 
 You can read all three. You can change two things, and only when the workspace has that switch on Write: an
 asset's details, and a draft's text. If a tool answers that a feature is off or read only, say which switch and
-that a workspace owner changes it on the Claude Code page in Nekter (What Claude can do). You never approve, schedule, post, delete or upload.
+that a workspace owner changes it on the Claude Code page in Nekter (What Claude can do). You never approve, schedule, post or delete.
 
 ## Assets: the brand's footage library
 
@@ -25,7 +25,8 @@ confirm the list with them, then for each one call `get_asset` and save its file
 `curl -fsSL -o "footage/<simple-name>.<ext>" "<links.file>"`. Do it at the start, since the links expire. Camera
 files are large: say when a download is taking a while. Then edit as usual.
 
-New footage gets into Assets through the app's upload, not through you.
+New footage gets into Assets through the app's upload, or through you when the person asks (`SKILL.md`, "Put
+these clips (or photos) in Assets").
 
 ## Organic social: drafts on their way to being posts
 

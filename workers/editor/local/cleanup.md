@@ -14,8 +14,10 @@ Only these three places, and nothing else on the computer:
 ## What you never remove
 
 - The person's original footage, wherever it lives. A symlink in `footage/` may go; what it points to may not.
-- `~/nekter-jobs/_learned/` (what the person taught you, and the first-session progress), unless they ask for
-  it by name.
+- `~/nekter-jobs/_learned/` (what the person taught you about each brand, `workflow.md`, and the first-session
+  progress), unless they ask for it by name.
+- Anything on the media drive (a folder under `/Users/Shared/Nekter Media/`, when one is set up). A clip linked
+  from it into `footage/` is only a link: remove the link, never the file it points to.
 - A job whose cut is still in play. Call `list_cuts` for the brand first: a job is finished only when its cut's
   status is `approved`, `scheduled` or `posted`. Leave alone every job whose cut is `waiting for review` or
   `changes requested`, and every job you cannot match to a cut. Say which ones you left and why.
@@ -54,11 +56,15 @@ On a no, drop it and do not offer again for that job.
 
 Only when the person asks for everything to go. Confirm once, listing what will happen, then:
 
-1. Move `~/.claude/skills/nekter-editor/` and `~/.cache/nekter/` into the trash folder.
-2. Remove the connector: `claude mcp remove nekter -s user`.
-3. Leave `~/nekter-jobs/` in place and say so: their finished videos and learned file are in it. Remove it only
+1. If a media drive is set up, disconnect it first, while the script is still here:
+   `bash ~/.claude/skills/nekter-editor/scripts/media-drive.sh remove <name>` (`media-drive.md` says where the name
+   comes from). It disconnects the drive, stops it reconnecting at login and removes its key from the Keychain;
+   nothing in the library is touched.
+2. Move `~/.claude/skills/nekter-editor/` and `~/.cache/nekter/` into the trash folder.
+3. Remove the connector: `claude mcp remove nekter -s user`.
+4. Leave `~/nekter-jobs/` in place and say so: their finished videos and learned files are in it. Remove it only
    if they ask for that too, with the same warning as emptying the trash.
-4. Leave ffmpeg, Python, yt-dlp and curl installed: other things on the computer may use them. Say they can be
-   removed by hand if nothing else needs them.
+5. Leave ffmpeg, Python, yt-dlp, rclone and curl installed: other things on the computer may use them. Say they
+   can be removed by hand if nothing else needs them.
 
 Their account, brands and uploaded cuts in Nekter are not touched by any of this.
