@@ -1,6 +1,9 @@
 /**
- * People in a brand's footage (Assets > People) and the assets they are tagged in. Tagged by hand: the AI tagger never
- * names a person, and these tags are not `assets.tags`.
+ * People in a brand's footage (Assets > People) and the assets they are tagged in. Tagged by hand, or found by the face
+ * matcher (lib/assets/people-auto.ts); the AI tagger never names a person, and these tags are not `assets.tags`.
+ *
+ * Only `status` tagged counts: lists, counts, filters and the connector never show a suggested or rejected row.
+ * Taking someone off an asset by hand keeps the row as rejected, so the matcher never puts them back.
  *
  * Every function takes the brand the caller was checked against and only reads or writes that brand's rows. A tag joins
  * an asset and a person, and is only ever made when BOTH belong to that brand, so a person of brand A can never be put on
@@ -9,8 +12,9 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { assetPeople, assets, brandPeople } from "@/lib/db/schema";
+import { assetPeople, assets, brandPeople, type AssetPersonSource } from "@/lib/db/schema";
 import { R2_URI_PREFIX, resolveStorageUrl } from "@/lib/storage/r2";
+import { parseRanges, type TimeRange } from "./people-ranges";
 
 export type PersonRow = typeof brandPeople.$inferSelect;
 
@@ -67,7 +71,20 @@ export interface AssetPerson {
   id: string;
   name: string;
   photoUrl: string | null;
+  /** person (by hand) or auto (the face matcher). */
+  source: AssetPersonSource;
+  /** The matcher's similarity to the person's photo; null when it never looked. */
+  confidence: number | null;
+  /** Videos the matcher looked at: when the person is on screen, and for how long in all. */
+  ranges?: TimeRange[];
+  secondsOnScreen?: number | null;
 }
+
+/** Which rows a read returns: the tags (everywhere), or the matcher's suggestions waiting for a person. */
+export type AssetPeopleView = "tagged" | "suggested";
+
+/** A tag that counts (the library, counts, the connector). Built on use, not at import (tests mock the schema). */
+const counted = () => eq(assetPeople.status, "tagged");
 
 const PHOTO_SECONDS = 6 * 60 * 60;
 
@@ -92,7 +109,7 @@ export async function listPeople(brandId: string): Promise<PersonWithCount[]> {
   const rows = await db
     .select({ person: brandPeople, assetCount: sql<number>`count(${assets.id})::int` })
     .from(brandPeople)
-    .leftJoin(assetPeople, eq(assetPeople.personId, brandPeople.id))
+    .leftJoin(assetPeople, and(eq(assetPeople.personId, brandPeople.id), counted()))
     .leftJoin(assets, and(eq(assets.id, assetPeople.assetId), eq(assets.archived, false)))
     .where(eq(brandPeople.brandId, brandId))
     .groupBy(brandPeople.id)
@@ -139,7 +156,7 @@ export async function updatePerson(personId: string, brandId: string, patch: Upd
 export async function setPersonPhoto(personId: string, brandId: string, photo: string | null): Promise<{ previous: string | null; person: PersonRow } | null> {
   const before = await getPerson(personId, brandId);
   if (!before) return null;
-  const [row] = await db.update(brandPeople).set({ photo }).where(and(eq(brandPeople.id, personId), eq(brandPeople.brandId, brandId))).returning();
+  const [row] = await db.update(brandPeople).set({ photo, photoUpdatedAt: new Date() }).where(and(eq(brandPeople.id, personId), eq(brandPeople.brandId, brandId))).returning();
   return row ? { previous: before.photo, person: row } : null;
 }
 
@@ -148,37 +165,56 @@ export async function deletePerson(personId: string, brandId: string): Promise<{
   return db.transaction(async (tx) => {
     const [person] = await tx.select().from(brandPeople).where(and(eq(brandPeople.id, personId), eq(brandPeople.brandId, brandId))).limit(1);
     if (!person) return null;
-    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(assetPeople).where(eq(assetPeople.personId, personId));
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(assetPeople).where(and(eq(assetPeople.personId, personId), ne(assetPeople.status, "rejected")));
     await tx.delete(brandPeople).where(eq(brandPeople.id, personId));
     return { photo: person.photo, tagsRemoved: Number(n) };
   });
 }
 
-/** The people on each of these assets of the brand, A to Z. Assets with nobody are absent from the map. */
-export async function peopleOfAssets(assetIds: readonly string[], brandId: string): Promise<Map<string, AssetPerson[]>> {
+/**
+ * The people on each of these assets of the brand, A to Z: the tags, or with `view` suggested the matcher's suggestions.
+ * Videos carry when each person is on screen once the matcher has looked. Assets with nobody are absent from the map.
+ */
+export async function peopleOfAssets(assetIds: readonly string[], brandId: string, view: AssetPeopleView = "tagged"): Promise<Map<string, AssetPerson[]>> {
   const out = new Map<string, AssetPerson[]>();
   if (assetIds.length === 0) return out;
   const rows = await db
-    .select({ assetId: assetPeople.assetId, id: brandPeople.id, name: brandPeople.name, photo: brandPeople.photo })
+    .select({
+      assetId: assetPeople.assetId,
+      id: brandPeople.id,
+      name: brandPeople.name,
+      photo: brandPeople.photo,
+      source: assetPeople.source,
+      confidence: assetPeople.confidence,
+      ranges: assetPeople.ranges,
+      secondsOnScreen: assetPeople.secondsOnScreen,
+      kind: assets.kind,
+    })
     .from(assetPeople)
     .innerJoin(brandPeople, eq(brandPeople.id, assetPeople.personId))
-    .where(and(inArray(assetPeople.assetId, [...assetIds]), eq(brandPeople.brandId, brandId)))
+    .innerJoin(assets, eq(assets.id, assetPeople.assetId))
+    .where(and(inArray(assetPeople.assetId, [...assetIds]), eq(brandPeople.brandId, brandId), eq(assets.brandId, brandId), eq(assetPeople.status, view)))
     .orderBy(sql`lower(${brandPeople.name})`);
   for (const r of rows) {
     const list = out.get(r.assetId) ?? [];
-    list.push({ id: r.id, name: r.name, photoUrl: photoUrlOf(r.photo) });
+    const person: AssetPerson = { id: r.id, name: r.name, photoUrl: photoUrlOf(r.photo), source: r.source, confidence: r.confidence };
+    if (r.kind === "video" && r.ranges) {
+      person.ranges = parseRanges(r.ranges);
+      person.secondsOnScreen = r.secondsOnScreen;
+    }
+    list.push(person);
     out.set(r.assetId, list);
   }
   return out;
 }
 
-/** The people on one asset of the brand. */
-export async function peopleOfAsset(assetId: string, brandId: string): Promise<AssetPerson[]> {
-  return (await peopleOfAssets([assetId], brandId)).get(assetId) ?? [];
+/** The people on one asset of the brand (or, with `view` suggested, the matcher's suggestions for it). */
+export async function peopleOfAsset(assetId: string, brandId: string, view: AssetPeopleView = "tagged"): Promise<AssetPerson[]> {
+  return (await peopleOfAssets([assetId], brandId, view)).get(assetId) ?? [];
 }
 
 /** The ids among these that are assets of the brand. */
-async function brandAssetIds(brandId: string, assetIds: readonly string[]): Promise<string[]> {
+export async function brandAssetIds(brandId: string, assetIds: readonly string[]): Promise<string[]> {
   if (assetIds.length === 0) return [];
   const rows = await db.select({ id: assets.id }).from(assets).where(and(eq(assets.brandId, brandId), inArray(assets.id, [...new Set(assetIds)])));
   return rows.map((r) => r.id);
@@ -192,8 +228,9 @@ export interface BulkTagResult {
 }
 
 /**
- * Puts one person on many assets. Only the brand's own assets are tagged; any other id is skipped. Null when the person
- * is not the brand's (so nothing at all is written).
+ * Puts one person on many assets by hand. Only the brand's own assets are tagged; any other id is skipped. Null when the
+ * person is not the brand's (so nothing at all is written). A suggestion or an automatic tag becomes a hand tag (which
+ * the matcher never changes); a rejected one is tagged again. On-screen times the matcher found are kept.
  */
 export async function tagAssets(brandId: string, personId: string, assetIds: readonly string[], addedBy: string | null): Promise<BulkTagResult | null> {
   if (!(await getPerson(personId, brandId))) return null;
@@ -201,17 +238,23 @@ export async function tagAssets(brandId: string, personId: string, assetIds: rea
   if (ids.length > 0) {
     await db
       .insert(assetPeople)
-      .values(ids.map((assetId) => ({ assetId, personId, addedBy })))
-      .onConflictDoNothing();
+      .values(ids.map((assetId) => ({ assetId, personId, addedBy, source: "person" as const, status: "tagged" as const })))
+      .onConflictDoUpdate({
+        target: [assetPeople.assetId, assetPeople.personId],
+        set: { source: "person", status: "tagged", addedBy: sql`coalesce(excluded.added_by, ${assetPeople.addedBy})` },
+      });
   }
   return { done: ids.length, skipped: new Set(assetIds).size - ids.length };
 }
 
-/** Takes one person off many assets of the brand. Null when the person is not the brand's. */
+/**
+ * Takes one person off many assets of the brand by hand. The row stays as rejected (hand or automatic alike), so the
+ * matcher never adds the person back; it no longer counts anywhere. Null when the person is not the brand's.
+ */
 export async function untagAssets(brandId: string, personId: string, assetIds: readonly string[]): Promise<BulkTagResult | null> {
   if (!(await getPerson(personId, brandId))) return null;
   const ids = await brandAssetIds(brandId, assetIds);
-  if (ids.length > 0) await db.delete(assetPeople).where(and(eq(assetPeople.personId, personId), inArray(assetPeople.assetId, ids)));
+  if (ids.length > 0) await db.update(assetPeople).set({ status: "rejected" }).where(and(eq(assetPeople.personId, personId), inArray(assetPeople.assetId, ids)));
   return { done: ids.length, skipped: new Set(assetIds).size - ids.length };
 }
 

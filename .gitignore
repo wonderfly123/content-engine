@@ -52,3 +52,9 @@ __pycache__/
 
 # folder importer: file fingerprints, so repeated runs do not re-read the whole folder
 /.import-cache/
+
+# people matcher: face model files (downloaded by hand, never committed) and Python caches
+/scripts/people-match/models/
+*.onnx
+__pycache__/
+/.venv-people/

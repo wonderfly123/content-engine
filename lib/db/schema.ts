@@ -545,6 +545,11 @@ export const assets = pgTable("assets", {
    * "deleted, do not bring back" memory, never a security control. drizzle/0018.
    */
   contentMd5: text("content_md5"),
+  /**
+   * When the face matcher (scripts/people-backfill.ts) last looked at this asset for the brand's people, whether or not
+   * it found anyone. Older than a person's photo_updated_at means it should look again. drizzle/0025.
+   */
+  peopleMatchedAt: timestamp("people_matched_at", { withTimezone: true }),
 }, (t) => [
   uniqueIndex("assets_media_object_unique").on(t.mediaObjectId),
   uniqueIndex("assets_describe_job_unique").on(t.describeJobId),

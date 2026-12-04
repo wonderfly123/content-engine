@@ -60,8 +60,10 @@ export const GET = guard(async (
     // previewUrl: a JPEG to show when the original (HEIC) is not displayable in the browser; null otherwise.
     asset: { ...viewable(row), usageCount: Number(count), previewUrl: safePreview(row, workspaceId, id) },
     usedBy,
-    // The people tagged in it (Assets > People), A to Z.
+    // The people tagged in it (Assets > People), A to Z; videos say when each is on screen.
     people: await peopleOfAsset(id, brandId),
+    // The face matcher's close matches, waiting for a person to confirm (Confirm) or reject (Not them).
+    suggested: await peopleOfAsset(id, brandId, "suggested"),
   });
 });
 
