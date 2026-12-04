@@ -55,8 +55,25 @@ describe("bundled skill scripts", () => {
     expect(run).not.toMatch(/Never\s+list the stages ahead of time/);
   });
   it("SKILL.md points at each walkthrough file and the learned file", () => {
-    for (const n of ["welcome.md", "first-run.md", "links.md", "reference-copy.md", "voice-over.md", "_learned/<brand-slug>.md"]) expect(LOCAL_SKILL_MD).toContain(n);
+    for (const n of ["welcome.md", "first-run.md", "links.md", "reference-copy.md", "voice-over.md", "editing.md", "upload.md", "revisions.md", "library.md", "_learned/<brand-slug>.md"]) expect(LOCAL_SKILL_MD).toContain(n);
     expect(LOCAL_SKILL_MD).toMatch(/description: .*check my notes/);
+  });
+  it("SKILL.md is a short front door that routes to one file per request and teaches Make it yours", () => {
+    expect(LOCAL_SKILL_MD.split("\n").length).toBeLessThan(100);
+    expect(LOCAL_SKILL_MD).toContain("This file is only the front door.");
+    expect(LOCAL_SKILL_MD).toMatch(/\| The person wants \| Read \|/);
+    expect(LOCAL_SKILL_MD).toMatch(/description: .*make it yours/);
+    expect(LOCAL_SKILL_MD).toContain("## Make it yours");
+    expect(LOCAL_SKILL_MD).toContain("_learned/my-changes.md");
+    expect(LOCAL_SKILL_MD).not.toMatch(/the next\s+setup replaces them/);
+    for (const n of ["editing.md", "upload.md", "revisions.md", "library.md"]) expect(localExtras, n).toContain(n);
+    expect(LOCAL_SKILL_FILES["editing.md"]).toContain("## Set up the job folder");
+    expect(LOCAL_SKILL_FILES["editing.md"]).toContain("## When something goes wrong");
+    expect(LOCAL_SKILL_FILES["upload.md"]).toContain("`start_cut_upload`");
+    expect(LOCAL_SKILL_FILES["revisions.md"]).toContain("`list_cuts`");
+    expect(LOCAL_SKILL_FILES["library.md"]).toContain("`start_asset_upload`");
+    expect(LOCAL_SKILL_FILES["first-run.md"]).toMatch(/from now on always/);
+    expect(LOCAL_SKILL_FILES["cleanup.md"]).toContain("my-changes.md");
   });
   it("is about organic content at scale: video first, carousels and picture posts, batches and weeks, for whatever brands the person has", () => {
     expect(LOCAL_SKILL_MD).toMatch(/description: Use when making organic content for a Nekter brand at scale/);
@@ -75,10 +92,10 @@ describe("bundled skill scripts", () => {
     expect(run).toMatch(/## Stage 11 \(extra\): a carousel/);
     expect(run).toMatch(/## Stage 12: wrap up/);
   });
-  it("learns over time in two files, never by editing itself, and a learned note never loosens a rule", () => {
+  it("learns over time in two files, sends deliberate changes to the skill's own files, and a learned note never loosens a rule", () => {
     expect(LOCAL_SKILL_MD).toContain("## You get better over time");
     expect(LOCAL_SKILL_MD).toContain("`_learned/workflow.md`");
-    expect(LOCAL_SKILL_MD).toMatch(/Never edit this skill's own files to record a lesson/);
+    expect(LOCAL_SKILL_MD).toMatch(/A change the\s+person asks for to how the skill itself works goes in the skill's own files/);
     expect(LOCAL_SKILL_MD).toMatch(/A learned note never loosens a rule in this file/);
     expect(LOCAL_SKILL_FILES["cleanup.md"]).toContain("`workflow.md`");
   });

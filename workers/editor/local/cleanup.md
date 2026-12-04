@@ -14,8 +14,8 @@ Only these three places, and nothing else on the computer:
 ## What you never remove
 
 - The person's original footage, wherever it lives. A symlink in `footage/` may go; what it points to may not.
-- `~/nekter-jobs/_learned/` (what the person taught you about each brand, `workflow.md`, and the first-session
-  progress), unless they ask for it by name.
+- `~/nekter-jobs/_learned/` (what the person taught you about each brand, `workflow.md`, the first-session
+  progress, `my-changes.md` and any `skill-backup-*` folder), unless they ask for it by name.
 - Anything on the media drive (a folder under `/Users/Shared/Nekter Media/`, when one is set up). A clip linked
   from it into `footage/` is only a link: remove the link, never the file it points to.
 - A job whose cut is still in play. Call `list_cuts` for the brand first: a job is finished only when its cut's

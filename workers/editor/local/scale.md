@@ -25,7 +25,7 @@ into one job folder, and say how many. Fewer, better clips beat many.
 
 From the same footage make 4 to 6 cuts in one sitting (8 at most: reviewing more than that stops being a pass).
 Each cut needs a different hook, a different opening shot and a different angle (the moment itself, a close-up,
-the result first, the setup). No clip repeats inside a cut. Each is 30 seconds or longer, made as `SKILL.md` says.
+the result first, the setup). No clip repeats inside a cut. Each is 30 seconds or longer, made as `editing.md` says.
 Read both learned files first. Write all the captions and hook options before you start rendering, so you can see
 the set as a whole.
 
@@ -34,7 +34,7 @@ Keep names unique, and give each its own `cut_id`. A remake of a cut still in re
 
 ## 4. Upload all of them
 
-Upload each cut one at a time ("Upload for review" in `SKILL.md`). Then give the person one list: title, length,
+Upload each cut one at a time (`upload.md`). Then give the person one list: title, length,
 the day you suggest. Give the review link once, and say nothing posts until they act.
 
 ## 5. One review pass
