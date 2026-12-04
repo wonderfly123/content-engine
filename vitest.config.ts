@@ -14,7 +14,9 @@ export default defineConfig({
     include: [
       'lib/**/__tests__/**/*.test.ts',
       'app/**/__tests__/**/*.test.ts',
+      // The frames service's pure parts (workers/frames/src/plan.ts) against the app's own rules.
+      'workers/frames/test/**/*.test.ts',
     ],
-    exclude: ['node_modules/**', '.next/**'],
+    exclude: ['node_modules/**', '**/node_modules/**', '.next/**'],
   },
 });
