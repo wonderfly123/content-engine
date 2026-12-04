@@ -1,0 +1,29 @@
+// The frames service (README.md). Deploy from this folder with `npx wrangler deploy` (needs Docker running).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nekter-frames",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "FramesRunner",
+      // The Durable Object picks the image and instance type when it starts its container (src/index.ts).
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "FRAMES_RUNNER", "class_name": "FramesRunner" }]
+  },
+  "exports": {
+    "FramesRunner": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "vars": {
+    // Runners working at once (each runs at most one container, one job at a time).
+    "FRAMES_POOL_SIZE": "4",
+    // 1 vCPU, 6 GiB, 12 GB disk (developers.cloudflare.com/containers/platform/limits).
+    "FRAMES_INSTANCE": "standard-2"
+  }
+  // Secret, never in this file: FRAMES_SECRET (npx wrangler secret put FRAMES_SECRET).
+}

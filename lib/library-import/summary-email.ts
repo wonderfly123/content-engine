@@ -16,6 +16,7 @@ export function retryCommand(a: ImportArgs): string {
   if (a.retagFailed) parts.push("--retag-failed");
   if (a.includeDeleted) parts.push("--include-deleted");
   if (a.limit) parts.push("--limit", String(a.limit));
+  if (a.frames === "cloud") parts.push("--frames", "cloud", "--max-files", String(a.maxFiles));
   parts.push("--max-cost", String(a.maxCostUsd), "--execute");
   return parts.join(" ");
 }

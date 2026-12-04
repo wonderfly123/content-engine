@@ -3,6 +3,7 @@ import type { ToolDefinition } from "../registry";
 import { adsTools } from "./ads";
 import { analyticsTools } from "./analytics";
 import { assetTools } from "./assets";
+import { assetUploadTools } from "./asset-upload";
 import { brandTools } from "./brand";
 import { briefTools } from "./briefs";
 import { coreTools } from "./core";
@@ -12,4 +13,4 @@ import { problemTools } from "./problems";
 import { reelsTools } from "./reels";
 import { setupTools } from "./setup";
 
-export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...musicTools, ...setupTools, ...adsTools, ...problemTools];
+export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...assetUploadTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...musicTools, ...setupTools, ...adsTools, ...problemTools];

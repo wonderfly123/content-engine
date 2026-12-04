@@ -26,7 +26,8 @@ import { makeFromPhotoUrl, makeFromVideo } from "@/lib/assets/camera-make";
 import { sourceForMake } from "@/lib/assets/capture-source";
 import { sendTaggingDigest } from "@/lib/assets/tagging-alerts";
 import { viewable } from "@/lib/assets/viewable";
-import { decideVideoFrames, NO_FRAMES, useModalForTagging } from "@/lib/assets/frames-plan";
+import { browserMakesVideoSheet, cloudflareFramesTarget, decideVideoFrames, modalFramesTarget, NO_FRAMES, useModalForTagging } from "@/lib/assets/frames-plan";
+import { appUrl } from "@/lib/conversations/texting";
 import { ffmpegAvailable } from "@/lib/assets/local-media";
 import { cleanFacts, hasStillPictures, makesBrowserPictures, isTaggedKind, labelFromFilename, maxBytesFor, resolveKind, UNREADABLE_PICTURE } from "@/lib/assets/upload-rules";
 import { orientationOf } from "@/lib/assets/vocab";
@@ -177,7 +178,9 @@ export async function startLibraryUpload(body: unknown, access: BrandAccessLike)
     const batchTags = [...new Set((parsed.data.tags ?? []).map((x) => normaliseTag(x)).filter((x) => x && vocab.has(x)))];
     const mediaId = signUploadToken({ ...(parsed.data.eventFacts ? { ef: parsed.data.eventFacts } : {}), ...(parsed.data.source ? { cs: parsed.data.source } : {}), ...(batchTags.length ? { bt: batchTags } : {}), ...(parsed.data.finished ? { fin: true as const } : {}), ...(md5 ? { m: md5 } : {}), a: assetId, b: brandId, w: workspaceId, u: uploadId, k: kind, f: filename, c: mime, s: size, e: parsed.data.eventName ?? null, x: Date.now() + TOKEN_HOURS * 3_600_000 });
     // Photos get their thumbnail and tagging picture made in the browser (it can read what the server cannot, e.g. HEIC in Safari) and put here.
-    const pictures = makesBrowserPictures(kind) ? { thumbUrl: presignPut(frameKey(workspaceId, assetId, "thumb"), 3600), ...(isTaggedKind(kind) ? { sheetUrl: presignPut(frameKey(workspaceId, assetId, "sheet"), 3600) } : {}) } : undefined;
+    // A video's sheet is left to the frames container when TAGGING_BROWSER_SHEET=0 (lib/assets/frames-plan.ts); its thumbnail is still the browser's.
+    const browserSheet = isTaggedKind(kind) && (kind !== "video" || browserMakesVideoSheet());
+    const pictures = makesBrowserPictures(kind) ? { thumbUrl: presignPut(frameKey(workspaceId, assetId, "thumb"), 3600), ...(browserSheet ? { sheetUrl: presignPut(frameKey(workspaceId, assetId, "sheet"), 3600) } : {}) } : undefined;
     // Told only as a hint (the page asked first, through /api/assets/uploads/check); nothing is refused because of it.
     const hint = md5 ? await checkHashes(brandId, [md5]).catch(() => null) : null;
     const dup = hint?.found[0];
@@ -285,9 +288,9 @@ export async function completeLibraryUpload(req: NextRequest, token: string, acc
     if (event && created && t.ef) await setEventFactsByPerson(event.id, t.ef);
     const lead = event ? [event.name, ...(event.month ? [event.month] : [])] : [];
     const tagged = isTaggedKind(t.k);
-    // A photo with no tagging picture cannot be tagged. A video without its sheet can still be tagged when ffmpeg is
-    // here to build one (or Modal is switched on); otherwise there are no frames.
-    const videoRoute = t.k === "video" ? decideVideoFrames({ haveSheet, onVercel: Boolean(process.env.VERCEL), ffmpeg: await ffmpegAvailable(), useModal: useModalForTagging(), modalConfigured: Boolean(process.env.MODAL_FRAMES_URL?.trim()) }) : null;
+    // A photo with no tagging picture cannot be tagged. A video without its sheet can still be tagged when the frames
+    // container is set up, or ffmpeg is here to build one (or Modal is switched on); otherwise there are no frames.
+    const videoRoute = t.k === "video" ? decideVideoFrames({ haveSheet, onVercel: Boolean(process.env.VERCEL), ffmpeg: await ffmpegAvailable(), cloudflareConfigured: cloudflareFramesTarget() !== null, callbackReachable: appUrl(origin).startsWith("https://"), useModal: useModalForTagging(), modalConfigured: modalFramesTarget() !== null }) : null;
     const pictureMissing = tagged && (t.k === "video" ? videoRoute === "none" : !haveSheet);
     const [row] = await db
       .insert(assets)

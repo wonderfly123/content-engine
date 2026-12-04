@@ -2,8 +2,9 @@
  * Every uploaded clip lands in the brand's Assets library, described and tagged by AI:
  *
  *   clip ready (lib/media/optimize.ts) -> addClipToLibrary: an `assets` row (r2://, tagged with its project)
- *   requestDescribe -> POST MODAL_FRAMES_URL { jobId, assetId, sourceUrl, sheetUrl, thumbUrl, callbackUrl }
- *   worker (workers/optimize/app.py `frames`) -> 6 frames tiled into a sheet + a thumbnail -> PUT -> POST /api/media/frames
+ *   requestDescribe -> POST CF_FRAMES_URL (or MODAL_FRAMES_URL) { jobId, assetId, sourceUrl, sheetUrl, thumbUrl, callbackUrl }
+ *   worker (workers/frames on Cloudflare, or workers/optimize/app.py `frames` on Modal) -> 6 frames tiled into a sheet
+ *   + a thumbnail -> PUT -> POST /api/media/frames
  *   applyFramesResult -> Claude looks at the sheet -> title, description, tags
  *
  * Images skip the worker: Claude looks at the image itself. Claude Haiku 4.5 (lib/assets/tagging.ts) gives a
@@ -19,7 +20,7 @@ import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { appUrl } from "@/lib/conversations/texting";
-import { decideVideoFrames, NO_FRAMES, useModalForTagging } from "@/lib/assets/frames-plan";
+import { cloudflareFramesTarget, decideVideoFrames, framesTarget, modalFramesTarget, NO_FRAMES, useModalForTagging } from "@/lib/assets/frames-plan";
 import { ffmpegAvailable, prepareVideo } from "@/lib/assets/local-media";
 import { HEIC_TOO_LARGE, isHeicFile } from "@/lib/assets/heic";
 import { makeStillPictures, maxPictureBytes, readOriginal, writePicture } from "@/lib/assets/pictures";
@@ -38,13 +39,13 @@ import { conversations } from "@/lib/db/schema-conversations";
 import { frameKey } from "@/lib/storage/keys";
 import { headObject, presignGet, presignPut, R2_URI_PREFIX } from "@/lib/storage/r2";
 import type { MediaRow } from "./access";
-import { optimizeSecret } from "./worker-signature";
 
 const { assets, assetEvents, brands } = schema;
 
 export const DESCRIBE_MODEL = TAG_MODEL;
 export const FRAMES_CALLBACK_PATH = "/api/media/frames";
 const LINK_SECONDS = 60 * 60;
+const QUEUED_LINK_SECONDS = 24 * 60 * 60;
 const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_INT = 2_147_483_647;
 
@@ -91,12 +92,6 @@ export async function addClipToLibrary(m: MediaRow, origin?: string | null): Pro
   }
 }
 
-function framesConfig(): { url: string; secret: string } | null {
-  const url = process.env.MODAL_FRAMES_URL?.trim();
-  const secret = optimizeSecret();
-  return url && secret ? { url, secret } : null;
-}
-
 async function setStatus(id: string, status: "pending" | "done" | "failed", error: string | null, jobId?: string | null) {
   await db
     .update(assets)
@@ -114,8 +109,8 @@ export interface DescribeOptions {
 /**
  * Starts (or restarts) an asset's description. Photos and graphics: the stored tagging picture (made by the browser or
  * the importer; rebuilt here with sharp when missing), else the file itself. Videos: the contact sheet, wherever it
- * came from (lib/assets/frames-plan.ts): the browser's, else one ffmpeg builds on a machine that has it, else the Modal
- * frames worker only when TAGGING_USE_MODAL=1.
+ * came from (lib/assets/frames-plan.ts): the browser's, else the Cloudflare frames container when it is set up, else
+ * one ffmpeg builds on a machine that has it, else the Modal frames worker only when TAGGING_USE_MODAL=1.
  */
 export async function requestDescribe(assetId: string, origin?: string | null, opts: DescribeOptions = {}): Promise<void> {
   const [row] = await db
@@ -144,13 +139,15 @@ export async function requestDescribe(assetId: string, origin?: string | null, o
   // Logos are brand files, not footage: no AI tagging, so they are never sent to Claude.
   if (asset.kind !== "video") return;
 
-  const config = framesConfig();
+  const callbackUrl = `${appUrl(origin)}${FRAMES_CALLBACK_PATH}`;
   const route = decideVideoFrames({
     haveSheet: Boolean(await headObject(frameKey(workspaceId, asset.id, "sheet"))),
     onVercel: Boolean(process.env.VERCEL),
     ffmpeg: await ffmpegAvailable(),
+    cloudflareConfigured: cloudflareFramesTarget() !== null,
+    callbackReachable: callbackUrl.startsWith("https://"),
     useModal: useModalForTagging(),
-    modalConfigured: Boolean(config),
+    modalConfigured: modalFramesTarget() !== null,
   });
   if (route === "tag_now" || route === "ffmpeg") {
     await setStatus(asset.id, "pending", null, null);
@@ -162,11 +159,15 @@ export async function requestDescribe(assetId: string, origin?: string | null, o
     await describeAndSave(asset, workspaceId, presignGet(frameKey(workspaceId, asset.id, "sheet"), LINK_SECONDS), opts);
     return;
   }
+  // The container and Modal take the same request; only the address and the secret differ.
+  const config = framesTarget(route);
   if (route === "none" || !config) {
     if (!opts.quiet) await setStatus(asset.id, "failed", NO_FRAMES, null);
     return;
   }
   const jobId = randomUUID();
+  // The container queues jobs (a bulk import can wait an hour or more for a runner), so its links live longer.
+  const linkSeconds = route === "cloudflare" ? QUEUED_LINK_SECONDS : 2 * LINK_SECONDS;
   await setStatus(asset.id, "pending", null, jobId);
   try {
     const res = await fetch(config.url, {
@@ -175,10 +176,10 @@ export async function requestDescribe(assetId: string, origin?: string | null, o
       body: JSON.stringify({
         jobId,
         assetId: asset.id,
-        sourceUrl: fetchable(asset.storageUrl, 2 * LINK_SECONDS),
-        sheetUrl: presignPut(frameKey(workspaceId, asset.id, "sheet"), 2 * LINK_SECONDS),
-        thumbUrl: presignPut(frameKey(workspaceId, asset.id, "thumb"), 2 * LINK_SECONDS),
-        callbackUrl: `${appUrl(origin)}${FRAMES_CALLBACK_PATH}`,
+        sourceUrl: fetchable(asset.storageUrl, linkSeconds),
+        sheetUrl: presignPut(frameKey(workspaceId, asset.id, "sheet"), linkSeconds),
+        thumbUrl: presignPut(frameKey(workspaceId, asset.id, "thumb"), linkSeconds),
+        callbackUrl,
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });

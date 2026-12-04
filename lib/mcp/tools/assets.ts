@@ -1,7 +1,7 @@
 /**
  * Asset library tools: find footage and photos (also by a person in them), read one asset's details, list the people
- * tagged in a brand's footage, and edit an asset's title, description, notes, tags and star. No upload, delete, purge or
- * people tagging: those stay in the app.
+ * tagged in a brand's footage, and edit an asset's title, description, notes, tags and star. Uploading raw files is in
+ * asset-upload.ts; delete, purge and people tagging stay in the app.
  * The same lib functions and validation as app/api/assets/** do the work.
  */
 import { and, eq } from "drizzle-orm";
