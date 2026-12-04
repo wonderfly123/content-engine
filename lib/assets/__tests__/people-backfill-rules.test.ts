@@ -5,6 +5,9 @@ import { classifySource, isDirectMediaUrl, NOT_A_FILE_REASON, planRefs, unknownR
 const none = { storageUrl: null, thumbnailUrl: null, sheetStored: false };
 
 describe("classifySource", () => {
+  it("checks a post from its cover picture when that is a web link", () => {
+    expect(classifySource({ storageUrl: "https://www.instagram.com/p/abc/", thumbnailUrl: "https://x.public.blob.vercel-storage.com/covers/abc", sheetStored: false })).toEqual({ use: "picture" });
+  });
   it("reads r2 files and direct links to media files as files", () => {
     expect(classifySource({ ...none, storageUrl: "r2://ws/x/clip.mp4" })).toEqual({ use: "file" });
     expect(classifySource({ ...none, storageUrl: "https://cdn.example.com/a/clip.MP4?sig=1" })).toEqual({ use: "file" });
@@ -22,8 +25,8 @@ describe("classifySource", () => {
     const page = "https://www.instagram.com/p/ABC123/";
     expect(classifySource({ storageUrl: page, thumbnailUrl: "r2://ws/x/thumb.jpg", sheetStored: false })).toEqual({ use: "picture" });
     expect(classifySource({ storageUrl: page, thumbnailUrl: null, sheetStored: true })).toEqual({ use: "picture" });
-    // A thumbnail that is only a web link is not ours to read.
-    expect(classifySource({ storageUrl: page, thumbnailUrl: "https://www.instagram.com/p/ABC123/media", sheetStored: false })).toEqual({ use: "skip", reason: NOT_A_FILE_REASON });
+    // No thumbnail and no tagging picture: nothing to read.
+    expect(classifySource({ storageUrl: page, thumbnailUrl: null, sheetStored: false })).toEqual({ use: "skip", reason: NOT_A_FILE_REASON });
   });
 
   it("a file wins over a stored picture", () => {

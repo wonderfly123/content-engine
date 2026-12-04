@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bell, ChevronsUpDown, LogOut, Plus, Settings, ShieldCheck } from "lucide-react";
+import { Bell, ChevronsUpDown, LogOut, Plug, Plus, Settings, ShieldCheck } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -107,6 +107,9 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
           <Bell aria-hidden="true" />
           Alerts
           {alertCount > 0 && <span className="ml-auto rounded-full bg-destructive px-1.5 text-[10px] font-semibold text-destructive-foreground">{alertCount > 9 ? "9+" : alertCount}</span>}
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/claude-code"><Plug aria-hidden="true" />Claude connector</Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/settings"><Settings aria-hidden="true" />Settings</Link>
