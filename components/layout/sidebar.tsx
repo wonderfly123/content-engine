@@ -24,8 +24,8 @@ import { UserMenu, useCurrentUser } from "./user-menu";
 // Mirrors the Content section of the marketing agent: its sub-tabs are top-level items here.
 const mainLinks = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
-  { href: "/paid", icon: Megaphone, label: "Paid" },
   { href: "/organic", icon: Share2, label: "Organic social" },
+  { href: "/paid", icon: Megaphone, label: "Paid" },
   { href: "/calendar", icon: Calendar, label: "Calendar" },
   { href: "/assets", icon: FolderOpen, label: "Assets" },
 ];
