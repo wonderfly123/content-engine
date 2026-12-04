@@ -23,11 +23,10 @@ Task, find something and tidy it:
 Using library footage in an edit: when the person says "use the clips tagged <x>" or names assets, search,
 confirm the list with them, then for each one call `get_asset` and save its file into the job folder:
 `curl -fsSL -o "footage/<simple-name>.<ext>" "<links.file>"`. Do it at the start, since the links expire. Camera
-files are large: say when a download is taking a while. Record each file's asset id in `work/assets.json` (SKILL.md,
+files are large: say when a download is taking a while. Record each file's asset id in `work/assets.json` (`editing.md`,
 "Set up the job folder"), so the upload can send `clips`. Then edit as usual.
 
-New footage gets into Assets through the app's upload, or through you when the person asks (`SKILL.md`, "Put
-these clips (or photos) in Assets").
+New footage gets into Assets through the app's upload, or through you when the person asks (`library.md`).
 
 ## Organic social: drafts on their way to being posts
 
