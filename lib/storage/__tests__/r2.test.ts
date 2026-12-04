@@ -130,3 +130,12 @@ describe("R2 operations", () => {
     expect(err.message).not.toContain("secret");
   });
 });
+
+describe("listing an open upload's parts", () => {
+  it("reads part numbers and ETags (unescaped) and the next page's marker", async () => {
+    const { parseListParts } = await import("../r2");
+    const xml = `<ListPartsResult><IsTruncated>true</IsTruncated><NextPartNumberMarker>2</NextPartNumberMarker><Part><PartNumber>2</PartNumber><ETag>&quot;b2&quot;</ETag><Size>5</Size></Part><Part><PartNumber>1</PartNumber><ETag>"a1"</ETag></Part></ListPartsResult>`;
+    expect(parseListParts(xml)).toEqual({ parts: [{ partNumber: 2, etag: '"b2"' }, { partNumber: 1, etag: '"a1"' }], next: "2" });
+    expect(parseListParts("<ListPartsResult><IsTruncated>false</IsTruncated></ListPartsResult>")).toEqual({ parts: [], next: null });
+  });
+});

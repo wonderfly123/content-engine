@@ -189,6 +189,34 @@ export async function completeMultipartUpload(key: string, uploadId: string, par
   if (/<Error>/.test(text)) throw new StorageRequestError("complete upload", res.status, errorCode(text));
 }
 
+const xmlUnescape = (s: string) => s.replace(/&(quot|amp|lt|gt|apos|#34);/g, (_, e: string) => ({ quot: '"', amp: "&", lt: "<", gt: ">", apos: "'", "#34": '"' })[e]!);
+
+/** The parts of a ListParts answer, and the marker for the next page when it is truncated. Pure. */
+export function parseListParts(xml: string): { parts: CompletedPart[]; next: string | null } {
+  const parts: CompletedPart[] = [];
+  for (const m of xml.matchAll(/<Part>([\s\S]*?)<\/Part>/g)) {
+    const n = Number(/<PartNumber>(\d+)<\/PartNumber>/.exec(m[1])?.[1]);
+    const etag = /<ETag>([^<]*)<\/ETag>/.exec(m[1])?.[1];
+    if (Number.isInteger(n) && n > 0 && etag) parts.push({ partNumber: n, etag: xmlUnescape(etag) });
+  }
+  const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+  return { parts, next: truncated ? (/<NextPartNumberMarker>(\d+)<\/NextPartNumberMarker>/.exec(xml)?.[1] ?? null) : null };
+}
+
+/** Every part uploaded so far to an open multipart upload (for a caller that PUT the parts itself and kept no ETags). */
+export async function listUploadedParts(key: string, uploadId: string): Promise<CompletedPart[]> {
+  const all: CompletedPart[] = [];
+  let marker: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const res = await send("list parts", "GET", key, { query: { uploadId, "max-parts": "1000", ...(marker ? { "part-number-marker": marker } : {}) } });
+    const { parts, next } = parseListParts(await res.text());
+    all.push(...parts);
+    if (!next) break;
+    marker = next;
+  }
+  return all.sort((a, b) => a.partNumber - b.partNumber);
+}
+
 export async function abortMultipartUpload(key: string, uploadId: string): Promise<void> {
   try {
     await send("abort upload", "DELETE", key, { query: { uploadId } });

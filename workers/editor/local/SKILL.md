@@ -50,6 +50,11 @@ tools or files.
 - "I'll record my voice": `voice-over.md`. Never generate or clone a voice.
 - "How do I post this", "change the time", "take it off the calendar", "it's already scheduled": `posting.md`.
 - "Use the clips in Assets", "find footage of <x>", "fix this draft's caption", "what's on the calendar": `tour.md`.
+- "Put these clips (or photos) in Assets", "add this footage to the library": raw files go in with
+  `start_asset_upload` (name, exact size, `md5 -q <file>`, `local_path`, optional `event_name`), then run every line
+  it returns (`get_asset_upload_links` for the rest of a big file), then `finish_asset_upload`. One file at a time;
+  the app tags it, a video a minute or two later. If it answers `already_in_library` or `deleted_before`, tell the
+  person and upload only if they say so. Finished cuts never go this way: they use `start_cut_upload`.
 - Guided first session: `first-run.md`.
 - "Clean up", "free up space", "remove Nekter", and the one-line offer after a cut is approved: `cleanup.md`.
   Never delete job files any other way.
