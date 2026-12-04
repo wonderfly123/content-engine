@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { photoRefusal } from "@/lib/assets/people-rules";
+import type { TimeRange } from "@/lib/assets/people-ranges";
 
 /** A person in the brand's footage, as GET /api/assets/people returns them. Not a workspace member. */
 export interface BrandPerson {
@@ -12,11 +13,23 @@ export interface BrandPerson {
   assetCount: number;
 }
 
-/** A person on one asset (the asset page's chips). */
+/** A person on one asset (the asset page's chips), as lib/assets/people.ts AssetPerson sends them. */
 export interface AssetPersonChip {
   id: string;
   name: string;
   photoUrl: string | null;
+  /** person (by hand) or auto (the face matcher). */
+  source?: "person" | "auto";
+  confidence?: number | null;
+  /** Videos: when they are on screen, in seconds. */
+  ranges?: TimeRange[];
+  secondsOnScreen?: number | null;
+}
+
+/** Who is on an asset, and the face matcher's suggestions waiting for a person. */
+export interface AssetPeopleState {
+  people: AssetPersonChip[];
+  suggested: AssetPersonChip[];
 }
 
 export const brandPeopleKey = (brandId: string | undefined) => ["assets", "people", brandId] as const;
@@ -76,13 +89,14 @@ export async function removePersonPhoto(personId: string): Promise<void> {
   if (!res.ok) throw await failure(res, "Could not remove the photo.");
 }
 
-/** Tags (or untags) one person on one asset; answers everyone on the asset now. */
-export async function setAssetPerson(assetId: string, personId: string, on: boolean): Promise<AssetPersonChip[]> {
+/** Tags (or untags) one person on one asset; also confirms a suggestion (on) or answers "Not them" (off). */
+export async function setAssetPerson(assetId: string, personId: string, on: boolean): Promise<AssetPeopleState> {
   const res = on
     ? await fetch(`/api/assets/${assetId}/people`, json("POST", { personId }))
     : await fetch(`/api/assets/${assetId}/people?personId=${encodeURIComponent(personId)}`, { method: "DELETE" });
   if (!res.ok) throw await failure(res, on ? "Could not tag the person." : "Could not remove the tag.");
-  return ((await res.json()) as { people: AssetPersonChip[] }).people;
+  const body = (await res.json()) as Partial<AssetPeopleState>;
+  return { people: body.people ?? [], suggested: body.suggested ?? [] };
 }
 
 /** The most assets the server takes in one bulk call (lib/assets/people.ts BULK_TAG_MAX). */

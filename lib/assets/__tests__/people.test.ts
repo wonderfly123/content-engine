@@ -81,7 +81,7 @@ describe("tags", () => {
     const asset = await newAsset(brandA, "Pour");
     expect(await tagAsset(asset, brandA, p.id, a.user.userId)).toBe(true);
     expect(await tagAsset(asset, brandA, p.id, a.user.userId)).toBe(true); // twice is fine, one row
-    expect(await peopleOfAsset(asset, brandA)).toEqual([{ id: p.id, name: "Tagged one", photoUrl: null }]);
+    expect(await peopleOfAsset(asset, brandA)).toEqual([{ id: p.id, name: "Tagged one", photoUrl: null, source: "person", confidence: null }]);
     expect(await untagAsset(asset, brandA, p.id)).toBe(true);
     expect(await peopleOfAsset(asset, brandA)).toEqual([]);
   });

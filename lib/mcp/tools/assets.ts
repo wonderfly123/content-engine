@@ -16,12 +16,31 @@ import { assetSortValues, listAssetsQuerySchema, updateAssetRequestSchema } from
 import { viewable } from "@/lib/assets/viewable";
 import { previewUrlFor } from "@/lib/assets/preview";
 import { patchUserTags } from "@/lib/assets/user-tags";
-import { findPerson, listPeople, peopleOfAssets } from "@/lib/assets/people";
+import { findPerson, listPeople, peopleOfAssets, type AssetPerson } from "@/lib/assets/people";
 import { defineTool } from "../registry";
 import { clip, idArg, isoOrNull, openableUrl, pageOf, pagingArgs, requireBrandRecord } from "./helpers";
 
+/** The most on-screen ranges listed per person (search lists fewer than one asset's details). */
+const RANGES_IN_SEARCH = 10;
+const RANGES_IN_DETAIL = 60;
+
+/** Videos: when each tagged person is on screen (from face matching), so an editor can cut to those moments. */
+function onScreenOf(people: readonly AssetPerson[], maxRanges: number) {
+  return people
+    .filter((p) => p.ranges && p.ranges.length > 0)
+    .map((p) => ({
+      person: p.name,
+      personId: p.id,
+      seconds: p.secondsOnScreen ?? null,
+      ranges: p.ranges!.slice(0, maxRanges),
+      ...(p.ranges!.length > maxRanges ? { moreRanges: p.ranges!.length - maxRanges } : {}),
+      foundBy: p.source === "auto" ? "face match" : "tagged by hand, times from face match",
+    }));
+}
+
 /** One asset as a list shows it: no links, no storage details. */
-function summary(row: AssetListRow, people: readonly { name: string }[], usageCount?: number) {
+function summary(row: AssetListRow, people: readonly AssetPerson[], usageCount?: number, maxRanges = RANGES_IN_SEARCH) {
+  const onScreen = row.kind === "video" ? onScreenOf(people, maxRanges) : [];
   const { text: description, truncated } = clip(row.description, 300);
   return {
     id: row.id,
@@ -37,6 +56,7 @@ function summary(row: AssetListRow, people: readonly { name: string }[], usageCo
     capturedAt: isoOrNull(row.capturedAt),
     event: row.eventName ? { name: row.eventName, month: row.eventMonth, client: row.client } : null,
     people: people.map((p) => p.name),
+    ...(onScreen.length > 0 ? { onScreen } : {}),
     usability: row.usabilityStatus ? { status: row.usabilityStatus, score: row.usabilityScore } : null,
     starred: row.pickedAt != null,
     archived: row.archived,
@@ -49,7 +69,7 @@ export const searchAssets = defineTool({
   name: "search_assets",
   title: "Search assets",
   description:
-    "Finds a brand's footage and photos by words (title, description, event, tags; also by meaning), a person in them, tags, type or sort order. Each asset lists the people tagged in it. Finished videos and posted assets are left out unless asked for.",
+    "Finds a brand's footage and photos by words (title, description, event, tags; also by meaning), a person in them, tags, type or sort order. Each asset lists the people tagged in it, and for videos `onScreen`: when each person is on screen ({start, end} in seconds) and for how long, so you can cut to their moments. Finished videos and posted assets are left out unless asked for.",
   feature: "assets",
   mode: "read",
   brandScoped: true,
@@ -99,7 +119,7 @@ export const getAsset = defineTool({
   name: "get_asset",
   title: "Get asset",
   description:
-    "One asset's details: title, description, tags, the people tagged in it, event, quality rating, which drafts use it, and a viewing link that expires in about six hours. Use it after search_assets to look closer.",
+    "One asset's details: title, description, tags, the people tagged in it (for videos with `onScreen`: when each is on screen, {start, end} in seconds), event, quality rating, which drafts use it, and a viewing link that expires in about six hours. Use it after search_assets to look closer.",
   feature: "assets",
   mode: "read",
   brandScoped: true,
@@ -124,7 +144,7 @@ export const getAsset = defineTool({
     const notes = clip(row.notes, 1000);
     const people = (await peopleOfAssets([assetId], brandId)).get(assetId) ?? [];
     return {
-      ...summary(row, people, usedBy.length),
+      ...summary(row, people, usedBy.length, RANGES_IN_DETAIL),
       notes: notes.text,
       ...(notes.truncated ? { notesTruncated: true } : {}),
       width: row.width,
@@ -190,7 +210,7 @@ export const listPeopleTool = defineTool({
   name: "list_people",
   title: "List people",
   description:
-    "The people tagged in a brand's footage (set by hand in the app under Assets > People), with how many assets each is in. Use a name or id with search_assets to find footage of that person.",
+    "The people tagged in a brand's footage (Assets > People: tagged by hand or found by face matching), with how many assets each is in. Use a name or id with search_assets to find footage of that person.",
   feature: "assets",
   mode: "read",
   brandScoped: true,

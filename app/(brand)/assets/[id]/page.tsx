@@ -27,7 +27,7 @@ interface UsedByRow {
   role: string;
 }
 
-type Load = { state: "loading" } | { state: "missing" } | { state: "ready"; asset: AssetRow; usedBy: UsedByRow[]; people: AssetPersonChip[] };
+type Load = { state: "loading" } | { state: "missing" } | { state: "ready"; asset: AssetRow; usedBy: UsedByRow[]; people: AssetPersonChip[]; suggested: AssetPersonChip[] };
 
 function Preview({ asset }: { asset: AssetRow }) {
   const frame = "overflow-hidden rounded-lg border bg-muted";
@@ -113,10 +113,10 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
     let cancelled = false;
     setLoad({ state: "loading" });
     fetch(`/api/assets/${id}`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { asset: AssetRow; usedBy?: UsedByRow[]; people?: AssetPersonChip[] }) : null))
+      .then(async (r) => (r.ok ? ((await r.json()) as { asset: AssetRow; usedBy?: UsedByRow[]; people?: AssetPersonChip[]; suggested?: AssetPersonChip[] }) : null))
       .then((d) => {
         if (cancelled) return;
-        setLoad(d ? { state: "ready", asset: { ...d.asset, tags: d.asset.tags ?? [] }, usedBy: d.usedBy ?? [], people: d.people ?? [] } : { state: "missing" });
+        setLoad(d ? { state: "ready", asset: { ...d.asset, tags: d.asset.tags ?? [] }, usedBy: d.usedBy ?? [], people: d.people ?? [], suggested: d.suggested ?? [] } : { state: "missing" });
       })
       .catch(() => !cancelled && setLoad({ state: "missing" }));
     return () => {
@@ -152,14 +152,14 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const { asset, usedBy, people } = load;
+  const { asset, usedBy, people, suggested } = load;
   const posted = isPostedAsset(asset);
   const finished = isFinishedAsset(asset);
   const instagramUrl = posted && /^https?:\/\//i.test(asset.storageUrl) ? asset.storageUrl : null;
   const from = finished ? asset.aiJson?.finishedFrom : undefined;
   const sourceIds = from?.sourceAssetIds ?? [];
   const clipCount = Math.max(from?.clipCount ?? 0, sourceIds.length);
-  const setAsset = (a: AssetRow) => setLoad({ state: "ready", asset: a, usedBy, people });
+  const setAsset = (a: AssetRow) => setLoad({ state: "ready", asset: a, usedBy, people, suggested });
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
@@ -220,7 +220,7 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
 
         <div className="space-y-4">
           {asset.kind !== "logo" && !finished && !posted && <AssetAiCard asset={asset} onChange={setAsset} />}
-          <AssetPeopleChips key={asset.id} brandId={asset.brandId} assetId={asset.id} initial={people} />
+          <AssetPeopleChips key={asset.id} brandId={asset.brandId} assetId={asset.id} initial={people} initialSuggested={suggested} />
           <AssetDetailEditor key={`${asset.id}-${asset.taggedAt ?? ""}`} asset={asset} onSaved={setAsset} />
           <div className="flex flex-wrap gap-2 border-t pt-4">
             <PickButton asset={asset} />
