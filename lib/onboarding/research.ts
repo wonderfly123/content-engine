@@ -26,6 +26,8 @@ export interface ResearchInput {
 export interface ResearchMessage {
   content: Array<{ type: string; [key: string]: unknown }>;
   stop_reason: string | null;
+  /** Token use, when the API reports it (read to record platform-key spend). */
+  usage?: { input_tokens?: number; output_tokens?: number; server_tool_use?: { web_search_requests?: number } };
 }
 
 /** Sends one Messages API request. `timeoutMs` bounds this request. */

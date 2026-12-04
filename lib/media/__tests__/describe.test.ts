@@ -23,7 +23,7 @@ vi.mock("@/lib/db", async () => {
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/credentials/store", async () => {
   const actual = await vi.importActual<typeof import("@/lib/credentials/store")>("@/lib/credentials/store");
-  return { ...actual, getCredential: vi.fn(async () => "sk-test") };
+  return { ...actual, getCredential: vi.fn(async () => "sk-test"), getCredentialState: vi.fn(async () => ({ secret: "sk-test", failing: false })) };
 });
 
 const r2 = vi.hoisted(() => ({

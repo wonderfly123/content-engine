@@ -52,7 +52,7 @@ vi.mock("@/lib/assets/camera-make", async () => ({
   makeFromPhotoUrl: vi.fn(async () => null),
   makeFromVideo: vi.fn(async () => null),
 }));
-vi.mock("@/lib/credentials/store", () => ({ getCredential: async () => null }));
+vi.mock("@/lib/credentials/store", () => ({ getCredential: async () => null, getCredentialState: async () => null }));
 
 import { finishAssetUpload, getAssetUploadLinks, startAssetUpload } from "../tools/asset-upload";
 import { runTool } from "../run-tool";
