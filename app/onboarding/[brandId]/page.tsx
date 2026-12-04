@@ -15,6 +15,7 @@ import { ReviewForm } from "./steps/review-form";
 import { Extras } from "./steps/extras";
 import { Done } from "./steps/done";
 import { SITE } from "@/lib/site";
+import { createSkillToken, SKILL_PAGE_LINK_TTL_MS } from "@/lib/mcp/skill-token";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,18 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
   if (step === 5 && !state.draft) step = 4;
   if (Number.isInteger(requested) && requested !== step) redirect(`/onboarding/${brand.id}?step=${step}`);
 
+  // The one-day skill download link for the Claude setup message, made here because the token code is server-only.
+  // access.user.userId is the same id the MCP tools see (both come from getAccess()).
+  let skillUrl: string | null = null;
+  if (step === 7) {
+    try {
+      const { token } = createSkillToken(access.user.userId, Date.now(), undefined, SKILL_PAGE_LINK_TTL_MS);
+      skillUrl = `https://${SITE.appHost}/api/mcp/skill?token=${token}`;
+    } catch {
+      // TOKEN_ENCRYPTION_KEY is not set: the message falls back to get_editor_setup.
+    }
+  }
+
   const instagramConnected = step === 3 || step === 6 ? await hasInstagramConnection(brand.id) : false;
 
   return (
@@ -94,6 +107,7 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
         <Done
           brand={{ id: brand.id, name: brand.name, slug: brand.slug }}
           appHost={SITE.appHost}
+          skillUrl={skillUrl}
           videoUrl={process.env.NEXT_PUBLIC_SETUP_VIDEO_URL}
         />
       )}

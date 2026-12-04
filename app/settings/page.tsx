@@ -28,6 +28,7 @@ import { PeopleSettings } from "./people/people-settings";
 import { ClaudeSettings } from "./claude/claude-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
 import { SITE } from "@/lib/site";
+import { createSkillToken, SKILL_PAGE_LINK_TTL_MS } from "@/lib/mcp/skill-token";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +76,19 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   // workspace decides for brand settings, the caller's own workspace for People.
   const brandOwner = activeBrand ? (await tryBrand(activeBrand.id).catch(() => null))?.role === "owner" : false;
   const homeOwner = Boolean(await tryOwner().catch(() => null));
-  const signedIn = Boolean(await tryWorkspace().catch(() => null));
+  const workspace = await tryWorkspace().catch(() => null);
+  const signedIn = Boolean(workspace);
+  // The one-day skill download link for the Claude setup message (made here: the token code is server-only).
+  // The user id is the one the MCP tools see (ctx.user.userId comes from the same getAccess()).
+  let skillUrl: string | null = null;
+  if (workspace) {
+    try {
+      const { token } = createSkillToken(workspace.user.userId, Date.now(), undefined, SKILL_PAGE_LINK_TTL_MS);
+      skillUrl = `https://${SITE.appHost}/api/mcp/skill?token=${token}`;
+    } catch {
+      // TOKEN_ENCRYPTION_KEY is not set: the message falls back to get_editor_setup.
+    }
+  }
   const ownerOnly = <p className="text-sm text-muted-foreground">{OWNER_ONLY}</p>;
 
   // The workspace's own keys (statuses only), and whether the caller runs the platform.
@@ -133,7 +146,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </TabsList>
 
         <TabsContent value="claude" className="pt-4">
-          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} />
+          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} skillUrl={skillUrl} />
         </TabsContent>
 
         <TabsContent value="people" className="pt-4">

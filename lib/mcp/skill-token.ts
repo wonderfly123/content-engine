@@ -13,6 +13,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
 export const SKILL_LINK_TTL_MS = 15 * 60 * 1000;
+/**
+ * The link the Settings page puts in the setup message lasts a day, because a person may copy the message one
+ * day and set up the next. get_editor_setup keeps the 15-minute default.
+ */
+export const SKILL_PAGE_LINK_TTL_MS = 24 * 60 * 60 * 1000;
 const SIG_BYTES = 12;
 const TOKEN_BYTES = 16 + 4 + SIG_BYTES;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,12 +32,17 @@ function key(env: Env = process.env): Buffer {
 
 const sign = (payload: Buffer, env?: Env) => createHmac("sha256", key(env)).update(payload).digest().subarray(0, SIG_BYTES);
 
-/** A download token for `userId`, valid for 15 minutes from `now`. */
-export function createSkillToken(userId: string, now: number = Date.now(), env?: Env): { token: string; expiresAt: Date } {
+/** A download token for `userId`, valid for `ttlMs` (15 minutes by default) from `now`. */
+export function createSkillToken(
+  userId: string,
+  now: number = Date.now(),
+  env?: Env,
+  ttlMs: number = SKILL_LINK_TTL_MS,
+): { token: string; expiresAt: Date } {
   if (!UUID.test(userId)) throw new Error("A skill link needs the user's id.");
   const payload = Buffer.alloc(20);
   Buffer.from(userId.replace(/-/g, ""), "hex").copy(payload, 0);
-  const expires = Math.floor((now + SKILL_LINK_TTL_MS) / 1000);
+  const expires = Math.floor((now + ttlMs) / 1000);
   payload.writeUInt32BE(expires, 16);
   return { token: Buffer.concat([payload, sign(payload, env)]).toString("base64url"), expiresAt: new Date(expires * 1000) };
 }
