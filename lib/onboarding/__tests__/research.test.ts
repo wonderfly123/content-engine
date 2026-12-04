@@ -103,7 +103,7 @@ describe("researchBrand", () => {
     const draft = await researchBrand(input, call);
     const body = call.mock.calls[0]![0] as Record<string, any>;
     expect(body.model).toBe(RESEARCH_MODEL);
-    expect(RESEARCH_MODEL).toBe("claude-opus-5-5");
+    expect(RESEARCH_MODEL).toBe("claude-sonnet-5-5");
     expect(body.thinking).toEqual({ type: "adaptive" });
     expect(body.tools.map((t: { type: string }) => t.type)).toEqual(["web_fetch_20260209", "web_search_20260209"]);
     for (const tool of body.tools) expect(tool.blocked_domains).toContain("instagram.com");

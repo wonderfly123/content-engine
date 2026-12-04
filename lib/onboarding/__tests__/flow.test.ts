@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLOW_VERSION, needsOnboarding, researchIsRunning, resumeStep, RESEARCH_STALE_MS, slugFromName } from "../flow";
+import { FLOW_VERSION, needsOnboarding, researchIsRunning, resumeStep, RESEARCH_STALE_MS, skipConnectStep, slugFromName, stepAfterWelcome } from "../flow";
 import { aboutSchema, reviewSchema } from "../flow-schemas";
 
 const inFlow = (step = 3) => ({ status: "draft", settingsJson: { onboarding: { flow: FLOW_VERSION, currentStep: step } } });
@@ -62,5 +62,19 @@ describe("step inputs", () => {
   it("makes slugs from names", () => {
     expect(slugFromName("Café Olé & Co.")).toBe("cafe-ole-co");
     expect(slugFromName("!!!")).toBe("brand");
+  });
+});
+
+describe("skipping Connect Claude", () => {
+  it("skips step 2 when the key works or the platform key covers the research", () => {
+    expect(skipConnectStep({ keyWorks: true, platformCoversResearch: false })).toBe(true);
+    expect(skipConnectStep({ keyWorks: false, platformCoversResearch: true })).toBe(true);
+    expect(skipConnectStep({ keyWorks: true, platformCoversResearch: true })).toBe(true);
+  });
+
+  it("keeps step 2 when there is neither (the platform key is off or used up)", () => {
+    expect(skipConnectStep({ keyWorks: false, platformCoversResearch: false })).toBe(false);
+    expect(stepAfterWelcome(false)).toBe(2);
+    expect(stepAfterWelcome(true)).toBe(3);
   });
 });

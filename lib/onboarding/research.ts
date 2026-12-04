@@ -11,7 +11,7 @@
 import type { ResearchDraft, ResearchProfile } from "./flow";
 import { researchOutputSchema, type ResearchOutput } from "./flow-schemas";
 
-export const RESEARCH_MODEL = "claude-opus-5-5";
+export const RESEARCH_MODEL = "claude-sonnet-5-5";
 
 export interface ResearchInput {
   brandName: string;
@@ -26,6 +26,8 @@ export interface ResearchInput {
 export interface ResearchMessage {
   content: Array<{ type: string; [key: string]: unknown }>;
   stop_reason: string | null;
+  /** Token use, when the API reports it (read to record platform-key spend). */
+  usage?: { input_tokens?: number; output_tokens?: number; server_tool_use?: { web_search_requests?: number } };
 }
 
 /** Sends one Messages API request. `timeoutMs` bounds this request. */

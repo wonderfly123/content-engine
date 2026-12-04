@@ -33,7 +33,8 @@ import { buildTags, tagAsset, tagColumns, TAG_MODEL } from "@/lib/assets/tagging
 import { vocabularyFor } from "@/lib/assets/tag-vocabulary";
 import { assetColumns, type AssetData } from "@/lib/assets/columns";
 import { embedAsset } from "@/lib/assets/embed";
-import { getCredential } from "@/lib/credentials/store";
+import { anthropicKeyFor, recordIfPlatform } from "@/lib/credentials/platform";
+import { activeTagModel } from "@/lib/assets/tag-prompt";
 import { db, schema } from "@/lib/db";
 import { conversations } from "@/lib/db/schema-conversations";
 import { frameKey } from "@/lib/storage/keys";
@@ -281,7 +282,9 @@ async function describeAndSave(asset: AssetRow, workspaceId: string, imageUrl: s
         .limit(1)
     : [];
   const project = thread?.title?.trim() || null;
-  const key = await getCredential(workspaceId, "anthropic").catch(() => null);
+  // The workspace's own key, or the platform key while the workspace is under its allowance (lib/credentials/platform.ts).
+  const resolved = await anthropicKeyFor(workspaceId, "asset_tagging").catch(() => null);
+  const key = resolved?.key;
   if (!key) {
     await setStatus(asset.id, "failed", "No Anthropic key is connected for this workspace.");
     return false;
@@ -301,6 +304,7 @@ async function describeAndSave(asset: AssetRow, workspaceId: string, imageUrl: s
     { brandName: brand?.name ?? null, brandContext: brand?.description ?? null, event: event ?? null, project, sheet, finished: finished && sheet, vocabulary },
     sheet,
   );
+  await recordIfPlatform(resolved, { workspaceId, purpose: "asset_tagging", model: activeTagModel(), inputTokens: out.usage.inputTokens, outputTokens: out.usage.outputTokens });
   if (!out.ok) {
     await setStatus(asset.id, "failed", out.error);
     return false;

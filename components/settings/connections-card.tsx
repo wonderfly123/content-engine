@@ -21,6 +21,8 @@ export interface ConnectionItem {
   connected: boolean;
   status: "ok" | "failing" | null;
   lastCheckError: string | null;
+  /** A calm line shown in place of a warning (Nekter covers the small AI jobs while no key is added). */
+  note?: string | null;
 }
 
 /** One card per outside service the workspace brings its own key for. The stored key is never shown. */
@@ -94,6 +96,7 @@ function ConnectionRow({ item, canEdit }: { item: ConnectionItem; canEdit: boole
         )}
       </CardHeader>
       <CardContent className="space-y-3">
+        {item.note && <p className="text-sm text-muted-foreground">{item.note}</p>}
         {item.connected && item.status === "failing" && item.lastCheckError && (
           <p className="text-sm text-destructive">Last check: {item.lastCheckError} Paste a new key to replace it.</p>
         )}
@@ -124,7 +127,7 @@ function ConnectionRow({ item, canEdit }: { item: ConnectionItem; canEdit: boole
                 {error}
               </p>
             )}
-            <details className="group rounded-md border bg-muted/30 px-3 py-2 text-sm" open={!item.connected}>
+            <details className="group rounded-md border bg-muted/30 px-3 py-2 text-sm" open={!item.connected && !item.note}>
               <summary className="cursor-pointer list-none font-medium [&::-webkit-details-marker]:hidden">
                 How to get a key <span className="text-muted-foreground group-open:hidden">({item.steps.length} steps)</span>
               </summary>

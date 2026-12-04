@@ -10,6 +10,7 @@ const TABS = [
   { href: "/admin/editor-steps", label: "Editor steps" },
   { href: "/admin/claude", label: "Claude access" },
   { href: "/admin/errors", label: "Problems" },
+  { href: "/admin/platform-key", label: "Platform key" },
 ] as const;
 
 /** The Admin section's tabs; each tab is its own page under /admin. */
