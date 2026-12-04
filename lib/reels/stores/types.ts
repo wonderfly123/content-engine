@@ -157,6 +157,8 @@ export interface PendingUpload {
   /** A picture upload's slides as declared at start, in order. */
   slides?: { file: string; key: string; sizeBytes: number }[];
   thumbKey?: string;
+  /** A picture upload's opening-text options, copied onto the cut when it finishes. */
+  hookOptions?: string[];
 }
 
 /** An earlier version, kept so nothing is lost when a new one replaces it. */

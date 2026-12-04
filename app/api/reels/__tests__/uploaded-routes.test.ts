@@ -119,6 +119,24 @@ describe("a ref is checked against the row's brand", () => {
     expect((await rowOf()).cut.stage).toBe("final_review");
   });
 
+  it("schedules a picture piece with only ref, caption and when; a video without mode and cover is still refused", async () => {
+    const when = new Date(Date.now() + 86_400_000).toISOString();
+    const [row] = await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, ref));
+    const slides = [1, 2].map((n) => ({ file: `slide-0${n}.jpg`, key: `ws/w/p/slide-0${n}.jpg`, sizeBytes: 10, mediaId: null, width: 1080, height: 1350 }));
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, stage: "final_review", kind: "carousel", slides, seconds: 0 } }).where(eq(schema.reelCuts.id, ref));
+    const linksBefore = (await db.select().from(schema.draftAssets)).length;
+    const scheduled = await scheduleRoute(json("/api/reels/schedule", "POST", { ref, caption: "Swipe", when }));
+    expect(scheduled.status).toBe(200);
+    expect((await rowOf()).cut).toMatchObject({ stage: "scheduled", caption: "Swipe" });
+    expect((await db.select().from(schema.draftAssets)).length - linksBefore).toBe(2);
+
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, stage: "final_review" } }).where(eq(schema.reelCuts.id, ref));
+    const refused = await scheduleRoute(json("/api/reels/schedule", "POST", { ref, caption: "Go", when }));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "invalid request" });
+    expect((await rowOf()).cut.stage).toBe("final_review");
+  });
+
   it("keeps a caption saved in the first review through accept, with or without a trim", async () => {
     const saveCaption = await patchRoute(json("/api/reels", "PATCH", { ref, action: "save_caption", caption: "  Caption from review  " }));
     expect(saveCaption.status).toBe(200);

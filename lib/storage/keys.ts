@@ -8,6 +8,7 @@
  *
  *   ws/<workspaceId>/library/<assetId>-<sanitised filename>                        (a bulk-imported library original)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uuid>.mp4                        (a cut uploaded for Reels review)
+ *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uploadId>/slide-01.jpg|thumb.jpg  (a picture piece uploaded for Reels review)
  *
  * `incoming` is a key area only, not a media kind: an uploaded clip is a `raw` clip wherever its
  * bytes sit, and the optimizer moves it from incoming/ to raw/ (lib/media/optimize.ts).
@@ -17,6 +18,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { mediaKindValues, type MediaKind } from "@/lib/db/enums";
+import { SLIDE_FILE, THUMB_FILE } from "@/lib/reels/stores/types";
 
 export class InvalidMediaKeyError extends Error {
   constructor(message: string) {
@@ -139,6 +141,20 @@ export function buildReelCutKey({ workspaceId, rowId, version }: { workspaceId: 
   }
   if (!Number.isInteger(version) || version < 1) throw new InvalidMediaKeyError("Invalid version.");
   return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${randomUUID()}.mp4`;
+}
+
+/**
+ * One picture of a carousel or single picture post: `ws/<workspaceId>/reels/<rowId>/v<version>-<uploadId>/<file>`.
+ * `file` is slide-01.jpg ... slide-10.jpg or thumb.jpg, nothing else; every id is checked, so a key built here
+ * can only sit under the row's own folder in the workspace.
+ */
+export function buildReelSlideKey({ workspaceId, rowId, version, uploadId, file }: { workspaceId: string; rowId: string; version: number; uploadId: string; file: string }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["cut", rowId], ["upload", uploadId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  if (!Number.isInteger(version) || version < 1) throw new InvalidMediaKeyError("Invalid version.");
+  if (typeof file !== "string" || !(SLIDE_FILE.test(file) || file === THUMB_FILE)) throw new InvalidMediaKeyError("Invalid picture file name.");
+  return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${uploadId.toLowerCase()}/${file}`;
 }
 
 /**

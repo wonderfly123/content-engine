@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import {
+  isPicture, pictureAcceptForm, pictureScheduleBody, pictureSubtitle, pictureTypeLabel, postsToLine, reviewScreen, slideAlt, slideUrl, stepSlide,
+} from "@/components/reels/picture-logic";
+
+const carousel = { kind: "carousel" as const, ref: "abc", slides: ["slide-01.jpg", "slide-02.jpg", "slide-03.jpg", "slide-04.jpg", "slide-05.jpg"] };
+const image = { kind: "image" as const, ref: "def", slides: ["slide-01.jpg"] };
+const video = { kind: "video" as const, ref: "ghi", slides: [] as string[] };
+
+describe("which screen a row gets", () => {
+  it("sends pictures to the picture screens and videos to the video ones", () => {
+    expect(reviewScreen(carousel)).toBe("picture");
+    expect(reviewScreen(image)).toBe("picture");
+    expect(reviewScreen(video)).toBe("video");
+    expect(isPicture(video)).toBe(false);
+  });
+});
+
+describe("picture wording", () => {
+  it("names the tile subtitle", () => {
+    expect(pictureSubtitle(carousel)).toBe("Carousel · 5 pictures");
+    expect(pictureSubtitle(image)).toBe("Single picture");
+  });
+  it("names what will be posted", () => {
+    expect(postsToLine(carousel)).toBe("Posts to Instagram as a carousel of 5 pictures");
+    expect(postsToLine(image)).toBe("Posts to Instagram as a single picture");
+    expect(pictureTypeLabel(carousel)).toBe("carousel");
+    expect(pictureTypeLabel(image)).toBe("picture post");
+  });
+  it("writes useful alt text", () => {
+    expect(slideAlt(1, 5, "Arena night")).toBe("Slide 2 of 5: Arena night");
+  });
+});
+
+describe("slide urls and paging", () => {
+  it("builds the media url for a slide and the thumb", () => {
+    expect(slideUrl(carousel, "slide-02.jpg")).toBe("/api/reels/media?ref=abc&file=slide-02.jpg");
+    expect(slideUrl(carousel, "thumb.jpg")).toBe("/api/reels/media?ref=abc&file=thumb.jpg");
+  });
+  it("stops at both ends", () => {
+    expect(stepSlide(0, -1, 5)).toBe(0);
+    expect(stepSlide(4, 1, 5)).toBe(4);
+    expect(stepSlide(1, 1, 5)).toBe(2);
+    expect(stepSlide(0, 1, 0)).toBe(0);
+  });
+});
+
+describe("what a picture piece sends", () => {
+  it("schedules with exactly ref, caption and when", () => {
+    const body = pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00");
+    expect(Object.keys(body).sort()).toEqual(["caption", "ref", "when"]);
+    expect(body).toEqual({ ref: "abc", caption: "Hello", when: new Date("2026-12-05T09:00").toISOString() });
+  });
+  it("accepts with only the ref (no trim, voice or hook fields)", () => {
+    expect([...pictureAcceptForm(carousel).keys()]).toEqual(["ref"]);
+  });
+});

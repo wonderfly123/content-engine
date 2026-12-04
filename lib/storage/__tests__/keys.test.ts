@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMediaKey, buildOptimizedKey, InvalidMediaKeyError, isIncomingKey, isWorkspaceKey, sanitiseFilename } from "../keys";
+import { buildMediaKey, buildOptimizedKey, buildReelSlideKey, InvalidMediaKeyError, isIncomingKey, isWorkspaceKey, sanitiseFilename } from "../keys";
 
 const WS = "00000000-0000-4000-8000-0000000000aa";
 const OTHER_WS = "00000000-0000-4000-8000-0000000000bb";
@@ -68,5 +68,26 @@ describe("filename sanitising", () => {
     expect(isWorkspaceKey(out, OTHER_WS) || isIncomingKey(out)).toBe(false);
     expect(isWorkspaceKey(`ws/${WS}/conv/${CONV}/raw/${ID}.mov`, WS)).toBe(false);
     expect(() => buildOptimizedKey({ workspaceId: WS, conversationId: "../x", id: ID })).toThrow(InvalidMediaKeyError);
+  });
+});
+
+describe("picture piece keys", () => {
+  const base = { workspaceId: WS, rowId: CONV, version: 2, uploadId: ID };
+
+  it("sit under the row's folder with the upload id in the version folder", () => {
+    expect(buildReelSlideKey({ ...base, file: "slide-01.jpg" })).toBe(`ws/${WS}/reels/${CONV}/v2-${ID}/slide-01.jpg`);
+    expect(buildReelSlideKey({ ...base, file: "slide-10.jpg" })).toBe(`ws/${WS}/reels/${CONV}/v2-${ID}/slide-10.jpg`);
+    expect(buildReelSlideKey({ ...base, file: "thumb.jpg" })).toBe(`ws/${WS}/reels/${CONV}/v2-${ID}/thumb.jpg`);
+  });
+
+  it("refuse bad ids, versions and file names", () => {
+    expect(() => buildReelSlideKey({ ...base, workspaceId: "../x", file: "thumb.jpg" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelSlideKey({ ...base, rowId: "nope", file: "thumb.jpg" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelSlideKey({ ...base, uploadId: "x/y", file: "thumb.jpg" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelSlideKey({ ...base, version: 0, file: "thumb.jpg" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelSlideKey({ ...base, version: 1.5, file: "thumb.jpg" })).toThrow(InvalidMediaKeyError);
+    for (const file of ["slide-00.jpg", "slide-11.jpg", "../thumb.jpg", "slide-01.png", "thumb.jpg/x", "evil.jpg", ""]) {
+      expect(() => buildReelSlideKey({ ...base, file })).toThrow(InvalidMediaKeyError);
+    }
   });
 });

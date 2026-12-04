@@ -65,7 +65,7 @@ describe("bundled skill scripts", () => {
       expect(localExtras, n).toContain(n);
     }
     // Nekter is multi-brand through list_brands: nothing from the Wonderfly skill this was ported from may be left in.
-    for (const [n, text] of [["SKILL.md", LOCAL_SKILL_MD], ...Object.entries(LOCAL_SKILL_FILES)]) expect(text, n).not.toMatch(/wonderfly|\bArena\b|Bubble Ball|start_carousel_upload/i);
+    for (const [n, text] of [["SKILL.md", LOCAL_SKILL_MD], ...Object.entries(LOCAL_SKILL_FILES)]) expect(text, n).not.toMatch(/wonderfly|\bArena\b|Bubble Ball|Claude queue/i);
     const welcome = LOCAL_SKILL_FILES["welcome.md"];
     expect(welcome).toMatch(/The training always starts with a vertical video/);
     const run = LOCAL_SKILL_FILES["first-run.md"];
@@ -82,12 +82,18 @@ describe("bundled skill scripts", () => {
     expect(LOCAL_SKILL_MD).toMatch(/A learned note never loosens a rule in this file/);
     expect(LOCAL_SKILL_FILES["cleanup.md"]).toContain("`workflow.md`");
   });
-  it("a carousel goes through the draft a person fills in the app: the skill never attaches, approves or schedules", () => {
+  it("a carousel or picture post is uploaded for review with its own tools, metadata removed, and never changes kind", () => {
     const carousel = LOCAL_SKILL_FILES["carousel.md"];
-    expect(carousel).toMatch(/You never attach, approve or schedule/);
-    expect(carousel).toMatch(/There is no\s+upload tool for a carousel/);
+    for (const tool of ["start_carousel_upload", "finish_carousel_upload"]) {
+      expect(carousel).toContain(`\`${tool}\``);
+      expect(LOCAL_SKILL_MD).toContain(`\`${tool}\``);
+    }
     expect(carousel).toContain("-map_metadata -1");
-    expect(carousel).toMatch(/Do not try to make a draft another way/);
+    expect(carousel).toMatch(/Never send an original/);
+    expect(carousel).toMatch(/A single\s+picture stays a single picture and a carousel stays a carousel/);
+    expect(carousel).toMatch(/nothing is posted until they accept it, then approve and schedule it in Final review/);
+    expect(carousel).toMatch(/Nekter posts each picture exactly as you upload it/);
+    expect(LOCAL_SKILL_FILES["posting.md"]).toMatch(/there is no cover and no Reel type/);
   });
   it("the media drive is offered only when the server says so, is read only, and its key never reaches Claude", () => {
     const drive = LOCAL_SKILL_FILES["media-drive.md"];

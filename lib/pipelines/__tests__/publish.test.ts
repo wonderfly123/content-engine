@@ -181,6 +181,41 @@ describe("publishDuePosts — long-running IG Reel container", () => {
   });
 });
 
+describe("publishDuePosts — carousel", () => {
+  const slide = (n: number) => ({ id: `a${n}`, brandId: "b1", kind: "image", storageUrl: `https://media.test/slide-${n}.jpg`, thumbnailUrl: null, mimeType: "image/jpeg", width: 1080, height: 1350, durationSec: null, sizeBytes: null, slotIndex: n - 1, role: "primary" });
+
+  it("hands every slide to the publisher, then the parent container is polled and published by the existing path", async () => {
+    const db = buildDb();
+    db.store.set("drafts", [{ id: "d1", format: "carousel", caption: "swipe", metaJson: { slideCount: 3 } }]);
+    // Stored out of slot order on purpose: the publisher, not the query, orders slides.
+    db.store.set("draft_assets", [slide(2), slide(1), slide(3)]);
+    const publish = vi.fn().mockResolvedValue({ externalId: "", url: "", pending: true, containerId: "parent_1" });
+    const first = await publishDuePosts({
+      db: db as unknown as NonNullable<Parameters<typeof publishDuePosts>[0]>["db"],
+      getPublisherFor: () => mkPublisher({ publish }),
+    });
+    expect(first.pending).toBe(1);
+    const [post, assets] = publish.mock.calls[0];
+    expect(post).toMatchObject({ format: "carousel", caption: "swipe", trial: null, thumb_offset_ms: null });
+    expect(assets).toHaveLength(3);
+    expect(assets.map((a: { kind: string }) => a.kind)).toEqual(["image", "image", "image"]);
+    expect(assets.map((a: { slot_index: number }) => a.slot_index).sort()).toEqual([0, 1, 2]);
+    expect(db.store.get("posts")?.[0]).toMatchObject({ status: "publishing", externalContainerId: "parent_1" });
+
+    const pollContainer: ContainerPoller = vi.fn().mockResolvedValue("FINISHED");
+    const publishContainer: ContainerPublisher = vi.fn().mockResolvedValue({ mediaId: "ig_media_7", permalink: "https://instagram.com/p/car" });
+    const second = await publishDuePosts({
+      db: db as unknown as NonNullable<Parameters<typeof publishDuePosts>[0]>["db"],
+      pollContainer,
+      publishContainer,
+    });
+    expect(second.published).toBe(1);
+    expect(pollContainer).toHaveBeenCalledWith(expect.objectContaining({ containerId: "parent_1" }));
+    expect(publishContainer).toHaveBeenCalledWith(expect.objectContaining({ containerId: "parent_1", igUserId: "ig123" }));
+    expect(db.store.get("posts")?.[0]).toMatchObject({ status: "published", externalPostId: "ig_media_7" });
+  });
+});
+
 describe("publishDuePosts — failure + retry semantics", () => {
   it("publisher throw → status=failed, attempts++", async () => {
     const db = buildDb();

@@ -15,8 +15,9 @@ const bodySchema = z.object({
   ref: z.string().uuid(),
   caption: z.string().min(1).max(2200),
   when: z.string().datetime(),
-  mode: z.enum(REEL_MODES),
-  coverAt: z.number().min(0).max(3600),
+  /** Mode and cover frame are required for a video (approveCut refuses without them) and ignored for a picture piece. */
+  mode: z.enum(REEL_MODES).optional(),
+  coverAt: z.number().min(0).max(3600).optional(),
   /** Opening on-screen text the reviewer picked or wrote; empty or missing means none. */
   hook: z.string().max(120).optional(),
 });
