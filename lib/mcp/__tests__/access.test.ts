@@ -32,8 +32,8 @@ describe("allows", () => {
 
 describe("refusalMessage", () => {
   it("names the feature, the kind of access and where to change it", () => {
-    expect(refusalMessage("organic", "write")).toBe("Write access to Organic social is turned off for this workspace. An owner can change it in Settings → Claude.");
-    expect(refusalMessage("brand", "read")).toBe("Read access to Brand voice and style is turned off for this workspace. An owner can change it in Settings → Claude.");
+    expect(refusalMessage("organic", "write")).toBe("Write access to Organic social is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).");
+    expect(refusalMessage("brand", "read")).toBe("Read access to Brand voice and style is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).");
   });
 });
 

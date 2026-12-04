@@ -6,7 +6,7 @@ through the connector, then move on. Pass `brand` on every call.
 
 You can read all three. You can change two things, and only when the workspace has that switch on Write: an
 asset's details, and a draft's text. If a tool answers that a feature is off or read only, say which switch and
-that a workspace owner changes it in Settings > Claude. You never approve, schedule, post, delete or upload.
+that a workspace owner changes it on the Claude Code page in Nekter (What Claude can do). You never approve, schedule, post, delete or upload.
 
 ## Assets: the brand's footage library
 

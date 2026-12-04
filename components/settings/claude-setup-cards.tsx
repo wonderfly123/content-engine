@@ -43,7 +43,7 @@ export function SetupClaudeCodeCard({ appHost, skillUrl }: { appHost: string; sk
           <p className="text-sm text-muted-foreground">Download Claude Desktop if you do not have it yet, and sign in. Then follow these steps.</p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Button asChild variant="outline" size="sm">
+          <Button asChild size="sm">
             <a href="https://claude.com/download" target="_blank" rel="noreferrer">
               Download Claude Desktop
             </a>

@@ -17,7 +17,7 @@ async function request(patch?: { id: string; mcpAccess: Partial<McpAccess> }): P
   return json.workspaces;
 }
 
-/** Admin: what Claude may do in each workspace (the owner sets the same switches in Settings > Claude). */
+/** Admin: what Claude may do in each workspace (the owner sets the same switches on the Claude Code page). */
 export default function AdminClaudePage() {
   const qc = useQueryClient();
   const key = ["admin-workspaces-claude"];
