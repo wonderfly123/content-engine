@@ -1,17 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { guard, requireBrandBySlug, requireLocalReels, requireOwned } from "@/lib/auth/workspace";
+import { guard, requireOwned } from "@/lib/auth/workspace";
 import { getCredentialForBrand } from "@/lib/credentials/store";
 import { schema } from "@/lib/db";
-import { NOT_FOR_UPLOADED } from "@/lib/reels/stores/cloud-review";
 import { sampleFrames } from "@/lib/reels/render";
-import { readManifest, resolveInCuts, updateCut } from "@/lib/reels/store";
+import { getUploadedRow, updateUploadedCut } from "@/lib/reels/stores/cloud";
+import { capabilityOf, localFile, readsLocalReels } from "@/lib/reels/stores/local-files";
+import { NEEDS_LOCAL, inFirstReview } from "@/lib/reels/stores/review";
 import { readScriptSources, writeVoiceScript } from "@/lib/reels/voice-script-writer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({ job: z.string().min(1), id: z.string().min(1), force: z.boolean().optional() });
+const bodySchema = z.object({ ref: z.string().uuid(), force: z.boolean().optional() });
 
 /** Scripts being written right now, so a cut asked for twice at once is still written once. */
 const writing = new Map<string, Promise<string>>();
@@ -19,50 +20,40 @@ const writing = new Map<string, Promise<string>>();
 /**
  * Writes a ready-to-speak voice-over script for a cut in review, from the job's story notes, the reviewer's
  * earlier voice-overs, the editor's draft and stills from the cut, and saves it with the cut. A cut that
- * already has one gets that one back; only `force` (Regenerate script) writes it again.
+ * already has one gets that one back; only `force` (Regenerate script) writes it again. Needs the cut's local
+ * files on this server.
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const body: unknown = await req.json().catch(() => null);
-  const ref = (body as { ref?: unknown } | null)?.ref;
-  if (typeof ref === "string") {
-    // An uploaded cut gets no voice-over in the app, so no script is written for it: checked, then refused plainly.
-    await requireOwned(schema.reelCuts, ref);
-    return NextResponse.json({ error: NOT_FOR_UPLOADED.voice }, { status: 400 });
-  }
-  await requireLocalReels();
+  const access = await requireOwned(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
-  const { job, id, force } = parsed.data;
-
-  let manifest: Awaited<ReturnType<typeof readManifest>> = null;
-  try {
-    manifest = await readManifest(job);
-  } catch {
-    /* an invalid job name reads as not found */
-  }
-  const cut = manifest?.cuts.find((c) => c.id === id);
-  if (!manifest || !cut) return NextResponse.json({ error: "cut not found" }, { status: 400 });
-  if (cut.stage !== "cut_review" && cut.stage !== "voiceover") return NextResponse.json({ error: "this cut is not waiting for review" }, { status: 400 });
+  const { ref, force } = parsed.data;
+  const admin = await readsLocalReels();
+  const row = await getUploadedRow(access, ref);
+  if (!row) return NextResponse.json({ error: "cut not found" }, { status: 400 });
+  if (!(await capabilityOf(row, admin)).local) return NextResponse.json({ error: NEEDS_LOCAL.voice }, { status: 400 });
+  const cut = row.cut;
+  if (!inFirstReview(cut.stage)) return NextResponse.json({ error: "this cut is not waiting for review" }, { status: 400 });
 
   if (cut.voiceScript?.trim() && !force) return NextResponse.json({ script: cut.voiceScript, saved: true });
 
-  const brand = await requireBrandBySlug(manifest.brand);
-  const key = await getCredentialForBrand(brand.brandId, "anthropic");
+  const key = await getCredentialForBrand(access.brandId, "anthropic");
   if (!key) return NextResponse.json({ error: "Claude is not connected for this workspace (Settings > Integrations)." }, { status: 400 });
 
   try {
     // Stills are a help, not a requirement: a cut whose file cannot be read still gets a script from the text.
-    const slot = `${job}/${id}`;
-    let pending = force ? undefined : writing.get(slot);
+    let pending = force ? undefined : writing.get(ref);
     if (!pending) {
       pending = (async () => {
-        const [sources, frames] = await Promise.all([readScriptSources(job), sampleFrames(resolveInCuts(job, cut.preview)).catch(() => [])]);
-        const script = await writeVoiceScript(cut, { ...sources, frames }, key);
-        await updateCut(job, id, (c) => { c.voiceScript = script; });
+        const frames = Promise.resolve().then(() => sampleFrames(localFile(row.job, cut.local, "preview"))).catch(() => []);
+        const [sources, stills] = await Promise.all([readScriptSources(row.job), frames]);
+        const script = await writeVoiceScript(cut, { ...sources, frames: stills }, key);
+        await updateUploadedCut(access, ref, (c) => { c.voiceScript = script; }, admin);
         return script;
       })();
-      writing.set(slot, pending);
-      void pending.catch(() => undefined).finally(() => { if (writing.get(slot) === pending) writing.delete(slot); });
+      writing.set(ref, pending);
+      void pending.catch(() => undefined).finally(() => { if (writing.get(ref) === pending) writing.delete(ref); });
     }
     return NextResponse.json({ script: await pending });
   } catch (err) {
