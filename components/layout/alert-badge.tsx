@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { useBrandStore } from "@/lib/stores/brand-store";
@@ -49,7 +50,7 @@ export function useAlerts() {
   });
 }
 
-/** The alerts panel on its own, opened from the account menu. */
+/** The alerts panel on its own, opened from the bell in the top bar. */
 export function AlertsSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { data, isLoading } = useAlerts();
   return (
@@ -66,6 +67,29 @@ export function AlertsSheet({ open, onOpenChange }: { open: boolean; onOpenChang
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** The bell for the top bar: the unread count on it, and it opens the alerts panel. */
+export function AlertsBell() {
+  const [open, setOpen] = useState(false);
+  const { data } = useAlerts();
+  const count = data?.length ?? 0;
+  return (
+    <>
+      <Button type="button" variant="ghost" size="icon" className="relative" aria-label="Alerts" onClick={() => setOpen(true)}>
+        <Bell className="h-4 w-4" aria-hidden="true" />
+        {count > 0 && (
+          <span
+            className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground"
+            aria-label={`${count} unread`}
+          >
+            {count > 9 ? "9+" : count}
+          </span>
+        )}
+      </Button>
+      <AlertsSheet open={open} onOpenChange={setOpen} />
+    </>
   );
 }
 

@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useBrandStore } from "@/lib/stores/brand-store";
+import { AlertsBell } from "./alert-badge";
 import { ThemeToggle } from "./theme-toggle";
 
 const TITLE_OVERRIDES: Record<string, string> = {
@@ -47,6 +48,7 @@ export function Topbar() {
         )}
       </h1>
       <div className="flex items-center gap-2">
+        <AlertsBell />
         <ThemeToggle />
       </div>
     </header>
