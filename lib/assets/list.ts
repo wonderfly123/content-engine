@@ -27,9 +27,9 @@ export function keywordSql(search: string): SQL {
 /** Which filter a facet ignores, so choosing a value does not hide its siblings. */
 type Facet = "kind" | "event" | "usability" | "tag" | "client" | "eventType" | "orientation" | "source" | "section" | "finished" | "rights" | "picked" | "needsTagging" | "person";
 
-/** The asset is tagged with this person (Assets > People). The person's brand is the asset's: tags are only ever made that way. */
+/** The asset is tagged with this person (Assets > People; suggestions and rejected tags do not count). The person's brand is the asset's: tags are only ever made that way. */
 export const taggedWithSql = (personId: string): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${assetPeople} WHERE ${assetPeople.assetId} = ${assets.id} AND ${assetPeople.personId} = ${personId})`;
+  sql`EXISTS (SELECT 1 FROM ${assetPeople} WHERE ${assetPeople.assetId} = ${assets.id} AND ${assetPeople.personId} = ${personId} AND ${assetPeople.status} = 'tagged')`;
 
 /** `%` and `_` in the person's text match themselves. */
 export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -279,7 +279,7 @@ async function facetLists(q: ListQuery, vocabulary?: TagVocabulary): Promise<Fac
       .select({ id: brandPeople.id, name: brandPeople.name, count: n })
       .from(assets)
       .leftJoin(assetEvents, eq(assets.eventId, assetEvents.id))
-      .innerJoin(assetPeople, eq(assetPeople.assetId, assets.id))
+      .innerJoin(assetPeople, and(eq(assetPeople.assetId, assets.id), eq(assetPeople.status, "tagged")))
       .innerJoin(brandPeople, and(eq(brandPeople.id, assetPeople.personId), eq(brandPeople.brandId, q.brandId)))
       .where(where("person"))
       .groupBy(brandPeople.id)
