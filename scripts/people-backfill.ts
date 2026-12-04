@@ -216,9 +216,9 @@ async function main(): Promise<number> {
         console.error(`  Batch failed: ${(err as Error).message}`);
       } finally {
         await rm(framesDir, { recursive: true, force: true });
+        done += batch.length;
+        console.log(`${done}/${todo.length} looked at, ${failed.length} failed.`);
       }
-      done += batch.length;
-      console.log(`${done}/${todo.length} looked at, ${failed.length} failed.`);
     }
 
     // ---- summary
