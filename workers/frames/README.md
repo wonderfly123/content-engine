@@ -16,13 +16,14 @@ Cloudflare login (`npx wrangler login`).
 ```bash
 cd workers/frames
 npm install
-openssl rand -hex 32                   # the shared secret; keep it for the next two steps
-npx wrangler secret put FRAMES_SECRET  # paste it (the Worker reads it; never in a file)
 npx wrangler deploy                    # builds the image, prints https://nekter-frames.<subdomain>.workers.dev
+openssl rand -hex 32                   # the shared secret; keep it for Vercel too
+npx wrangler secret put FRAMES_SECRET  # paste it (the Worker reads it; never in a file)
 npx wrangler containers list           # the container application and its state
 ```
 
-The first deploy takes a few minutes before containers answer.
+Until the secret is set the Worker answers 500 to every job. The first deploy takes a few minutes before
+containers answer.
 
 In Vercel (and `.env.local` for the import scripts) set:
 
