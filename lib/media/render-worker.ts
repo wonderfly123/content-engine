@@ -3,13 +3,17 @@
  * callback, the same way as the frames container (lib/media/describe.ts, workers/frames).
  *
  *   POST CF_RENDER_URL, Authorization: Bearer CF_RENDER_SECRET
- *     { kind: "render", jobId, clips: [{ url, in, dur, speed, cropX, sound }], audio: { url } | null, output: { url, contentType }, callbackUrl }
- *       -> a 1080x1920 30 fps H.264 mp4 of the clips (a cut's new version, lib/reels/cloud-render.ts)
+ *     { kind: "render", jobId, clips: [{ url, in, dur, speed, cropX, sound }], audio: { url } | null, output: { url, contentType }, callbackUrl,
+ *       text?: { value, seconds, x, y } | null, voice?: { url } | null }
+ *       -> a 1080x1920 30 fps H.264 mp4 of the clips (a cut's new version, lib/reels/cloud-render.ts), with the opening
+ *          text burned in from 0 for `seconds` (centre x, y in percent) and the voice-over played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
  *   answers 202 (accepted; a repeated jobId too), 400 (a plain sentence), 401 (wrong secret), 500 (its secret unset)
  *   later: POST callbackUrl, signed (renderSignatureValid below)
- *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds } | { jobId, kind, ok: false, error }
+ *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice? } | { jobId, kind, ok: false, error }
+ *     `text` / `voice` (booleans) say whether each was applied. A container older than those fields drops them and
+ *     answers without the booleans, so a render that asked for either counts as failed unless it is confirmed.
  *
  * Every link handed to the container is presigned here for LINK_SECONDS and never stored. Storage keys are derived
  * from the rows; the callback only names a job. With CF_RENDER_URL or CF_RENDER_SECRET unset, everything that needs
@@ -66,6 +70,14 @@ export interface RenderJobClip {
   sound: boolean;
 }
 
+/** Opening text to burn in: 1 to 120 characters (may hold line breaks), shown from 0 for 0.5 to 10 s, centred at x 10..90, y 5..95 percent. */
+export interface RenderJobText {
+  value: string;
+  seconds: number;
+  x: number;
+  y: number;
+}
+
 export interface RenderJob {
   kind: "render";
   jobId: string;
@@ -73,7 +85,14 @@ export interface RenderJob {
   audio: { url: string } | null;
   output: { url: string; contentType: "video/mp4" };
   callbackUrl: string;
+  /** Absent or null: no text. */
+  text?: RenderJobText | null;
+  /** A presigned link to the voice-over recording, played from 0 over the bed. Absent or null: none. */
+  voice?: { url: string } | null;
 }
+
+/** What a render that asked for text or a voice-over says when the container did not confirm it applied them. */
+export const RENDER_NEEDS_NEW_VERSION = "The render service needs its new version before it can add opening text or a voice-over.";
 
 export interface ProxyJob {
   kind: "proxy";
@@ -118,6 +137,9 @@ export const renderCallbackSchema = z.discriminatedUnion("ok", [
     width: z.number().int().positive().nullable().optional(),
     height: z.number().int().positive().nullable().optional(),
     computeSeconds: z.number().nonnegative().nullable().optional(),
+    /** Whether the opening text / the voice-over the job asked for were applied (absent from older containers). */
+    text: z.boolean().optional(),
+    voice: z.boolean().optional(),
   }),
   z.object({
     jobId: z.string().uuid(),

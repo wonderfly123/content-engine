@@ -10,6 +10,7 @@
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uuid>.mp4                        (a cut uploaded for Reels review)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uploadId>/slide-01.jpg|thumb.jpg  (a picture piece uploaded for Reels review)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-bed-<uuid>.<ext>                  (that cut's sound bed, when uploaded)
+ *   ws/<workspaceId>/reels/<reelCutId>/v<version>-voice-<uuid>.<ext>                (a voice-over recorded in the app for that cut)
  *   ws/<workspaceId>/webcopy/<assetId>.mp4                                         (a library video's web copy)
  *
  * `incoming` is a key area only, not a media kind: an uploaded clip is a `raw` clip wherever its
@@ -162,6 +163,31 @@ export function buildReelBedKey({ workspaceId, rowId, version, contentType }: { 
   const ext = BED_CONTENT_TYPES[contentType];
   if (!ext) throw new InvalidMediaKeyError("Invalid audio type.");
   return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-bed-${randomUUID()}.${ext}`;
+}
+
+/** The audio types a voice-over recorded in the browser may be uploaded as, and the file extension each is stored with. */
+export const VOICE_CONTENT_TYPES = { "audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav" } as const;
+export type VoiceContentType = keyof typeof VOICE_CONTENT_TYPES;
+
+/** A recording's type without the browser's `;codecs=...`, if it is one of the four kept; otherwise null. */
+export function voiceContentType(raw: string): VoiceContentType | null {
+  const type = raw.split(";")[0].trim().toLowerCase();
+  return Object.hasOwn(VOICE_CONTENT_TYPES, type) ? (type as VoiceContentType) : null;
+}
+
+/**
+ * A voice-over recorded on Review and edit for a cut uploaded with its clip list, sent by the browser straight to R2:
+ * `ws/<workspaceId>/reels/<rowId>/v<version>-voice-<uuid>.<webm|m4a|ogg|wav>`. Built here from the row's own workspace
+ * and id, never taken from the browser.
+ */
+export function buildReelVoiceKey({ workspaceId, rowId, version, contentType }: { workspaceId: string; rowId: string; version: number; contentType: VoiceContentType }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["cut", rowId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  if (!Number.isInteger(version) || version < 1) throw new InvalidMediaKeyError("Invalid version.");
+  const ext = Object.hasOwn(VOICE_CONTENT_TYPES, contentType) ? VOICE_CONTENT_TYPES[contentType] : undefined;
+  if (!ext) throw new InvalidMediaKeyError("Invalid audio type.");
+  return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-voice-${randomUUID()}.${ext}`;
 }
 
 /**

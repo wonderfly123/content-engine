@@ -26,11 +26,13 @@ interface VoiceRecorderProps {
   onTake: (take: Blob | null) => void;
   /** True from the countdown until the recording stops. */
   onRecordingChange: (recording: boolean) => void;
+  /** Captions are made from the take (a cut with local files); a cloud render makes none. */
+  captions?: boolean;
   disabled?: boolean;
 }
 
 /** Records a voice-over against the cut as it is currently edited. The take is kept by the parent and sent on accept. */
-export function VoiceRecorder({ videoRef, startAt, onEnd, script, voiceScript, method, cutRef, take, onTake, onRecordingChange, disabled }: VoiceRecorderProps) {
+export function VoiceRecorder({ videoRef, startAt, onEnd, script, voiceScript, method, cutRef, take, onTake, onRecordingChange, captions = true, disabled }: VoiceRecorderProps) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -167,7 +169,7 @@ export function VoiceRecorder({ videoRef, startAt, onEnd, script, voiceScript, m
           {generating && <p role="status" className="text-xs text-muted-foreground">Speaking the script in your cloned voice on this Mac. This takes a few minutes; keep this window open.</p>}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{method === "ai" ? "The AI voice is a clone of your voice. Play it back against the cut before accepting. Captions are made from it." : "The cut plays silently while you record, so your read lines up with the picture. Recording stops when the video ends. Captions are made from your recording."}</p>
+      <p className="text-xs text-muted-foreground">{method === "ai" ? `The AI voice is a clone of your voice. Play it back against the cut before accepting.${captions ? " Captions are made from it." : ""}` : `The cut plays silently while you record, so your read lines up with the picture. Recording stops when the video ends.${captions ? " Captions are made from your recording." : ""}`}</p>
     </div>
   );
 }

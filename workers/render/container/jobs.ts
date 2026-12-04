@@ -9,9 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JOB_TIMEOUT_MS, type Job, type JobResult, type ProxyJob, type RenderJob } from "../src/contract.ts";
 import {
-  checkArgs, concatArgs, concatLine, finalizeArgs, hasAudioStream, keepsOwnSound, mixArgs, probeArgs, proxyArgs, shotArgs, shotSoundArgs, SHOT_CONCURRENCY, sourceInfoOf, timeline, HEIGHT, WIDTH,
+  checkArgs, concatArgs, concatLine, finalizeArgs, FONT_FILE, hasAudioStream, keepsOwnSound, mixArgs, probeArgs, proxyArgs, shotArgs, shotSoundArgs, SHOT_CONCURRENCY, sourceInfoOf, timeline, HEIGHT, WIDTH,
   type SourceInfo,
 } from "../src/plan.ts";
+import { layoutText, type ShotText } from "../src/text.ts";
 import { JobError, mapLimit, run } from "./exec.ts";
 
 /** One ffmpeg call: a shot, the mix, the proxy. The job's own deadline cuts this short. */
@@ -86,6 +87,9 @@ interface Checked {
   height: number;
   frames: number;
   sizeBytes: number;
+  /** Render jobs: the opening text and the voice-over were really applied. */
+  text?: boolean;
+  voice?: boolean;
 }
 
 async function check(ctx: Ctx, file: string): Promise<Checked> {
@@ -97,8 +101,21 @@ async function check(ctx: Ctx, file: string): Promise<Checked> {
   return { seconds: Number(out.format?.duration), width: Number(v?.width), height: Number(v?.height), frames: Number(v?.nb_read_packets), sizeBytes: (await stat(file)).size };
 }
 
+/** Writes each line of the opening text to its own file (so no user text ever enters a filter string), or null for no text. */
+async function prepareText(job: RenderJob, ctx: Ctx, cutSeconds: number): Promise<Omit<ShotText, "shotStart"> | null> {
+  if (!job.text) return null;
+  const layout = layoutText(job.text, cutSeconds);
+  if (layout.lines.length === 0) return null;
+  const files = layout.lines.map((_, i) => join(ctx.dir, `text${i}.txt`));
+  await Promise.all(layout.lines.map((line, i) => writeFile(files[i], line.text)));
+  return { layout, files, fontFile: process.env.RENDER_FONT_FILE || FONT_FILE };
+}
+
 async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
   const { shots, total } = timeline(job.clips);
+  // The voice-over is checked first: a recording that cannot be read should fail before any shot is cut.
+  if (job.voice && !hasAudioStream(await probeJson(ctx, job.voice.url, "The voice-over recording"))) throw new JobError("The voice-over recording has no sound.");
+  const textPlan = await prepareText(job, ctx, total / 30);
   // Each distinct original is probed once, however many shots use it.
   const urls = [...new Set(job.clips.map((c) => c.url))];
   const probed = new Map<string, SourceInfo>();
@@ -119,7 +136,7 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
     const n = String(i + 1).padStart(3, "0");
     const seg = join(ctx.dir, `seg${n}.mp4`);
     const cut = (keyframesOnly?: boolean) =>
-      ffmpeg(ctx, shotArgs({ clip, info, out: seg, keyframesOnly })).catch((e: unknown) => {
+      ffmpeg(ctx, shotArgs({ clip, info, out: seg, keyframesOnly, text: textPlan ? { ...textPlan, shotStart: shots[i].start } : undefined })).catch((e: unknown) => {
         if (e instanceof JobError && /failed:/.test(e.message)) throw new JobError(`Clip ${i + 1} could not be cut. ${e.message}`);
         throw e;
       });
@@ -143,7 +160,7 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
   const joined = join(ctx.dir, "joined.mp4");
   await ffmpeg(ctx, concatArgs(list, joined));
   const mixed = join(ctx.dir, "mixed.mp4");
-  await ffmpeg(ctx, mixArgs({ bedUrl: bedHasAudio ? job.audio!.url : null, sounds, total: total / 30, video: joined, out: mixed }));
+  await ffmpeg(ctx, mixArgs({ bedUrl: bedHasAudio ? job.audio!.url : null, sounds, voiceUrl: job.voice?.url ?? null, total: total / 30, video: joined, out: mixed }));
   const out = join(ctx.dir, "out.mp4");
   await ffmpeg(ctx, finalizeArgs(mixed, true, out));
 
@@ -151,7 +168,8 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
   if (done.frames !== total) throw new JobError(`The render came out with ${done.frames} frames instead of ${total}.`);
   if (done.width !== WIDTH || done.height !== HEIGHT) throw new JobError(`The render came out ${done.width}x${done.height} instead of ${WIDTH}x${HEIGHT}.`);
   await putFile(ctx, job.output.url, out, job.output.contentType);
-  return done;
+  const textApplied = !!textPlan && shots.some((s) => s.start < textPlan.layout.until);
+  return { ...done, text: textApplied, voice: !!job.voice };
 }
 
 async function proxy(job: ProxyJob, ctx: Ctx): Promise<Checked> {
@@ -187,6 +205,7 @@ export async function runJob(job: Job, opts: RunOptions = {}): Promise<JobResult
       width: done.width,
       height: done.height,
       computeSeconds: Math.round(((Date.now() - started) / 1000) * 10) / 10,
+      ...(job.kind === "render" ? { text: done.text === true, voice: done.voice === true } : {}),
     };
     opts.log?.({ jobId: job.jobId, kind: job.kind, ok: true, seconds: result.seconds, sizeBytes: result.sizeBytes, computeSeconds: result.computeSeconds });
     return result;

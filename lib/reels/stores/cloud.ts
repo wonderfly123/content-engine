@@ -10,15 +10,18 @@
  *
  * Views never carry storage keys or paths: `preview` and `final` become the words "preview" and "final",
  * and what the cut offers on this server is a set of flags (./local-files.ts). `admin` is whether the caller
- * passes `requireLocalReels()`; it decides whether the local files count.
+ * passes `requireLocalReels()`; it decides whether the local files count. A cut with cloud clips offers voice-over and
+ * opening text without local files when cloud rendering is set up (`cloudExtras`); otherwise `extrasNote` says why not.
  */
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { ReelCut, ReelStage } from "@/lib/reels/store";
 import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
+import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
 import { hasCloudClips, renderState } from "@/lib/reels/cloud-clips";
 import { presignGet } from "@/lib/storage/r2";
 import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
+import { NO_CLIP_LIST_EXTRAS } from "./refusals";
 import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
 
 const { posts, reelCuts } = schema;
@@ -64,6 +67,13 @@ export function effectiveStage(cut: Pick<ReelCut, "stage" | "postId">, states: M
 /** The library assets a cloud-clips cut plays (none for other cuts). */
 const cloudAssetIds = (row: ReelCutRow): string[] => (hasCloudClips(row.cut) ? [...new Set(row.cut.clips!.list.map((c) => c.assetId.toLowerCase()))] : []);
 
+/** Why a video offers no voice-over or opening text here (null when it does, and for picture pieces). */
+function extrasNoteOf(cut: UploadedCut, cap: Capability, cloudExtras: boolean): string | null {
+  if (cap.local || cloudExtras || isPictureKind(cut.kind)) return null;
+  if (!hasCloudClips(cut)) return NO_CLIP_LIST_EXTRAS;
+  return `${RENDER_NOT_SET_UP} Voice-over and opening text need it, so send the cut back with a note instead.`;
+}
+
 /**
  * The view of a row for the browser: no storage keys, no paths, no internal fields. `copies` is the web copy status of
  * the assets a cloud-clips cut uses (missing means not ready).
@@ -73,6 +83,10 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
   const cloudClips = hasCloudClips(row.cut);
   const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
   const render = cloudClips ? renderState(row.cut, new Date()) : { rendering: null, renderError: null };
+  const cloudExtras = cloudClips && !isPictureKind(kind) && Boolean(row.cut.preview) && renderTarget() !== null;
+  const edited = Boolean(local?.original) || Boolean(cloud?.original);
+  // A clip edit re-renders without the editor's text (so `edited` hides it), unless a cloud render burned it in (`clips.burned`).
+  const textBurned = cloud?.burned ? Boolean(cloud.burned.value) && cloud.burned.value === row.cut.hookBurned : !edited && Boolean(row.cut.hookBurned);
   // Rows written before the local attachment existed may still carry these as top-level paths.
   const legacy = rest as Record<string, unknown>;
   delete legacy.edl;
@@ -93,12 +107,15 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     local: cap.local,
     clips: cap.clips || cloudClips,
     cloudClips,
+    cloudExtras,
+    extrasNote: extrasNoteOf(row.cut, cap, cloudExtras),
+    textBurned,
     rendering: render.rendering,
     renderError: render.renderError,
     clipsReady: preparing === 0,
     clipsPreparing: preparing,
-    edited: Boolean(local?.original) || Boolean(cloud?.original),
-    recorded: Boolean(local?.voiceover),
+    edited,
+    recorded: Boolean(local?.voiceover) || Boolean(cloud?.voice),
     localOrigin: Boolean(local),
     cloudStale: Boolean(cloudStale?.preview || cloudStale?.final),
     updatedAt: row.updatedAt.toISOString(),

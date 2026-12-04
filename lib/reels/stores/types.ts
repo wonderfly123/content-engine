@@ -12,9 +12,14 @@
  * The browser's view carries no paths and no keys: `preview` and `final` are the words "preview" and
  * "final" (the media route serves the local file or a short presigned link), and capability flags say what
  * the cut offers here.
+ *
+ * A cut uploaded with its library clip list (`cut.clips`) is rendered in the cloud: a clip edit, and since accept on
+ * the live site can add a voice-over and opening text to it, a render with the reviewer's recording (`clips.voiceUpload`
+ * while it is being uploaded, `clips.voice` once it is in the video) and the text (`clips.burned`). None of that, nor
+ * any key, reaches the browser: the view drops `clips` and says what the cut offers (`cloudExtras`, `extrasNote`).
  */
 import type { StoredCutMusic } from "@/lib/editor/manifest";
-import type { BedContentType } from "@/lib/storage/keys";
+import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
 
 /** What a request about a cut names: its row id. */
@@ -111,6 +116,21 @@ export interface CutBed {
   contentType: BedContentType;
 }
 
+/** A voice-over recording on R2 (see CloudClips.voice). The key never leaves the server. */
+export interface CutVoice {
+  key: string;
+  sizeBytes: number;
+  contentType: VoiceContentType;
+}
+
+/** Opening text burned into a video by a cloud render: the words, how long they show from 0, and the centre (percent of the frame). */
+export interface CutText {
+  value: string;
+  seconds: number;
+  x: number;
+  y: number;
+}
+
 /** A render of a new clip list in the cloud, in flight (lib/reels/cloud-render.ts). */
 export interface CloudRender {
   /** The job the render container's callback must name. */
@@ -122,6 +142,12 @@ export interface CloudRender {
   list: CloudClip[];
   /** Where the container writes the video (the cut's next version key). Never leaves the server. */
   key: string;
+  /** Opening text burned in by this render; absent or null for none. */
+  text?: CutText | null;
+  /** The voice-over this render plays over the bed; absent or null for none. */
+  voice?: CutVoice | null;
+  /** Started by Accept on Review and edit (lib/reels/cloud-accept.ts): when it lands the text and voice become the cut's and it moves to Final review. */
+  accept?: true;
 }
 
 /**
@@ -142,6 +168,12 @@ export interface CloudClips {
    * shot keeps its own sound. The key never leaves the server.
    */
   bed?: CutBed;
+  /** A voice-over the browser is uploading (POST /api/reels/voice), until Accept takes it into a render. A newer one replaces it. */
+  voiceUpload?: CutVoice & { startedAt: string; by: string };
+  /** The voice-over in the current video, from an accepted render. Every later render plays it again. */
+  voice?: CutVoice;
+  /** The opening text in the current video, from a cloud render. Every later render burns it again. */
+  burned?: CutText;
   /** How the last render ended, and what it cost in container seconds. */
   lastRender?: { at: string; jobId: string; ok: boolean; computeSeconds: number | null; error?: string };
 }
@@ -186,6 +218,12 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   clips: boolean;
   /** The cut's clips are library assets: Edit clips plays web copies and a saved edit renders in the cloud. */
   cloudClips: boolean;
+  /** Voice-over and opening text work here without local files: the cut has cloud clips, a video, and cloud rendering is set up. */
+  cloudExtras: boolean;
+  /** Why voice-over and opening text are not offered (one plain sentence) when neither `local` nor `cloudExtras`; null otherwise. */
+  extrasNote: string | null;
+  /** The current video has `hookBurned` burned into it (a local clip edit re-renders without it; a cloud render burns it again). */
+  textBurned: boolean;
   /** Since when a saved edit has been rendering (ISO time), or null. */
   rendering: string | null;
   /** Why the last saved edit did not render (the earlier video is still in place), or null. */
@@ -196,7 +234,7 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   clipsPreparing: number;
   /** The reviewer edited the clips in the app (the editor's version is kept and can be restored). */
   edited: boolean;
-  /** A voice-over recording is attached. */
+  /** A voice-over recording is attached (a local take, or one in the current cloud-rendered video). */
   recorded: boolean;
   /** The cut was made on the owner's machine (it has local files somewhere), whether or not this server has them. */
   localOrigin: boolean;

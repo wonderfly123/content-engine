@@ -11,6 +11,7 @@
  * a multi-GB file is never downloaded whole; only the shots' segments and the result touch the disk.
  */
 import type { RenderClip } from "./contract.ts";
+import { drawtextFilters, type ShotText } from "./text.ts";
 
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
@@ -22,6 +23,8 @@ export const SHOT_CONCURRENCY = 2;
 export const SHOT_THREADS = 2;
 /** Input protocols ffmpeg may use: the presigned links and the files on disk. */
 export const PROTOCOLS = "file,http,https,tcp,tls,crypto";
+/** Nimbus Sans Bold from Debian's fonts-urw-base35, a free clone of Helvetica Bold (the Dockerfile fails the build if it is missing). */
+export const FONT_FILE = "/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf";
 /** The bed goes this many dB down while a shot's own sound plays. */
 export const DUCK_DB = 8;
 const DUCK_RAMP_SECONDS = 0.08;
@@ -154,16 +157,19 @@ export interface ShotInput {
   out: string;
   /** Decode keyframes only (default: from speed 30). The container turns it off when that decodes nothing. */
   keyframesOnly?: boolean;
+  /** The opening text, when this shot overlaps its window (src/text.ts); drawn after the pad, so cloned frames carry it by time. */
+  text?: ShotText;
 }
 
 /**
  * One shot as an H.264 segment of exactly `shotFrames` frames at 30 fps. From speed 30 only keyframes are decoded.
  * Frames are cloned at the end if the source runs out early, so the timeline never drifts. No audio.
  */
-export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30 }: ShotInput): string[] {
+export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30, text }: ShotInput): string[] {
   const frames = shotFrames(clip.dur, clip.speed);
   const skip = keyframesOnly ? ["-skip_frame", "nokey"] : [];
-  const vf = `setpts=PTS/${clip.speed},fps=${FPS},${geometryFilter(clip.cropX, info)},${info.hdr ? TONEMAP : ""}setsar=1,tpad=stop_mode=clone:stop=-1`;
+  const burn = text ? drawtextFilters(text) : "";
+  const vf = `setpts=PTS/${clip.speed},fps=${FPS},${geometryFilter(clip.cropX, info)},${info.hdr ? TONEMAP : ""}setsar=1,tpad=stop_mode=clone:stop=-1${burn ? `,${burn}` : ""}`;
   return [
     "-v", "error", "-y", ...skip, ...NET_ARGS, "-ss", clip.in.toFixed(3), "-t", readSeconds(clip).toFixed(3), "-i", clip.url,
     "-map", "0:v:0", "-an", "-vf", vf, "-frames:v", String(frames),
@@ -232,6 +238,8 @@ export interface MixInput {
   bedUrl: string | null;
   /** Local WAVs of the shots that keep their own sound, with where each sits in the cut. */
   sounds: Array<{ path: string; start: number; seconds: number }>;
+  /** The voice-over link (audio only): plays from 0, padded or trimmed to the cut, and the bed drops under it. */
+  voiceUrl?: string | null;
   /** Seconds of the cut. */
   total: number;
   /** The video with no audio (the concatenated segments). */
@@ -245,7 +253,9 @@ const STEREO = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
  * Lays the sound under the video: the video copied untouched, AAC 48 kHz stereo (finalizeArgs then writes the delivered
  * file). The bed is the link's audio from 0 trimmed or padded with silence to the video's length;
  * shots with their own sound are mixed in at their places, with the bed lowered under them. With no bed and no such
- * shots the audio track is silence.
+ * shots the audio track is silence. A voice-over (workers/editor/skill/scripts/mix.sh: highpass 90 Hz, loudnorm I=-15,
+ * sidechaincompress on the bed, a limiter) starts at 0, padded or trimmed to the video; the bed, not the shots' own
+ * sound, drops under it, and with no bed it plays over silence.
  */
 export function mixArgs(m: MixInput): string[] {
   const t = m.total.toFixed(4);
@@ -253,15 +263,25 @@ export function mixArgs(m: MixInput): string[] {
   if (m.bedUrl) inputs.push(...NET_ARGS, "-vn", "-i", m.bedUrl);
   else inputs.push("-f", "lavfi", "-t", t, "-i", "anullsrc=r=48000:cl=stereo");
   for (const s of m.sounds) inputs.push("-i", s.path);
+  const voiceIndex = 2 + m.sounds.length;
+  if (m.voiceUrl) inputs.push(...NET_ARGS, "-vn", "-i", m.voiceUrl);
   const duck = m.sounds.length > 0 ? `,volume='${duckExpression(m.sounds)}':eval=frame` : "";
-  const chains = [`[1:a:0]${STEREO},apad=whole_dur=${t}${duck},atrim=0:${t}[bed]`];
+  const ducksUnderVoice = !!m.voiceUrl && !!m.bedUrl;
+  const chains = [`[1:a:0]${STEREO},apad=whole_dur=${t}${duck},atrim=0:${t}${ducksUnderVoice ? "[bed0]" : "[bed]"}`];
   const labels = ["[bed]"];
   m.sounds.forEach((s, i) => {
     const ms = Math.round(s.start * 1000);
     chains.push(`[${i + 2}:a:0]${STEREO},adelay=${ms}:all=1,apad=whole_dur=${t}[s${i}]`);
     labels.push(`[s${i}]`);
   });
-  chains.push(labels.length === 1 ? `[bed]anull[a]` : `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.9,atrim=0:${t}[a]`);
+  if (m.voiceUrl) {
+    // With a bed the voice is split: one copy is mixed in, the other drives the bed's compressor.
+    const voice = `[${voiceIndex}:a:0]highpass=f=90,loudnorm=I=-15:TP=-1.5:LRA=11,${STEREO},apad=whole_dur=${t},atrim=0:${t}`;
+    chains.push(ducksUnderVoice ? `${voice},asplit=2[v1][v2]` : `${voice}[v2]`);
+    if (ducksUnderVoice) chains.push("[bed0][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500[bed]");
+    labels.push("[v2]");
+    chains.push(`${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:${t}[a]`);
+  } else chains.push(labels.length === 1 ? `[bed]anull[a]` : `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.9,atrim=0:${t}[a]`);
   return [
     "-v", "error", "-y", ...inputs, "-filter_complex", chains.join(";"), "-map", "0:v:0", "-map", "[a]",
     "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-t", t, "-map_metadata", "-1", m.out,

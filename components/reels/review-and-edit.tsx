@@ -20,6 +20,15 @@ import { useEditedPlayback } from "./use-edited-playback";
 import { useVoiceScript } from "./use-voice-script";
 import { VoiceRecorder } from "./voice-recorder";
 
+/** Sends a cloud cut's take straight to storage: the app gives a one-hour link for it (POST /api/reels/voice). */
+async function uploadTake(cut: ReelCutView, take: Blob): Promise<void> {
+  const res = await fetch("/api/reels/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...cutIds(cut), contentType: take.type, sizeBytes: take.size }) });
+  const link = (await res.json().catch(() => ({}))) as { uploadUrl?: string; uploadHeaders?: Record<string, string>; error?: string };
+  if (!res.ok || !link.uploadUrl) throw new Error(link.error ?? `HTTP ${res.status}`);
+  const put = await fetch(link.uploadUrl, { method: "PUT", body: take, headers: link.uploadHeaders }).catch(() => null);
+  if (!put?.ok) throw new Error("Your recording could not be uploaded. Try again.");
+}
+
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
@@ -36,11 +45,20 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * What a cut offers depends on where its files are: with its local files on this server (`cut.local`) it gets the
  * voice-over and opening-text steps; with its clip list too (`cut.clips`) it gets Edit clips and notes pinned to
  * clips. A cut uploaded with its library clip list (`cut.cloudClips`) gets Edit clips and clip notes too: a saved edit
- * renders in the cloud, and until it lands the cut shows "Rendering your edit" and cannot be accepted.
- * Any other cut gets watch, the simple trim, Caption, Send back, Delete cut and Accept.
+ * renders in the cloud, and until it lands the cut shows that it is rendering and cannot be accepted.
+ * Where cloud rendering is set up such a cut also gets the voice-over and opening-text steps (`cut.cloudExtras`):
+ * a take is recorded here (never the AI voice), sent straight to storage on Accept, and Accept renders the text and
+ * voice-over into a new video; the cut moves to Final review when it is in. Otherwise `cut.extrasNote` says why the
+ * two steps are missing. Any other cut gets watch, the simple trim, Caption, Send back, Delete cut and Accept.
+ *
+ * The opening text is drawn over the video only while it is not already burned into it (`cut.textBurned`), so it
+ * never shows twice.
  */
 export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const local = cut.local;
+  // Voice-over and opening text: from the local files, or rendered in the cloud for a cut with its library clip list.
+  const extras = local || cut.cloudExtras;
+  const cloud = !local && cut.cloudExtras;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const onEnd = useRef<(() => void) | null>(null);
   const [trim, setTrim] = useState<TrimState>(() => (cut.edits ? trimFromKeep(cut.edits.keep) : NO_TRIM));
@@ -55,7 +73,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
-  const burnedIn = !cut.edited && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned;
+  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned;
   const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
   const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
@@ -67,21 +85,29 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   useEffect(() => { if (videoRef.current) videoRef.current.muted = voice; }, [voice, cut.preview, editingClips]);
 
   const accept = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<ReelCutView | null> => {
       await caption.save();
+      // A cloud cut's take goes straight to storage first (a request to the app cannot carry a long recording).
+      if (cloud && voice && take) await uploadTake(cut, take);
       const form = new FormData();
       for (const [k, v] of Object.entries(cutIds(cut))) form.set(k, v);
       form.set("voice", voice ? "1" : "0");
-      // Without local files the opening text cannot change here: the text already on the video goes back as is.
-      form.set("hook", local ? hook.trim() : cut.hookBurned ?? "");
+      // Without the two steps the opening text cannot change here: the text already on the video goes back as is.
+      form.set("hook", extras ? hook.trim() : cut.hookBurned ?? "");
       form.set("hookSeconds", String(placement.seconds));
       form.set("hookX", String(placement.x));
       form.set("hookY", String(placement.y));
       if (isEdited(keep, duration)) form.set("edits", JSON.stringify(keep));
-      if (voice && take) form.set("audio", take, "voiceover");
-      return send("/api/reels/accept", { method: "POST", body: form });
+      if (local && voice && take) form.set("audio", take, "voiceover");
+      const res = await fetch("/api/reels/accept", { method: "POST", body: form });
+      const body = (await res.json().catch(() => ({}))) as { cut?: ReelCutView; error?: string };
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      return body.cut ?? null;
     },
-    onSuccess: () => { toast.success("Accepted. You'll see it again in Final review."); onDone(); },
+    onSuccess: (saved) => {
+      toast.success(saved?.rendering ? "Accepted. The new video is being made. The cut moves to Final review when it is ready, in a few minutes." : "Accepted. You'll see it again in Final review.");
+      onDone();
+    },
     onError: (e) => toast.error((e as Error).message),
   });
   const sendBack = useMutation({
@@ -99,7 +125,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const busy = accept.isPending || sendBack.isPending || remove.isPending;
-  const blocked = cut.rendering ? "Your edit is rendering. You can accept the cut once the new video is in." : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
+  const blocked = cut.rendering ? "The new video is rendering. You can accept the cut once it is in." : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 
   const choose = (on: boolean, how: "record" | "ai" = method) => {
     if (on) setMethod(how);
@@ -129,14 +155,14 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
         {cut.clips ? (
           <>
             {cut.rendering ? (
-              <p className="rounded-md border border-dashed p-2 text-sm text-muted-foreground" role="status">Rendering your edit. The new video shows here when it is ready, usually in a few minutes.</p>
+              <p className="rounded-md border border-dashed p-2 text-sm text-muted-foreground" role="status">Rendering the new video. It shows here when it is ready, usually in a few minutes.</p>
             ) : (
               <Button variant="outline" disabled={takeLocksEdit || busy} onClick={() => { videoRef.current?.pause(); setEditingClips(true); }}>
                 <Maximize2 className="mr-2 h-4 w-4" aria-hidden="true" />{cut.renderError ? "Open Edit clips again" : "Edit clips"}
               </Button>
             )}
             {cut.renderError && !cut.rendering && (
-              <p className="text-xs text-destructive" role="alert">{cut.renderError} The earlier video is still in place; open Edit clips to try again.</p>
+              <p className="text-xs text-destructive" role="alert">{cut.renderError} The earlier video is still in place. Press Accept or open Edit clips to try again.</p>
             )}
             {(takeLocksEdit || cut.edited) && !cut.rendering && (
               <p className="text-xs text-muted-foreground">
@@ -154,23 +180,24 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       <Step n={1} title="Watch and edit">
         <p className="text-xs text-muted-foreground">{cut.clips ? "Use Edit clips under the video to change any clip. Skip this if the cut is good as it is." : "Trim the start or end, or cut a section out, with the buttons under the video. Skip this if the cut is good as it is."}</p>
       </Step>
-      {local && <Step n={2} title="Voice-over">
+      {extras && <Step n={2} title="Voice-over">
         <div className="flex gap-2" role="radiogroup" aria-label="Voice-over">
           {choice(true, "Record voice-over")}
           {choice(false, "No voice-over")}
         </div>
         {voice && (
-          <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={method} cutRef={cut.ref} take={take} onTake={setTake} onRecordingChange={setRecording} disabled={busy || duration <= 0 || keep.length === 0} />
+          <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={cloud ? "record" : method} cutRef={cut.ref} take={take} onTake={setTake} onRecordingChange={setRecording} captions={local} disabled={busy || duration <= 0 || keep.length === 0} />
         )}
       </Step>}
-      {local && <Step n={3} title="Opening text">
-        <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{voice ? ", and separate from the captions" : ""}.</p>
+      {extras && <Step n={3} title="Opening text">
+        <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{local && voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
         {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
         {hook.trim() && !burnedIn && <p className="text-xs text-muted-foreground">Shows for {placement.seconds.toFixed(1)}s. Drag the text on the video to move it; change how long it shows in Edit clips.</p>}
       </Step>}
-      {/* Without local files steps 2 and 3 are hidden, so Caption is 2 there and 4 otherwise: the visible numbers stay consecutive. */}
-      <Step n={local ? 4 : 2} title="Caption">
+      {!extras && cut.extrasNote && <p className="text-xs text-muted-foreground">{cut.extrasNote}</p>}
+      {/* Without voice-over and opening text steps 2 and 3 are hidden, so Caption is 2 there and 4 otherwise: the visible numbers stay consecutive. */}
+      <Step n={extras ? 4 : 2} title="Caption">
         <CaptionField draft={caption} disabled={busy} />
       </Step>
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
