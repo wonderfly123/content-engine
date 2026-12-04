@@ -75,6 +75,8 @@ export * from "./schema-campaigns";
 export * from "./schema-reels";
 // People who appear in a brand's footage, and the assets they are tagged in (lib/assets/people.ts).
 export * from "./schema-people";
+// Spend on the platform's own Anthropic key for workspaces without one (lib/credentials/platform.ts).
+export * from "./schema-usage";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });
