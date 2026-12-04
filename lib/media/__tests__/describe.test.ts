@@ -121,6 +121,8 @@ beforeEach(async () => {
   process.env.MODAL_FRAMES_URL = FRAMES_URL;
   process.env.TAGGING_USE_MODAL = "1";
   process.env.APP_URL = "https://app.nekter.test";
+  delete process.env.CF_FRAMES_URL;
+  delete process.env.CF_FRAMES_SECRET;
 });
 
 describe("a ready clip lands in the library", () => {
@@ -307,6 +309,66 @@ describe("the frames callback", () => {
     const row = await asset();
     const res = await signed(frames, "http://localhost/api/media/frames", { jobId: "22222222-2222-4222-8222-222222222222", assetId: row.id, ok: true });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("the Cloudflare frames container", () => {
+  const CF_URL = "https://nekter-frames.example.workers.dev";
+  const CF_SECRET = "cf-frames-secret";
+  beforeEach(() => {
+    process.env.CF_FRAMES_URL = CF_URL;
+    process.env.CF_FRAMES_SECRET = CF_SECRET;
+  });
+
+  it("gets the same request as Modal, at its own address and with its own secret, before Modal and local ffmpeg", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    expect(fetchMock.mock.calls.some(([url]) => url === FRAMES_URL)).toBe(false);
+    const call = fetchMock.mock.calls.find(([url]) => url === CF_URL) as [string, RequestInit];
+    expect((call[1].headers as Record<string, string>).authorization).toBe(`Bearer ${CF_SECRET}`);
+    const job = JSON.parse(call[1].body as string);
+    expect(Object.keys(job).sort()).toEqual(["assetId", "callbackUrl", "jobId", "sheetUrl", "sourceUrl", "thumbUrl"]);
+    expect(job).toMatchObject({ assetId: row.id, jobId: row.describeJobId, callbackUrl: "https://app.nekter.test/api/media/frames" });
+    // Queued jobs get links that last a day.
+    expect(r2.presignPut).toHaveBeenCalledWith(`ws/${a.workspaceId}/frames/${row.id}-sheet.jpg`, 24 * 60 * 60);
+    expect(row.describeStatus).toBe("pending");
+  });
+
+  it("is not used when its callback could not reach this app (http)", async () => {
+    process.env.APP_URL = "http://localhost:3000";
+    await optimizeAlphaClip();
+    expect(fetchMock.mock.calls.some(([url]) => url === CF_URL)).toBe(false);
+  });
+
+  it("is not used without its secret: Modal (switched on here) takes the job as before", async () => {
+    delete process.env.CF_FRAMES_SECRET;
+    await optimizeAlphaClip();
+    expect(fetchMock.mock.calls.some(([url]) => url === CF_URL)).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => url === FRAMES_URL)).toBe(true);
+  });
+
+  it("records a refused job on the row", async () => {
+    fetchMock.mockImplementation(async (url: string) => (url === CF_URL ? new Response("{}", { status: 403 }) : new Response("{}", { status: 202 })));
+    await optimizeAlphaClip();
+    expect(await asset()).toMatchObject({ describeStatus: "failed", describeError: "The frames worker refused the job (HTTP 403)." });
+  });
+
+  it("calls back signed with its own secret, and the callback route accepts it (and still Modal's)", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    const payload = { jobId: row.describeJobId, assetId: row.id, ok: true, durationSec: 31 };
+    expect((await signed(frames, "http://localhost/api/media/frames", payload, signWorkerBody("some-other-secret", JSON.stringify(payload)))).status).toBe(403);
+    const res = await signed(frames, "http://localhost/api/media/frames", payload, signWorkerBody(CF_SECRET, JSON.stringify(payload)));
+    expect(res.status).toBe(200);
+    expect(await asset()).toMatchObject({ describeStatus: "done", durationSec: 31 });
+  });
+
+  it("a callback signed with the Cloudflare secret is refused once that secret is unset", async () => {
+    await optimizeAlphaClip();
+    const row = await asset();
+    delete process.env.CF_FRAMES_SECRET;
+    const payload = { jobId: row.describeJobId, assetId: row.id, ok: true };
+    expect((await signed(frames, "http://localhost/api/media/frames", payload, signWorkerBody(CF_SECRET, JSON.stringify(payload)))).status).toBe(403);
   });
 });
 

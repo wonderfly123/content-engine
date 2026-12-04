@@ -2,6 +2,7 @@
  * Tagging a finished video that was just filed on approval (lib/assets/finished.ts), the same way a new library asset is
  * tagged: requestDescribe looks for frames wherever this code runs (lib/assets/frames-plan.ts).
  *
+ *   CF_FRAMES_URL and CF_FRAMES_SECRET set (https app) -> the Cloudflare frames container builds them, then the AI tags it
  *   a machine with ffmpeg (the local app, scripts)  -> frames are built from the stored file, then the AI tags it
  *   Vercel with TAGGING_USE_MODAL=1 and MODAL_FRAMES_URL -> the Modal frames worker builds them, then the AI tags it
  *   Vercel otherwise                                 -> no frames can be made: the asset is marked failed ("No frames
