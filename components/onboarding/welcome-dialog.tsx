@@ -6,9 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCurrentUser } from "@/components/layout/user-menu";
-import { shouldShowWelcome, welcomeKey } from "@/lib/onboarding/welcome";
+import { createClient } from "@/lib/supabase/browser";
+import { supabaseEnv } from "@/lib/supabase/env";
+import { shouldShowWelcome, welcomeKey, WELCOME_SEEN_FIELD } from "@/lib/onboarding/welcome";
 
-/** One-time welcome with the Claude connector steps. Seen-state is kept per user in this browser. */
+/** One-time welcome with the Claude connector steps. Seen-state is kept on the account (and cached per user in this browser). */
 export function WelcomeDialog() {
   const user = useCurrentUser();
   const pathname = usePathname();
@@ -19,16 +21,32 @@ export function WelcomeDialog() {
 
   useEffect(() => {
     if (decided.current || !userId) return;
+    let cancelled = false;
     let seen: string | null = null;
     try {
       seen = window.localStorage.getItem(welcomeKey(userId));
     } catch {
-      // Storage blocked: show once per visit.
+      // Storage blocked: the account's own flag below still applies.
     }
-    if (shouldShowWelcome(pathname, seen, userId)) {
+    if (!shouldShowWelcome(pathname, seen, userId)) return;
+    // The lasting record is on the account, so a cleared cache or another computer does not bring the welcome back.
+    const supabase = supabaseEnv() ? createClient() : null;
+    void (supabase ? supabase.auth.getUser().then(({ data }) => data.user?.user_metadata?.[WELCOME_SEEN_FIELD] === true, () => false) : Promise.resolve(false)).then((onAccount) => {
+      if (cancelled || decided.current) return;
+      if (onAccount) {
+        try {
+          window.localStorage.setItem(welcomeKey(userId), "1");
+        } catch {
+          // Not cached; the account is asked again next visit.
+        }
+        return;
+      }
       decided.current = true;
       setOpen(true);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [pathname, userId]);
 
   const close = () => {
@@ -37,8 +55,9 @@ export function WelcomeDialog() {
     try {
       window.localStorage.setItem(welcomeKey(userId), "1");
     } catch {
-      // Not remembered, but it stays closed for this visit.
+      // Not cached, but it stays closed for this visit and the account remembers.
     }
+    if (supabaseEnv()) void createClient().auth.updateUser({ data: { [WELCOME_SEEN_FIELD]: true } }).catch(() => undefined);
   };
 
   return (
