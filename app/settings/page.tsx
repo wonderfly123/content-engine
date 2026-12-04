@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { listBrandIds, OWNER_ONLY, tryBrand, tryOwner, tryWorkspace } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
@@ -25,13 +26,11 @@ import { MusicLibrary } from "./music/music-library";
 import { ChatsSettings } from "./chats/chats-settings";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
-import { ClaudeSettings } from "./claude/claude-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
-import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "claude", "integrations", "people"];
+const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "people"];
 /** Tabs that were folded into Integrations; old links to them still land there. */
 const MOVED_TO_INTEGRATIONS = ["app", "connections", "channels"];
 
@@ -41,6 +40,8 @@ interface SettingsPageProps {
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
   const sp = (await searchParams) ?? {};
+  // The Claude setup moved to its own page; old links and the installed skill still say "Settings > Claude".
+  if (sp.tab === "claude") redirect("/claude-code");
 
   // Resolve a brand to operate on. Prefer ?brandId= (only if it is the caller's);
   // fall back to the caller's most recently updated active brand. The brand tabs
@@ -75,7 +76,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   // workspace decides for brand settings, the caller's own workspace for People.
   const brandOwner = activeBrand ? (await tryBrand(activeBrand.id).catch(() => null))?.role === "owner" : false;
   const homeOwner = Boolean(await tryOwner().catch(() => null));
-  const signedIn = Boolean(await tryWorkspace().catch(() => null));
+  const workspace = await tryWorkspace().catch(() => null);
+  const signedIn = Boolean(workspace);
   const ownerOnly = <p className="text-sm text-muted-foreground">{OWNER_ONLY}</p>;
 
   // The workspace's own keys (statuses only), and whether the caller runs the platform.
@@ -127,14 +129,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           {brandOwner && <TabsTrigger value="music">Music</TabsTrigger>}
           {brandOwner && <TabsTrigger value="storage">Storage</TabsTrigger>}
           <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
-          {signedIn && <TabsTrigger value="claude">Claude</TabsTrigger>}
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
           {homeOwner && <TabsTrigger value="people">People</TabsTrigger>}
         </TabsList>
-
-        <TabsContent value="claude" className="pt-4">
-          <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} />
-        </TabsContent>
 
         <TabsContent value="people" className="pt-4">
           {homeOwner ? <PeopleSettings /> : ownerOnly}

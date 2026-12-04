@@ -5,7 +5,7 @@ vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { describe, expect, it } from "vitest";
 import { createUploadToken, verifyUploadToken } from "@/lib/conversations/upload-link";
-import { createSkillToken, SKILL_LINK_TTL_MS, verifySkillToken, withSkillToken } from "../skill-token";
+import { createSkillToken, SKILL_LINK_TTL_MS, SKILL_PAGE_LINK_TTL_MS, verifySkillToken, withSkillToken } from "../skill-token";
 
 const env = { TOKEN_ENCRYPTION_KEY: "k".repeat(64) };
 const user = "11111111-2222-4333-8444-555555555555";
@@ -18,6 +18,18 @@ describe("skill download token", () => {
     expect(expiresAt.getTime()).toBe(Math.floor((now + SKILL_LINK_TTL_MS) / 1000) * 1000);
     expect(SKILL_LINK_TTL_MS).toBe(15 * 60 * 1000);
     expect(verifySkillToken(token, now + 60_000, env)).toEqual({ ok: true, userId: user, expiresAt });
+  });
+  it("a page-TTL token verifies at 23 hours and is expired after 24", () => {
+    const { token, expiresAt } = createSkillToken(user, now, env, SKILL_PAGE_LINK_TTL_MS);
+    expect(SKILL_PAGE_LINK_TTL_MS).toBe(24 * 60 * 60 * 1000);
+    expect(expiresAt.getTime()).toBe(Math.floor((now + SKILL_PAGE_LINK_TTL_MS) / 1000) * 1000);
+    expect(verifySkillToken(token, now + 23 * 3600_000, env)).toEqual({ ok: true, userId: user, expiresAt });
+    expect(verifySkillToken(token, now + 24 * 3600_000 + 1000, env)).toEqual({ ok: false, reason: "expired" });
+  });
+  it("the default stays 15 minutes", () => {
+    const { token } = createSkillToken(user, now, env);
+    expect(verifySkillToken(token, now + 14 * 60_000, env).ok).toBe(true);
+    expect(verifySkillToken(token, now + 16 * 60_000, env)).toEqual({ ok: false, reason: "expired" });
   });
   it("expires", () => {
     const { token } = createSkillToken(user, now, env);

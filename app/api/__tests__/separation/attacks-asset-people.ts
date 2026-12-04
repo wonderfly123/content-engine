@@ -16,6 +16,17 @@ export const routes: RouteAttack[] = [
   // For the victim this answers 503 in tests (no storage configured): past the check, nothing written.
   { route: "app/api/assets/people/[id]/photo/route.ts", method: "POST", build: (v) => ({ ...personParam(v), body: { action: "start", filename: "face.jpg", contentType: "image/jpeg", size: 1000 } }) },
   { route: "app/api/assets/people/[id]/photo/route.ts", method: "DELETE", build: personParam },
+  // The extra reference photos. A start for the victim answers 503 (no storage in tests); a delete must not touch their row.
+  { route: "app/api/assets/people/[id]/photos/route.ts", method: "GET", build: personParam },
+  { route: "app/api/assets/people/[id]/photos/route.ts", method: "POST", build: (v) => ({ ...personParam(v), body: { action: "start", filename: "face.jpg", contentType: "image/jpeg", size: 1000 } }) },
+  { route: "app/api/assets/people/[id]/photos/route.ts", method: "DELETE", build: (v) => ({ ...personParam(v), query: { photoId: v.personPhotoId } }) },
+  {
+    route: "app/api/assets/people/[id]/photos/route.ts",
+    method: "DELETE",
+    name: "own person, their photo",
+    build: (v, a) => ({ params: { id: a.personId }, query: { photoId: v.personPhotoId } }),
+    skipOwnerControl: MIXED,
+  },
 
   // ---- one asset
   { route: "app/api/assets/[id]/people/route.ts", method: "POST", build: (v) => ({ params: { id: v.assetId }, body: { personId: v.personId } }) },

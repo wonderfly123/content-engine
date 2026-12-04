@@ -5,6 +5,7 @@ import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ClaudeSetupSlides } from "@/components/settings/claude-setup-slides";
 import { setupPrompt } from "@/lib/mcp/setup-prompt";
 
 /** A block of text with a button that copies all of it. */
@@ -32,18 +33,39 @@ export function CopyBlock({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** The one block that sets Claude Code up: the connector, the video-editing skill and its tools. */
-export function SetupClaudeCodeCard({ appHost }: { appHost: string }) {
+/** Step 1 and Step 2 of the Claude Code setup: open Claude Code in its own folder, then paste the message. */
+export function SetupClaudeCodeCard({ appHost, skillUrl }: { appHost: string; skillUrl: string | null }) {
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Set up Claude Code</CardTitle>
-        <p className="text-sm text-muted-foreground">Paste it into Claude Code. It will ask you to sign in, then paste it once more to finish.</p>
-      </CardHeader>
-      <CardContent>
-        <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost)} />
-      </CardContent>
-    </Card>
+    <>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Step 1: Open Claude Code in its own folder</CardTitle>
+          <p className="text-sm text-muted-foreground">Download Claude Desktop if you do not have it yet, and sign in. Then follow these steps.</p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Button asChild size="sm">
+            <a href="https://claude.com/download" target="_blank" rel="noreferrer">
+              Download Claude Desktop
+            </a>
+          </Button>
+          <ClaudeSetupSlides />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Step 2: Paste this into the new session</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Copy this message and paste it into the session you just opened. Claude connects, signs you in (you press Approve once in your
+            browser) and installs the video skill. Then you open a new chat and type &ldquo;make a Nekter video&rdquo;, and Claude walks you
+            through your first one.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost, skillUrl)} />
+          <p className="text-xs text-muted-foreground">This message is made for you and works for a day. Reload this page for a fresh one.</p>
+        </CardContent>
+      </Card>
+    </>
   );
 }
 

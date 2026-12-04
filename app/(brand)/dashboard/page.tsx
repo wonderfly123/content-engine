@@ -13,6 +13,7 @@ import {
   WeekQueueCard,
 } from "@/components/dashboard/queue-cards";
 import { AlertsCard } from "@/components/dashboard/alerts-card";
+import { ClaudeCodeCallout } from "@/components/claude-code/claude-code-callout";
 import { StartVideo } from "@/components/dashboard/start-video";
 
 export default function DashboardPage() {
@@ -31,6 +32,8 @@ export default function DashboardPage() {
           {chatsOn ? "Start a video, or see what needs your attention." : "See what needs your attention."}
         </p>
       </div>
+
+      <ClaudeCodeCallout />
 
       {brandId && chatsOn && (
         <div id="start-video" className="scroll-mt-6">

@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { PartyPopper } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ClaudeSetupSlides } from "@/components/settings/claude-setup-slides";
 import { CopyBlock } from "@/components/settings/claude-setup-cards";
 import { setupPrompt } from "@/lib/mcp/setup-prompt";
 import { setupVideo } from "@/lib/onboarding/setup-video";
@@ -14,11 +16,12 @@ import { useBrandStore, type Brand } from "@/lib/stores/brand-store";
 interface DoneProps {
   brand: Brand;
   appHost: string;
+  skillUrl: string | null;
   videoUrl?: string;
 }
 
 /** Step 7. Walks them into Claude Code, then opens the dashboard on the new brand. */
-export function Done({ brand, appHost, videoUrl }: DoneProps) {
+export function Done({ brand, appHost, skillUrl, videoUrl }: DoneProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const setActive = useBrandStore((s) => s.setActive);
@@ -41,10 +44,11 @@ export function Done({ brand, appHost, videoUrl }: DoneProps) {
         <CardDescription>Your editor now knows how {brand.name} sounds and which facts it may use.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        <section className="space-y-3">
+        <section className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
           <div className="space-y-1">
+            <Badge>Last step</Badge>
             <h2 className="text-base font-semibold">Set up Claude Code</h2>
-            <p className="text-sm text-muted-foreground">Videos are edited in Claude Code on your computer. This takes about five minutes.</p>
+            <p className="text-sm text-muted-foreground">This is how your videos get made. It takes about five minutes.</p>
           </div>
           {video?.kind === "file" && <video src={video.src} controls preload="metadata" className="w-full rounded-md border" />}
           {video?.kind === "embed" && (
@@ -55,28 +59,29 @@ export function Done({ brand, appHost, videoUrl }: DoneProps) {
           <ol className="list-decimal space-y-5 pl-5 text-sm">
             <li className="space-y-2 pl-1">
               <p className="font-medium">Download the Claude desktop app</p>
-              <Button asChild variant="outline" size="sm">
+              <Button asChild size="sm">
                 <a href="https://claude.com/download" target="_blank" rel="noreferrer">
                   Download Claude
                 </a>
               </Button>
-              <p className="text-muted-foreground">Open it, sign in, and choose the Code tab.</p>
+              <p className="text-muted-foreground">Open it, sign in, and follow these steps.</p>
+              <ClaudeSetupSlides />
             </li>
             <li className="space-y-2 pl-1">
               <p className="font-medium">Copy this message and paste it into Claude Code</p>
-              <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost)} />
-              <p className="text-muted-foreground">It will ask you to sign in, then paste it once more to finish.</p>
+              <CopyBlock label="Claude Code setup message" value={setupPrompt(appHost, skillUrl)} />
+              <p className="text-muted-foreground">Claude signs you in (you press Approve once in your browser) and installs the video skill. Then open a new chat and type &ldquo;make a Nekter video&rdquo;.</p>
             </li>
           </ol>
           <p className="text-xs text-muted-foreground">
-            You can find this again in{" "}
-            <Link href="/settings?tab=claude" className="underline underline-offset-2">
-              Settings → Claude
-            </Link>
-            .
+            You can find this again any time under{" "}
+            <Link href="/claude-code" className="underline underline-offset-2">
+              Claude Code
+            </Link>{" "}
+            in the sidebar.
           </p>
         </section>
-        <Button size="lg" onClick={go}>
+        <Button size="lg" variant="outline" onClick={go}>
           Go to dashboard
         </Button>
       </CardContent>

@@ -70,5 +70,5 @@ export function allows(level: McpLevel, need: "read" | "write"): boolean {
 
 /** The sentence Claude shows when a tool is refused. */
 export function refusalMessage(feature: McpFeature, need: "read" | "write"): string {
-  return `${need === "write" ? "Write" : "Read"} access to ${MCP_FEATURE_LABELS[feature]} is turned off for this workspace. An owner can change it in Settings → Claude.`;
+  return `${need === "write" ? "Write" : "Read"} access to ${MCP_FEATURE_LABELS[feature]} is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).`;
 }

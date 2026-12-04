@@ -109,7 +109,7 @@ describe("tags", () => {
     expect((await listPeople(brandA)).find((x) => x.id === p.id)?.assetCount).toBe(1);
     expect((await listPeople(brandB)).some((x) => x.id === p.id)).toBe(false);
     expect(await deletePerson(p.id, brandB)).toBeNull();
-    expect(await deletePerson(p.id, brandA)).toEqual({ photo: null, tagsRemoved: 2 });
+    expect(await deletePerson(p.id, brandA)).toEqual({ photo: null, extraPhotos: [], tagsRemoved: 2 });
     expect(await tagRows(p.id)).toEqual([]);
     expect(await db.select({ id: schema.assets.id }).from(schema.assets).where(eq(schema.assets.id, live))).toHaveLength(1);
   });
