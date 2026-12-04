@@ -5,7 +5,7 @@ import { schema } from "@/lib/db";
 import { resolveInCuts, resolveInJob } from "@/lib/reels/store";
 import { webCopyLink } from "@/lib/assets/web-copy";
 import { assetIdsOf, hasCloudClips } from "@/lib/reels/cloud-clips";
-import { MEDIA_LINK_SECONDS, getUploadedRow, uploadedMediaUrl, type ReelCutRow } from "@/lib/reels/stores/cloud";
+import { MEDIA_LINK_SECONDS, getUploadedRow, isPictureFile, uploadedMediaUrl, type ReelCutRow } from "@/lib/reels/stores/cloud";
 import { capabilityOf, readsLocalReels } from "@/lib/reels/stores/local-files";
 import { MEDIA_FILES, type MediaFile } from "@/lib/reels/stores/types";
 import { StorageNotConfiguredError } from "@/lib/storage/r2";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".jpg": "image/jpeg" };
 
 /** A redirect to a link to R2 that works for a few minutes, made for this request. The storage key never comes from or goes to the browser. */
-async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: MediaFile): Promise<Response> {
+async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: string): Promise<Response> {
   let url: string | null;
   try {
     url = await uploadedMediaUrl(access, ref, file);
@@ -58,9 +58,12 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const access = await requireOwned(schema.reelCuts, ref);
   const file = req.nextUrl.searchParams.get("file") ?? "";
   const footage = req.nextUrl.searchParams.get("footage") === "1";
-  if (!footage && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
+  const picture = !footage && isPictureFile(file);
+  if (!footage && !picture && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
   const row = await getUploadedRow(access, ref as string);
   if (!row) return new Response("not found", { status: 404 });
+  // A picture of a picture piece is only ever served from the key stored on the row (a picture name on a video row is 404).
+  if (picture) return cloudMedia(access, row.id, file);
   if (footage && hasCloudClips(row.cut)) return cloudFootage(row, file);
   const cap = await capabilityOf(row, await readsLocalReels());
   if (!cap.local) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);

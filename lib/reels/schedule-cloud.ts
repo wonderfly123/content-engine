@@ -3,7 +3,10 @@
  * counterpart of lib/reels/schedule.ts (used when the files are here), modelled on lib/editor/schedule.ts.
  *
  *   scheduleUploadedCut   -> asset (video at r2://<final key>) -> brief -> draft -> post (queued), and the
- *                            cut moves to `scheduled`, all in one transaction with the row locked.
+ *                            cut moves to `scheduled`, all in one transaction with the row locked. A picture
+ *                            piece (carousel or single image) gets one image asset per slide instead, and one
+ *                            draft_assets row per slide (slot = swipe position); the draft's format is
+ *                            "carousel" or "image" and the publisher (lib/publishing/meta.ts) builds the post.
  *   unscheduleUploadedCut -> takes the post off the calendar if it has not started publishing; the cut goes
  *                            back to Final review.
  *
@@ -11,6 +14,7 @@
  * resolveStorageUrl), and the cover is `metaJson.coverAtMs` (Instagram `thumb_offset`,
  * lib/pipelines/publish.ts). The caller has already checked access to the row's brand (`requireOwned`).
  * The asset's size is left empty: the file is already counted against storage by its media_objects row.
+ * Unscheduling leaves the assets (video or pictures) in the library, like the video asset.
  */
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -19,7 +23,7 @@ import { REEL_MODES, type ReelMode } from "@/lib/reels/schedule";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
-import type { CutScope, ReelCutView, UploadedCut } from "./stores/types";
+import { isPictureKind, MAX_SLIDES, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
 
 const { assets, briefs, channelConnections, draftAssets, drafts, posts, reelCuts } = schema;
 
@@ -34,9 +38,10 @@ export class CloudScheduleError extends Error {
 export interface ScheduleUploadedInput {
   caption: string;
   when: Date;
-  mode: ReelMode;
-  /** Seconds into the video of the frame the reviewer confirmed as the cover. */
-  coverAt: number;
+  /** Required for a video; a picture piece has no trial mode. */
+  mode?: ReelMode;
+  /** Seconds into the video of the frame the reviewer confirmed as the cover. Required for a video. */
+  coverAt?: number;
   /** Opening text the reviewer chose; from here it can only be the text already on the video. */
   hook?: string;
 }
@@ -47,7 +52,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   if (!caption) throw new CloudScheduleError("caption is empty");
   if (Number.isNaN(when.getTime())) throw new CloudScheduleError("cannot read the scheduled time");
   if (when.getTime() < Date.now() + 60_000) throw new CloudScheduleError("the scheduled time is in the past; scheduled posts publish as soon as they are due");
-  if (!REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
+  if (mode !== undefined && !REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
 
   const [brand] = await db
     .select({ id: schema.brands.id, name: schema.brands.name })
@@ -67,6 +72,8 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if (!row) throw new Error("cut not found");
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
+    if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when);
+    if (mode === undefined || coverAt === undefined) throw new CloudScheduleError("a video needs a mode and a cover frame");
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
     if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
     if (cut.cloudStale?.final) throw new CloudScheduleError("The finished file in the cloud is older than the one on the editing computer. Schedule it from that computer, or sync it first.");
@@ -130,6 +137,76 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
     return toView(saved, scope.slug);
   });
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The pictures' half of scheduleUploadedCut, inside its transaction (row already locked and settled). */
+async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: ReelCutRow, cut: UploadedCut, caption: string, when: Date): Promise<ReelCutView> {
+  if (cut.stage !== "final_review") throw new CloudScheduleError("this cut is not ready for final approval");
+  const kind = cut.kind === "image" ? "image" : "carousel";
+  const slides = cut.slides ?? [];
+  if (slides.length === 0) throw new CloudScheduleError("this piece has no pictures");
+  if (kind === "image" && slides.length !== 1) throw new CloudScheduleError("a single picture post needs exactly one picture");
+  if (kind === "carousel" && (slides.length < 2 || slides.length > MAX_SLIDES)) throw new CloudScheduleError(`a carousel needs 2 to ${MAX_SLIDES} pictures`);
+
+  const title = `${row.job} · ${cut.title}`;
+  const tag = kind === "carousel" ? "carousel" : "picture-post";
+  const thumbUrl = cut.thumb ? `${R2_URI_PREFIX}${cut.thumb.key}` : null;
+  const inserted = await tx
+    .insert(assets)
+    .values(
+      slides.map((slide, i) => ({
+        brandId,
+        kind: "image" as const,
+        label: `${title} - slide ${String(i + 1).padStart(2, "0")}`,
+        tags: ["finished-cut", "uploaded-cut", tag],
+        storageUrl: `${R2_URI_PREFIX}${slide.key}`,
+        thumbnailUrl: i === 0 ? thumbUrl : null,
+        width: slide.width,
+        height: slide.height,
+        durationSec: null,
+        mimeType: "image/jpeg",
+        source: "uploaded" as const,
+        section: "finished_edits" as const,
+        notes: `uploaded cut ${row.job}/${row.cutId}, version ${row.version}`,
+      })),
+    )
+    .returning({ id: assets.id });
+  // A multi-row insert returns rows in the order given; the slot index below relies on it.
+  const [brief] = await tx
+    .insert(briefs)
+    .values({ brandId, channel: "instagram", format: kind, title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
+    .returning({ id: briefs.id });
+  const [draft] = await tx
+    .insert(drafts)
+    .values({
+      briefId: brief.id,
+      brandId,
+      channel: "instagram",
+      format: kind,
+      caption,
+      status: "scheduled",
+      reviewedAt: new Date(),
+      metaJson: { title, reelCutId: row.id, version: row.version, slideCount: slides.length },
+    })
+    .returning({ id: drafts.id });
+  // Every slide is "primary": the attach route counts a carousel as complete at 2+ rows and an image at one primary,
+  // and the publisher orders by slot_index, not by role.
+  await tx.insert(draftAssets).values(inserted.map((a, i) => ({ draftId: draft.id, assetId: a.id, slotIndex: i, role: "primary" as const })));
+  const [post] = await tx
+    .insert(posts)
+    .values({ draftId: draft.id, brandId, channel: "instagram", status: "queued", scheduledFor: when })
+    .returning({ id: posts.id });
+
+  cut.stage = "scheduled";
+  cut.caption = caption;
+  cut.scheduledFor = when.toISOString();
+  cut.postId = post.id;
+  const now = new Date();
+  cut.updatedAt = now.toISOString();
+  const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
+  return toView(saved, scope.slug);
 }
 
 /** Takes a scheduled uploaded cut off the calendar (only before it starts publishing); it goes back to Final review. */

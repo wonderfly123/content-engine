@@ -18,6 +18,10 @@ tell them the next click. Find out where a cut stands with `list_cuts`: its stat
 
 Nothing posts until they press Approve and schedule.
 
+A carousel or a single picture post goes the same way with less to do: on Review and edit they flip through the
+slides and press Accept (or write a note and press Send back); in Final review there is no cover and no Reel type,
+only the caption, the date and time, and "Approve and schedule". It posts to Instagram as the pictures you uploaded.
+
 ## Change the time, or take it off the schedule
 
 In Final review, they press "Scheduled" on the cut, then Unschedule. It leaves the Calendar and goes back to Final

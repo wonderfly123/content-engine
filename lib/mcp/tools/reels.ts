@@ -38,7 +38,7 @@ export const startCutUpload = defineTool({
     "the person unschedules it in the app first. Declare the file, then upload it yourself: run " +
     "`curl -X PUT --upload-file <path> -H \"Content-Type: video/mp4\" \"<uploadUrl>\"` from the shell (the link works for one hour), " +
     "then call finish_cut_upload with the returned cut_ref. Nothing is visible in the app until finish_cut_upload succeeds. " +
-    "Limits: mp4 only, at most 500 MB and 600 seconds.",
+    "Limits: mp4 only, at most 500 MB and 600 seconds. A cut that is a carousel or single picture post is refused here: pictures go through start_carousel_upload.",
   feature: "reels",
   mode: "write",
   brandScoped: true,
@@ -144,11 +144,12 @@ export const listCutsTool = defineTool({
   name: "list_cuts",
   title: "List cuts",
   description:
-    "The brand's recent cuts. Cuts uploaded for review (`place: review`) show title, version, stage, a plain status " +
+    "The brand's recent cuts. Cuts uploaded for review (`place: review`) show `kind` (video, carousel or image: a single picture post), title, version, stage, a plain status " +
     "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file, " +
     "or library asset id, and seconds), the trim they asked for " +
     "(`trim`: start, end and removed sections in seconds into the uploaded video, plus a one-line summary) and when it is scheduled. " +
     "A cut uploaded with `clips` lists its current shots (`clips`, the finish_cut_upload shape), including any clip edit the reviewer made and rendered in the app. " +
+    "A carousel or single picture post shows `slideCount` instead of `seconds` and has no trim or clips; for those make the change the note asks for and send the pictures again with start_carousel_upload, same job and cut_id. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +
     "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted.",
   feature: "reels",

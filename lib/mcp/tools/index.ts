@@ -6,6 +6,7 @@ import { assetTools } from "./assets";
 import { assetUploadTools } from "./asset-upload";
 import { brandTools } from "./brand";
 import { briefTools } from "./briefs";
+import { carouselTools } from "./carousels";
 import { coreTools } from "./core";
 import { organicTools } from "./organic";
 import { musicTools } from "./music";
@@ -13,4 +14,4 @@ import { problemTools } from "./problems";
 import { reelsTools } from "./reels";
 import { setupTools } from "./setup";
 
-export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...assetUploadTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...musicTools, ...setupTools, ...adsTools, ...problemTools];
+export const allTools: ToolDefinition[] = [...coreTools, ...assetTools, ...assetUploadTools, ...organicTools, ...briefTools, ...analyticsTools, ...brandTools, ...reelsTools, ...carouselTools, ...musicTools, ...setupTools, ...adsTools, ...problemTools];

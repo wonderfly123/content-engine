@@ -124,7 +124,8 @@ Save progress after each one, including the ones skipped.
 ## Stage 11 (extra): a carousel
 
 Say: "Last one: a carousel, a few pictures people swipe through. Want to try?" On a no, skip it. On a yes, follow
-`carousel.md` with photos from Assets or stills from the footage already used. (A progress file saved at stage 11
+`carousel.md` with photos from Assets or stills from the footage already used, and say it is in Review and edit
+beside their cuts. (A progress file saved at stage 11
 before this stage existed lands here: offer it once, then wrap up.)
 
 ## Stage 12: wrap up

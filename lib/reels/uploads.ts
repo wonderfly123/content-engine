@@ -37,19 +37,19 @@ import { ensureWebCopies } from "@/lib/assets/web-copy";
 import { BED_CONTENT_TYPES, buildReelBedKey, buildReelCutKey, type BedContentType } from "@/lib/storage/keys";
 import { headObject, presignPut } from "@/lib/storage/r2";
 import { postStates, type ReelCutRow, type Tx } from "./stores/cloud";
-import type { CloudClip, CutVersion, PendingUpload, UploadedCut } from "./stores/types";
+import { isPictureKind, type CloudClip, type CutVersion, type PendingUpload, type UploadedCut } from "./stores/types";
 import { checkUploadClips } from "./upload-clips";
 
 const { mediaObjects, reelCuts } = schema;
 
-const UPLOAD_LINK_SECONDS = 60 * 60;
+export const UPLOAD_LINK_SECONDS = 60 * 60;
 /** A started upload can be finished for a day; after that the person starts again. */
-const FINISH_WITHIN_MS = 24 * 60 * 60 * 1000;
+export const FINISH_WITHIN_MS = 24 * 60 * 60 * 1000;
 /** Same rule as the local job folders and manifest ids. */
 const SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 export const DEFAULT_JOB = "uploads";
 
-const name = (what: string) =>
+export const name = (what: string) =>
   z.string().trim().max(120, `Keep ${what} under 120 characters.`).regex(SAFE_NAME, `${what} may only use letters, digits, ".", "_" and "-", and must start with a letter or digit.`);
 
 /** Largest sound bed accepted. */
@@ -89,7 +89,7 @@ export interface UploadFinished {
 /** Review and edit, where every uploaded cut is first reviewed. */
 export const reviewUrl = (): string => `${appBase()}/instagram/cuts`;
 
-const refuse = (message: string) => new AccessError(403, message);
+export const refuse = (message: string) => new AccessError(403, message);
 
 /** A stable cut id from the title when the uploader gave none: " v2", " v3" are dropped so versions land in one row. */
 export function defaultCutId(title: string): string {
@@ -98,7 +98,7 @@ export function defaultCutId(title: string): string {
 }
 
 /** Refuses a new version while the current one is on the calendar or already posted. */
-async function refuseWhileScheduled(tx: Tx, row: ReelCutRow): Promise<void> {
+export async function refuseWhileScheduled(tx: Tx, row: ReelCutRow): Promise<void> {
   const cut = row.cut;
   if (row.status === "pending" || (cut.stage !== "scheduled" && cut.stage !== "posted")) return;
   const state = cut.postId ? (await postStates(row.brandId, [cut.postId], tx)).get(cut.postId) : cut.stage === "posted" ? "posted" : "gone";
@@ -137,6 +137,10 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
       .for("update");
     if (!row) throw refuse("That cut could not be reserved. Try again.");
     await refuseWhileScheduled(tx, row);
+    // A picture piece keeps its kind for good: a video cannot take its place (start_carousel_upload has the mirror rule).
+    if (row.version > 0 && isPictureKind(row.cut.kind)) {
+      throw refuse(`That cut is ${row.cut.kind === "carousel" ? "a carousel" : "a single picture post"}, so a video cannot replace it. Send pictures with start_carousel_upload, or use a different cut_id.`);
+    }
     const next = row.version + 1;
     const fileKey = buildReelCutKey({ workspaceId: access.workspaceId, rowId: row.id, version: next });
     const bed = d.bed ? { key: buildReelBedKey({ workspaceId: access.workspaceId, rowId: row.id, version: next, contentType: d.bed.contentType }), sizeBytes: d.bed.sizeBytes, contentType: d.bed.contentType } : null;
@@ -171,7 +175,7 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
   };
 }
 
-const notFound = () => new AccessError(404, "No uploaded cut with that cut_ref belongs to this brand. Use the cut_ref start_cut_upload returned, with the same brand.");
+export const notFound = () => new AccessError(404, "No uploaded cut with that cut_ref belongs to this brand. Use the cut_ref start_cut_upload returned, with the same brand.");
 
 /**
  * Confirms the file arrived whole and puts this version in review, replacing the one before. Calling it again
@@ -187,6 +191,7 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
     if (row.status === "ready") return { cutRef: row.id, version: row.version, reviewUrl: reviewUrl() };
     throw refuse("That upload cannot be finished. Start a new one with start_cut_upload.");
   }
+  if (pending.kind) throw refuse("That upload is a carousel or picture post. Finish it with finish_carousel_upload.");
   if (Date.now() - Date.parse(pending.startedAt) > FINISH_WITHIN_MS) throw refuse("That upload was started more than a day ago. Start a new one with start_cut_upload.");
   const list: CloudClip[] | null = clips === undefined || clips === null ? null : await checkUploadClips(access, clips, pending.seconds, Boolean(pending.bed));
 
@@ -210,6 +215,7 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
     if (!locked.pending && locked.status === "ready") return { cutRef: locked.id, version: locked.version, reviewUrl: reviewUrl() };
     if (locked.pending?.key !== pending.key) throw refuse("A newer upload of this cut was started meanwhile. Finish that one with finish_cut_upload once its file is uploaded.");
     await refuseWhileScheduled(tx, locked);
+    if (locked.version > 0 && isPictureKind(locked.cut.kind)) throw refuse("That cut is a carousel or picture post, so a video cannot replace it. Send pictures with start_carousel_upload, or use a different cut_id.");
 
     const [media] = await tx
       .insert(mediaObjects)

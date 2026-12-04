@@ -4,7 +4,7 @@
  * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
  */
 import type { ToplineMetrics } from "@/components/analytics/topline-cards";
-import type { ReelCutView } from "@/lib/reels/stores/types";
+import { isPictureKind, type ReelCutView } from "@/lib/reels/stores/types";
 
 export interface PipelineCard {
   id: string;
@@ -82,12 +82,19 @@ const when = (iso: string) =>
 
 const channelName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
+/** A video's length, or how many pictures a carousel or single picture post has. */
+const size = (cut: ReelCutView): string => {
+  if (!isPictureKind(cut.kind)) return `${cut.seconds}s`;
+  const n = cut.slides?.length ?? 0;
+  return n === 1 ? "1 picture" : `${n} slides`;
+};
+
 function cutCard(cut: ReelCutView, href: string): PipelineCard {
   const withEditor = cut.stage === "editing";
   return {
     id: `${cut.job}/${cut.id}`,
     title: cut.title,
-    detail: `${cut.job} · ${cut.seconds}s${withEditor ? " · with the editor" : ""}`,
+    detail: `${cut.job} · ${size(cut)}${withEditor ? " · with the editor" : ""}`,
     href,
   };
 }
@@ -101,7 +108,7 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
     {
       key: "review",
       label: "Review and edit",
-      hint: "Reels waiting on you",
+      hint: "Cuts and posts waiting on you",
       href: "/instagram/cuts",
       available,
       cards: all.filter((c) => c.stage === "cut_review" || c.stage === "voiceover").sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
@@ -109,7 +116,7 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
     {
       key: "final",
       label: "Final review",
-      hint: "Finished videos to approve",
+      hint: "Finished posts to approve",
       href: "/instagram/final",
       available,
       cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).map((c) => cutCard(c, "/instagram/final")),

@@ -136,62 +136,46 @@ export class MetaPublisher implements Publisher {
   }
 
   /**
-   * Task 4 stub. Real publish lands in Task 6.
+   * Instagram publishing. Every path creates UNPUBLISHED media containers that Instagram fills by fetching our
+   * public https URLs, and returns `{ pending: true, containerId }`. The cron pipeline (lib/pipelines/publish.ts)
+   * then polls `GET /{container_id}?fields=status_code` and calls `POST /{ig-user-id}/media_publish` with
+   * `creation_id` once it reports FINISHED, so nothing is public until that last step.
    *
-   * Planned Graph endpoint sequence per Pipeline 5a:
+   * Reel (format='reel'): POST /{ig-user-id}/media with media_type=REELS, video_url, caption, cover_url (a
+   * `cover` asset) or thumb_offset, and trial_params for trial Reels.
    *
-   * IG Reel (format='reel', kind='video'):
-   *   1. POST /{ig_user_id}/media
-   *        ?media_type=REELS&video_url={assets[0].storage_url}
-   *        &caption={post.caption}&share_to_feed=true
-   *      → returns container id → store as posts.external_container_id
-   *   2. POLL GET /{container_id}?fields=status_code until status_code='FINISHED'
-   *      (NEVER block past cron window — re-poll next 5-min cycle if PROCESSING)
-   *   3. POST /{ig_user_id}/media_publish?creation_id={container_id}
-   *      → returns media_id → store as posts.external_post_id
+   * Story (format='story'): the same endpoint with media_type=STORIES and video_url; no caption, cover or trial.
    *
-   * IG Carousel (format='carousel'):
-   *   1. For each child asset: POST /{ig_user_id}/media
-   *        ?is_carousel_item=true&image_url={asset.storage_url}
-   *      → collect child container ids
-   *   2. POST /{ig_user_id}/media
-   *        ?media_type=CAROUSEL&caption={caption}&children={id1,id2,...}
-   *   3. POST /{ig_user_id}/media_publish?creation_id={container_id}
+   * Image (format='image'): POST /{ig-user-id}/media with image_url and caption (no media_type: a plain image
+   * container).
    *
-   * IG Image (format='image'):
-   *   1. POST /{ig_user_id}/media?image_url={url}&caption={caption}
-   *   2. POST /{ig_user_id}/media_publish?creation_id={container_id}
+   * Carousel (format='carousel'), 2 to 10 images in `slot_index` order:
+   *   1. For each image, POST /{ig-user-id}/media with image_url and is_carousel_item=true (no caption).
+   *   2. POST /{ig-user-id}/media with media_type=CAROUSEL, children=<child ids, comma-separated> and caption.
+   *   The parent container is the one returned. If a child fails, the error names the slide and the parent is
+   *   never created, so nothing is published.
    *
-   * FB Post (channel='facebook'):
-   *   - text: POST /{page_id}/feed?message={caption}
-   *   - photo: POST /{page_id}/photos?url={url}&caption={caption}
-   *   - video: POST /{page_id}/videos?file_url={url}&description={caption}
+   * Hosted-URL route on purpose for video: direct (resumable) upload was rejected by Instagram for videos of
+   * about 45 s or longer during testing (Nov 2026).
    *
-   * Returns `{ externalId, url }` on success. For long-running IG Reel
-   * containers that haven't finished encoding, returns `{ pending: true,
-   * containerId }` so the caller persists `external_container_id` and the
-   * next cron cycle finalizes via `media_publish`.
-   */
-  /**
-   * Instagram Reel: creates an UNPUBLISHED media container that Instagram fills
-   * by fetching the video from its public `storage_url`, and returns
-   * `{ pending: true, containerId }`. The cron pipeline then polls the container
-   * and calls `media_publish` once it reports FINISHED.
-   *
-   * Hosted-URL route on purpose: direct (resumable) upload was rejected by
-   * Instagram for videos of about 45 s or longer during testing (Nov 2026).
+   * Not implemented yet (throws `not_implemented`): Facebook, and every other format.
    */
   async publish(post: Post, assets: Asset[]): Promise<PublishResult> {
-    if (this.channel !== 'instagram' || (post.format !== 'reel' && post.format !== 'story')) {
+    const supported =
+      this.channel === 'instagram' &&
+      (post.format === 'reel' || post.format === 'story' || post.format === 'image' || post.format === 'carousel');
+    if (!supported) {
       throw new PublisherError(
-        `MetaPublisher.publish only supports Instagram Reels and video Stories so far (got ${this.channel}/${post.format}).`,
+        `MetaPublisher.publish only supports Instagram Reels, video Stories, images and carousels so far (got ${this.channel}/${post.format}).`,
         'not_implemented',
       );
     }
+    // Pictures are checked before any network call: a bad slide must not leave child containers behind.
+    const pictures = post.format === 'image' || post.format === 'carousel' ? this.pictureAssets(post.format, assets) : [];
     const video =
       assets.find((a) => a.kind === 'video' && (a.role ?? 'primary') === 'primary') ??
       assets.find((a) => a.kind === 'video');
-    if (!video || !/^https:\/\//.test(video.storage_url)) {
+    if (pictures.length === 0 && !(video && /^https:\/\//.test(video.storage_url))) {
       throw new PublisherError(
         'Reel publish needs a video asset with a public https storage_url.',
         'missing_config',
@@ -214,11 +198,47 @@ export class MetaPublisher implements Publisher {
       );
     }
 
+    if (post.format === 'image') {
+      return this.createContainer(
+        igUserId,
+        new URLSearchParams({ image_url: pictures[0].storage_url, caption: post.caption, access_token: conn.access_token }),
+      );
+    }
+    if (post.format === 'carousel') {
+      const children: string[] = [];
+      for (const [i, pic] of pictures.entries()) {
+        try {
+          const child = await this.createContainer(
+            igUserId,
+            new URLSearchParams({ image_url: pic.storage_url, is_carousel_item: 'true', access_token: conn.access_token }),
+          );
+          children.push(child.containerId!);
+        } catch (err) {
+          if (err instanceof PublisherError) {
+            throw new PublisherError(`Carousel slide ${i + 1} of ${pictures.length} failed: ${err.message}`, err.code, err);
+          }
+          throw err;
+        }
+      }
+      return this.createContainer(
+        igUserId,
+        new URLSearchParams({
+          media_type: 'CAROUSEL',
+          children: children.join(','),
+          caption: post.caption,
+          access_token: conn.access_token,
+        }),
+      );
+    }
+
+    // Past the checks above, a non-picture post has a video with an https url.
+    const videoUrl = video?.storage_url ?? '';
+
     // A Story: a video container with media_type=STORIES. Stories take no caption, cover or trial.
     if (post.format === 'story') {
       const story = new URLSearchParams({
         media_type: 'STORIES',
-        video_url: video.storage_url,
+        video_url: videoUrl,
         access_token: conn.access_token,
       });
       return this.createContainer(igUserId, story);
@@ -226,7 +246,7 @@ export class MetaPublisher implements Publisher {
 
     const body = new URLSearchParams({
       media_type: 'REELS',
-      video_url: video.storage_url,
+      video_url: videoUrl,
       caption: post.caption,
       access_token: conn.access_token,
     });
@@ -243,6 +263,26 @@ export class MetaPublisher implements Publisher {
     }
 
     return this.createContainer(igUserId, body);
+  }
+
+  /** The images of an image or carousel post in slot order, or a PublisherError (no network call has been made yet). */
+  private pictureAssets(format: 'image' | 'carousel', assets: Asset[]): Asset[] {
+    const ordered = [...assets].sort((x, y) => (x.slot_index ?? 0) - (y.slot_index ?? 0));
+    if (ordered.some((a) => a.kind !== 'image')) {
+      throw new PublisherError(`A ${format} post can only hold images, but one attached asset is not an image.`, 'missing_config');
+    }
+    if (format === 'image' && ordered.length === 0) {
+      throw new PublisherError('An image post needs one image asset.', 'missing_config');
+    }
+    if (format === 'carousel' && (ordered.length < 2 || ordered.length > 10)) {
+      throw new PublisherError(`A carousel needs 2 to 10 images (got ${ordered.length}).`, 'missing_config');
+    }
+    const bad = ordered.findIndex((a) => !/^https:\/\//.test(a.storage_url));
+    if (bad >= 0) {
+      throw new PublisherError(`Image ${bad + 1} has no public https storage_url.`, 'missing_config');
+    }
+    // An image post is one picture: extra attached assets are not posted.
+    return format === 'image' ? ordered.slice(0, 1) : ordered;
   }
 
   /** Creates an unpublished media container; the publish cron polls it and calls media_publish. */

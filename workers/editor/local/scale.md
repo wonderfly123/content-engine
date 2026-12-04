@@ -9,8 +9,8 @@ job folder or one learned file: do one brand fully, then the next.
 1. `list_posts` for the brand from today for 14 days: what is scheduled, and which days have nothing.
 2. `list_cuts`: cuts with status `approved` that are not scheduled are the cheapest posts of the week. Tell the
    person to schedule those first (`posting.md`). Cuts `waiting for review` are waiting for them.
-3. `list_drafts`: a carousel or picture draft waiting for pictures (`awaiting_assets`) can be one of the week's
-   posts (`carousel.md`).
+3. One or two of the week's posts can be a carousel or a single picture post when the shoot has strong photos
+   (`carousel.md`). It is reviewed and scheduled the same way as a cut.
 4. Ask how many posts they want and which days. A sensible week is 3 to 5 posts for one brand. If they have no
    number, suggest one new post for each empty day, up to 5. Work already finished counts toward it.
 5. Ask for a theme or two, in their words.

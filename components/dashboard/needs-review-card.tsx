@@ -25,8 +25,8 @@ async function fetchCuts(brandSlug: string): Promise<ReelCutView[]> {
 /** Instagram Reel stages that are waiting on the user, in pipeline order. */
 const WAITING_ON_YOU: Array<{ key: string; stages: ReelStage[]; label: string; href: string }> = [
   // "voiceover" is the old separate recording stage; those cuts now finish in the same review-and-edit step.
-  { key: "cuts", stages: ["cut_review", "voiceover"], label: "Cuts to review and edit", href: "/instagram/cuts" },
-  { key: "final", stages: ["final_review"], label: "Finished videos to approve and schedule", href: "/instagram/final" },
+  { key: "cuts", stages: ["cut_review", "voiceover"], label: "Cuts and posts to review", href: "/instagram/cuts" },
+  { key: "final", stages: ["final_review"], label: "Finished posts to approve and schedule", href: "/instagram/final" },
 ];
 
 export function NeedsReviewCard({ brandSlug }: { brandSlug: string }) {
@@ -44,7 +44,7 @@ export function NeedsReviewCard({ brandSlug }: { brandSlug: string }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Needs review</CardTitle>
-        <CardDescription>Instagram Reels waiting on you</CardDescription>
+        <CardDescription>Instagram posts waiting on you</CardDescription>
       </CardHeader>
       <CardContent>
         {cutsQ.isLoading ? (
