@@ -146,6 +146,9 @@ describe("coverage", () => {
       // Platform-wide settings (the fallback raw clip retention); no route writes them today, and each
       // brand's own choice lives on brands.settings_json (app/api/brands/[id]/storage).
       "platform_settings",
+      // Spend on the platform's Anthropic key, per workspace (lib/credentials/platform.ts): written by the server after a
+      // covered AI call, summed for the workspace's own allowance, and listed only on Admin > Platform key (admin only).
+      "platform_key_usage",
     ];
     const missing = (Object.values(schema) as unknown[])
       .filter((t): t is PgTable => is(t, PgTable))
