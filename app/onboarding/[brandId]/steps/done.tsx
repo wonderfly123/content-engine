@@ -70,7 +70,7 @@ export function Done({ brand, appHost, videoUrl }: DoneProps) {
           </ol>
           <p className="text-xs text-muted-foreground">
             You can find this again in{" "}
-            <Link href="/settings/claude" className="underline underline-offset-2">
+            <Link href="/settings?tab=claude" className="underline underline-offset-2">
               Settings → Claude
             </Link>
             .
