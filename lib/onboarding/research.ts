@@ -11,7 +11,7 @@
 import type { ResearchDraft, ResearchProfile } from "./flow";
 import { researchOutputSchema, type ResearchOutput } from "./flow-schemas";
 
-export const RESEARCH_MODEL = "claude-opus-5-5";
+export const RESEARCH_MODEL = "claude-sonnet-5-5";
 
 export interface ResearchInput {
   brandName: string;
