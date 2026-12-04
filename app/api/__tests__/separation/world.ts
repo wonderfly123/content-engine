@@ -33,6 +33,8 @@ export interface Seeded {
   assetEventId: string;
   /** A person in the brand's footage ("<label> person", Assets > People), tagged in the asset. */
   personId: string;
+  /** An extra reference photo of that person (Assets > People). */
+  personPhotoId: string;
   postId: string;
   jobId: string;
   campaignId: string;
@@ -127,6 +129,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   await db.insert(schema.draftAssets).values({ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" });
   const [person] = await db.insert(schema.brandPeople).values({ brandId, name: `${label} person`, notes: `${label} notes` }).returning();
   await db.insert(schema.assetPeople).values({ assetId: asset.id, personId: person.id, addedBy: userId });
+  const [personPhoto] = await db.insert(schema.brandPeoplePhotos).values({ personId: person.id, photo: `r2://ws/${ws.id}/people/${person.id}/${slug}-extra.jpg` }).returning();
   const [post] = await db
     .insert(schema.posts)
     .values({ draftId: draft.id, brandId, channel: "instagram", status: "published", scheduledFor: new Date("2026-01-01T00:00:00Z"), publishedAt: new Date("2026-01-01T00:00:00Z"), externalPostId: `${slug}-post`, externalUrl: `https://instagram.test/${slug}` })
@@ -198,6 +201,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
     assetId: asset.id,
     assetEventId: assetEvent.id,
     personId: person.id,
+    personPhotoId: personPhoto.id,
     postId: post.id,
     jobId: job.id,
     campaignId,

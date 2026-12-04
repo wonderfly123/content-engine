@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { photoRefusal } from "@/lib/assets/people-rules";
 import { PersonAvatar } from "./person-avatar";
+import { PersonPhotosRow } from "./person-photos-row";
 import { createBrandPerson, removePersonPhoto, renameBrandPerson, uploadPersonPhoto, type BrandPerson } from "./people-types";
 
 interface Props {
@@ -111,6 +112,11 @@ export function PersonDialog({ brandId, person, onClose }: Props) {
             </div>
           </div>
           <p className="text-xs text-muted-foreground">A clear face photo, up to 10 MB.</p>
+          {person ? (
+            <PersonPhotosRow personId={person.id} hasMainPhoto={Boolean(shownPhoto)} disabled={busy} />
+          ) : (
+            <p className="text-xs text-muted-foreground">Add a few photos in different looks and lighting. Matching gets much better with 3 to 5. You can add more once the person is saved.</p>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="person-name">Name</Label>
             <Input id="person-name" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Jordan" />

@@ -12,7 +12,7 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { assetPeople, assets, brandPeople, type AssetPersonSource } from "@/lib/db/schema";
+import { assetPeople, assets, brandPeople, brandPeoplePhotos, type AssetPersonSource } from "@/lib/db/schema";
 import { R2_URI_PREFIX, resolveStorageUrl } from "@/lib/storage/r2";
 import { parseRanges, type TimeRange } from "./people-ranges";
 
@@ -160,14 +160,15 @@ export async function setPersonPhoto(personId: string, brandId: string, photo: s
   return row ? { previous: before.photo, person: row } : null;
 }
 
-/** Removes a person and (by cascade) every tag of theirs; assets are never touched. Null when the person is not the brand's. */
-export async function deletePerson(personId: string, brandId: string): Promise<{ photo: string | null; tagsRemoved: number } | null> {
+/** Removes a person and (by cascade) every tag and extra photo of theirs (the caller deletes the files); assets are never touched. Null when the person is not the brand's. */
+export async function deletePerson(personId: string, brandId: string): Promise<{ photo: string | null; extraPhotos: string[]; tagsRemoved: number } | null> {
   return db.transaction(async (tx) => {
     const [person] = await tx.select().from(brandPeople).where(and(eq(brandPeople.id, personId), eq(brandPeople.brandId, brandId))).limit(1);
     if (!person) return null;
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(assetPeople).where(and(eq(assetPeople.personId, personId), ne(assetPeople.status, "rejected")));
+    const extras = await tx.select({ photo: brandPeoplePhotos.photo }).from(brandPeoplePhotos).where(eq(brandPeoplePhotos.personId, personId));
     await tx.delete(brandPeople).where(eq(brandPeople.id, personId));
-    return { photo: person.photo, tagsRemoved: Number(n) };
+    return { photo: person.photo, extraPhotos: extras.map((e) => e.photo), tagsRemoved: Number(n) };
   });
 }
 

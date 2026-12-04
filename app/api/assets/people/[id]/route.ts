@@ -42,6 +42,6 @@ export const DELETE = guard(async (_req: NextRequest, ctx: RouteContext): Promis
   const { brandId } = await requireOwned(brandPeople, id);
   const result = await deletePerson(id, brandId);
   if (!result) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  await deletePhotoFile(result.photo);
+  await Promise.all([result.photo, ...result.extraPhotos].map((p) => deletePhotoFile(p)));
   return NextResponse.json({ deleted: true, tagsRemoved: result.tagsRemoved });
 });
