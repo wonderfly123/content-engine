@@ -61,7 +61,7 @@ export function effectiveStage(cut: Pick<ReelCut, "stage" | "postId">, states: M
 
 /** The view of a row for the browser: no storage keys, no paths, no internal fields. */
 export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL): ReelCutView {
-  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, ...rest } = row.cut;
+  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, kind, slides, thumb: _thumb, ...rest } = row.cut;
   // Rows written before the local attachment existed may still carry these as top-level paths.
   const legacy = rest as Record<string, unknown>;
   delete legacy.edl;
@@ -71,6 +71,8 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     ...rest,
     id: row.cutId,
     preview: "preview",
+    kind: kind ?? "video",
+    slides: (slides ?? []).map((s) => s.file),
     ...(final ? { final: "final" } : {}),
     stage: stage ?? row.cut.stage,
     job: row.job,
