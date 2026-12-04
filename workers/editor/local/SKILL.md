@@ -1,6 +1,6 @@
 ---
 name: nekter-editor
-description: Use when editing or cutting reels or stories for a Nekter brand from video clips on this computer, when revising a cut after review notes or when the person says "check my notes", when uploading a finished cut to Nekter, when the person pastes a video or audio link, wants a reference reel copied, or wants a voice-over, when starting the guided first session, when asked to clean up or remove Nekter editing files, or when asked about the brand's Assets, Organic social drafts or Calendar.
+description: Use when editing or cutting reels or stories for a Nekter brand from video clips on this computer, when revising a cut after review notes or when the person says "check my notes", when uploading a finished cut to Nekter, when the person pastes a video or audio link, wants a reference reel copied, or wants a voice-over, when starting or resuming the training (the guided first session), when asked to clean up or remove Nekter editing files, or when asked about the brand's Assets, Organic social drafts or Calendar.
 ---
 
 # Editing for Nekter on this computer
@@ -14,8 +14,10 @@ schedules in the app.
 - You need the Nekter connector's tools (`list_brands`, `get_edit_brief`, `start_cut_upload`,
   `finish_cut_upload`, `list_cuts`). If they are missing, tell the person to run the setup message from
   the Claude Code page in Nekter again, and stop.
-- Read `~/nekter-jobs/_learned/first-run.json` if it exists. If it has no `"finished": true`, offer once to
-  continue the guided first session in `first-run.md`. A person just finishing setup is sent there too.
+- Is this person new here? Look at `~/nekter-jobs/_learned/first-run.json`. No such file: this person has not been
+  welcomed. Read `welcome.md` and do what it says BEFORE anything else, whatever they asked for; it starts the
+  training with their request. The file exists with no `"finished": true`: offer once to carry on the training in
+  `first-run.md`. Anything else: carry on.
 - Call `list_brands`. Pick the brand the person named. Ask only if more than one fits.
 - If a tool answers that a feature is switched off, tell the person which switch and that a workspace owner
   changes it on the Claude Code page in Nekter (What Claude can do). Do not work around it.
@@ -55,7 +57,7 @@ tools or files.
   it returns (`get_asset_upload_links` for the rest of a big file), then `finish_asset_upload`. One file at a time;
   the app tags it, a video a minute or two later. If it answers `already_in_library` or `deleted_before`, tell the
   person and upload only if they say so. Finished cuts never go this way: they use `start_cut_upload`.
-- Guided first session: `first-run.md`.
+- "Train me", "show me how this works", the training: `first-run.md` (after `welcome.md` for a new person).
 - "Clean up", "free up space", "remove Nekter", and the one-line offer after a cut is approved: `cleanup.md`.
   Never delete job files any other way.
 
