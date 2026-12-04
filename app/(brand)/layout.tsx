@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { ConnectionsBanner } from "@/components/layout/connections-banner";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { WelcomeDialog } from "@/components/onboarding/welcome-dialog";
 import { Toaster } from "@/components/ui/sonner";
 import { onboardingRedirect } from "@/lib/onboarding/gate";
 
@@ -27,6 +28,7 @@ export default async function BrandLayout({
       </div>
       {/* The toasts of the pages in this section ("Deleting 3…", "Saved"); without one mounted they never showed. */}
       <Toaster />
+      <WelcomeDialog />
     </div>
   );
 }
