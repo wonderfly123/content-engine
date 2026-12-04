@@ -1,10 +1,11 @@
 /** The render service's pure planning: frame counts, crop and tonemap choices, the audio plan, every ffmpeg argument list. */
 import { describe, expect, it } from "vitest";
 import {
-  BT709_TAGS, concatLine, duckExpression, finalizeArgs, geometryFilter, hasAudioStream, keepsOwnSound, mergeWindows, mixArgs, NET_ARGS, probeArgs, proxyArgs, readSeconds,
+  BT709_TAGS, concatLine, FONT_FILE, duckExpression, finalizeArgs, geometryFilter, hasAudioStream, keepsOwnSound, mergeWindows, mixArgs, NET_ARGS, probeArgs, proxyArgs, readSeconds,
   shotArgs, shotFrames, shotSoundArgs, sourceInfoOf, timeline, TONEMAP, type SourceInfo,
 } from "../src/plan.ts";
 import type { RenderClip } from "../src/contract.ts";
+import { layoutText, type ShotText } from "../src/text.ts";
 
 const clip = (over: Partial<RenderClip> = {}): RenderClip => ({ url: "https://r2.example.com/a.mov?sig=1", in: 1.5, dur: 3, speed: 1, cropX: null, sound: false, ...over });
 const landscape: SourceInfo = { width: 3840, height: 2160, duration: 20, fps: 29.97, hdr: false, hasAudio: true };
@@ -110,6 +111,43 @@ describe("shot arguments", () => {
     expect(fast).toEqual(expect.arrayContaining(["-frames:v", "60"]));
   });
 
+  describe("opening text", () => {
+    const layout = layoutText({ value: "Day one\nof the build", seconds: 3, x: 50, y: 40 }, 10);
+    const text = (shotStart: number): ShotText => ({ layout, files: ["/w/text0.txt", "/w/text1.txt"], fontFile: FONT_FILE, shotStart });
+    const vfOf = (a: string[]) => a[a.indexOf("-vf") + 1];
+
+    it("ships Nimbus Sans Bold from Debian's urw-base35 package", () => {
+      expect(FONT_FILE).toBe("/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf");
+    });
+
+    it("burns one drawtext per line after the pad, in the same encode", () => {
+      const a = shotArgs({ clip: clip(), info: landscape, out: "o", text: text(0) });
+      const vf = vfOf(a);
+      expect(vf.startsWith(`setpts=PTS/1,fps=30,${geometryFilter(null, landscape)},setsar=1,tpad=stop_mode=clone:stop=-1,drawtext=`)).toBe(true);
+      expect(vf.match(/drawtext=/g)).toHaveLength(2);
+      expect(vf).toContain("textfile='/w/text0.txt'");
+      expect(vf).toContain("expansion=none");
+      expect(vf).not.toMatch(/Day one|of the build/);
+      expect(a).toEqual(expect.arrayContaining(["-frames:v", "90"])); // the frame count does not depend on the text
+      expect(a.filter((x) => x === "-vf")).toHaveLength(1);
+    });
+
+    it("comes after the tonemap for an HDR source", () => {
+      const vf = vfOf(shotArgs({ clip: clip(), info: hdrSource, out: "o", text: text(0) }));
+      expect(vf.indexOf("zscale")).toBeLessThan(vf.indexOf("drawtext="));
+    });
+
+    it("offsets the window by the shot's start, and adds nothing to a shot after it", () => {
+      expect(vfOf(shotArgs({ clip: clip(), info: landscape, out: "o", text: text(2) }))).toContain("enable='lt(t,1.000)'");
+      expect(vfOf(shotArgs({ clip: clip(), info: landscape, out: "o", text: text(3) }))).not.toContain("drawtext");
+      expect(shotArgs({ clip: clip(), info: landscape, out: "o", text: text(3) })).toEqual(shotArgs({ clip: clip(), info: landscape, out: "o" }));
+    });
+
+    it("leaves the filter chain as it was with no text", () => {
+      expect(vfOf(shotArgs({ clip: clip(), info: landscape, out: "o" }))).not.toContain("drawtext");
+    });
+  });
+
   it("quotes a path with a single quote in the concat list", () => {
     expect(concatLine("/w/a'b.mp4")).toBe("file '/w/a'\\''b.mp4'");
   });
@@ -195,6 +233,68 @@ describe("bed under the shots' own sound", () => {
     expect(graph).toContain("adelay=6400:all=1");
     expect(graph).toContain(`volume='${duckExpression([{ start: 2, seconds: 2 }, { start: 6.4, seconds: 1.5 }])}':eval=frame`);
     expect(graph).toContain("[bed][s0][s1]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.9,atrim=0:10.0000[a]");
+  });
+
+  describe("voice-over", () => {
+    const VOICE = "https://r2.example.com/voice.webm?sig=3";
+    const BED = "https://r2.example.com/cut.mp4?sig=2";
+    const graph = (a: string[]) => a[a.indexOf("-filter_complex") + 1];
+    const VOICE_CHAIN = (n: number, t: string) =>
+      `[${n}:a:0]highpass=f=90,loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${t},atrim=0:${t}`;
+
+    it("reads the voice from 0 like the bed (audio only, with the network options)", () => {
+      const a = mixArgs({ bedUrl: BED, voiceUrl: VOICE, sounds: [], total: 12, video: "v.mp4", out: "o.mp4" });
+      const i = a.indexOf(VOICE);
+      expect(a[i - 1]).toBe("-i");
+      expect(a[i - 2]).toBe("-vn");
+      expect(a.slice(a.indexOf(BED) + 1, i)).toEqual(expect.arrayContaining(NET_ARGS));
+      expect(a.filter((x) => x === "-i")).toHaveLength(3);
+      expect(a.slice(0, a.indexOf(VOICE))).not.toContain("-ss");
+    });
+
+    it("evens the voice out (90 Hz highpass, loudnorm -15) and pads or trims it to the cut, with a bed that drops under it", () => {
+      const g = graph(mixArgs({ bedUrl: BED, voiceUrl: VOICE, sounds: [], total: 12, video: "v.mp4", out: "o.mp4" }));
+      expect(g).toBe(
+        [
+          "[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=12.0000,atrim=0:12.0000[bed0]",
+          `${VOICE_CHAIN(2, "12.0000")},asplit=2[v1][v2]`,
+          "[bed0][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500[bed]",
+          "[bed][v2]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:12.0000[a]",
+        ].join(";"),
+      );
+    });
+
+    it("plays over silence when there is no bed, with nothing to duck", () => {
+      const a = mixArgs({ bedUrl: null, voiceUrl: VOICE, sounds: [], total: 5, video: "v.mp4", out: "o.mp4" });
+      expect(a).toEqual(expect.arrayContaining(["-f", "lavfi", "anullsrc=r=48000:cl=stereo"]));
+      expect(graph(a)).toBe(
+        [
+          "[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=5.0000,atrim=0:5.0000[bed]",
+          `${VOICE_CHAIN(2, "5.0000")}[v2]`,
+          "[bed][v2]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:5.0000[a]",
+        ].join(";"),
+      );
+      expect(graph(a)).not.toContain("sidechaincompress");
+    });
+
+    it("composes with shots that keep their own sound: they duck the bed, the voice then ducks that bed, and all are mixed", () => {
+      const sounds = [{ path: "/w/snd002.wav", start: 2, seconds: 2 }];
+      const a = mixArgs({ bedUrl: BED, voiceUrl: VOICE, sounds, total: 10, video: "v.mp4", out: "o.mp4" });
+      const g = graph(a);
+      expect(a.filter((x) => x === "-i")).toHaveLength(4);
+      expect(a.indexOf("/w/snd002.wav")).toBeLessThan(a.indexOf(VOICE));
+      expect(g).toContain(`,volume='${duckExpression(sounds)}':eval=frame,atrim=0:10.0000[bed0]`);
+      expect(g).toContain("[2:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=2000:all=1,apad=whole_dur=10.0000[s0]");
+      expect(g).toContain(`${VOICE_CHAIN(3, "10.0000")},asplit=2[v1][v2]`);
+      expect(g).toContain("[bed0][v1]sidechaincompress");
+      expect(g).toContain("[bed][s0][v2]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:10.0000[a]");
+    });
+
+    it("keeps the mix without a voice exactly as it was", () => {
+      expect(graph(mixArgs({ bedUrl: BED, voiceUrl: null, sounds: [], total: 12, video: "v.mp4", out: "o.mp4" }))).toBe(
+        graph(mixArgs({ bedUrl: BED, sounds: [], total: 12, video: "v.mp4", out: "o.mp4" })),
+      );
+    });
   });
 
   it("copies the video untouched and writes AAC 48 kHz stereo", () => {

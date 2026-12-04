@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMediaKey, buildOptimizedKey, buildReelSlideKey, buildWebCopyKey, InvalidMediaKeyError, isIncomingKey, isWebCopyKey, isWorkspaceKey, sanitiseFilename } from "../keys";
+import { buildMediaKey, buildOptimizedKey, buildReelSlideKey, buildReelVoiceKey, buildWebCopyKey, InvalidMediaKeyError, isIncomingKey, isWebCopyKey, isWorkspaceKey, sanitiseFilename } from "../keys";
 
 const WS = "00000000-0000-4000-8000-0000000000aa";
 const OTHER_WS = "00000000-0000-4000-8000-0000000000bb";
@@ -101,5 +101,25 @@ describe("buildWebCopyKey", () => {
     expect(isWebCopyKey(`ws/${ws}/webcopy/${asset}.mp4`, { workspaceId: ws, assetId: asset })).toBe(true);
     expect(isWebCopyKey(`ws/${ws}/webcopy/${asset}.mp4`, { workspaceId: "00000000-0000-4000-8000-00000000000b", assetId: asset })).toBe(false);
     expect(isWebCopyKey(`ws/${ws}/library/${asset}-a.mov`, { workspaceId: ws, assetId: asset })).toBe(false);
+  });
+});
+
+describe("buildReelVoiceKey", () => {
+  const ws = "00000000-0000-4000-8000-00000000000a";
+  const row = "22222222-2222-4222-8222-222222222222";
+  it("puts a voice-over next to the cut's videos, with the extension of its type", () => {
+    const key = buildReelVoiceKey({ workspaceId: ws.toUpperCase(), rowId: row, version: 3, contentType: "audio/webm" });
+    expect(key).toMatch(new RegExp(`^ws/${ws}/reels/${row}/v3-voice-[0-9a-f-]{36}\\.webm$`));
+    expect(buildReelVoiceKey({ workspaceId: ws, rowId: row, version: 1, contentType: "audio/mp4" })).toMatch(/\.m4a$/);
+    expect(buildReelVoiceKey({ workspaceId: ws, rowId: row, version: 1, contentType: "audio/ogg" })).toMatch(/\.ogg$/);
+    expect(buildReelVoiceKey({ workspaceId: ws, rowId: row, version: 1, contentType: "audio/wav" })).toMatch(/\.wav$/);
+  });
+
+  it("refuses anything that is not an id, a version or one of the four types", () => {
+    expect(() => buildReelVoiceKey({ workspaceId: "../x", rowId: row, version: 1, contentType: "audio/webm" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelVoiceKey({ workspaceId: ws, rowId: "a/b", version: 1, contentType: "audio/webm" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelVoiceKey({ workspaceId: ws, rowId: row, version: 0, contentType: "audio/webm" })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelVoiceKey({ workspaceId: ws, rowId: row, version: 1, contentType: "text/html" as never })).toThrow(InvalidMediaKeyError);
+    expect(() => buildReelVoiceKey({ workspaceId: ws, rowId: row, version: 1, contentType: "toString" as never })).toThrow(InvalidMediaKeyError);
   });
 });

@@ -5,6 +5,7 @@ import { schema } from "@/lib/db";
 import { isValidKeep } from "@/lib/reels/edits";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
 import { acceptCut } from "@/lib/reels/stores/review";
+import { StorageNotConfiguredError, StorageRequestError } from "@/lib/storage/r2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ const second = z.number().min(0).max(3600);
 const keepSchema = z.array(z.object({ from: second, to: second })).min(1).max(50);
 const fieldsSchema = z.object({
   ref: z.string().uuid(),
-  /** "1" = a voice-over is attached, "0" = no voice-over. */
+  /** "1" = a voice-over (attached as `audio` for a cut with local files; already on R2 for a cloud cut), "0" = none. */
   voice: z.enum(["0", "1"]),
   /** Opening on-screen text; empty means none. */
   hook: z.string().max(120),
@@ -28,7 +29,9 @@ const fieldsSchema = z.object({
 
 /**
  * Accepts a cut from the review-and-edit step in one go: the reviewer's light edits, their voice-over (or the
- * choice to have none), and the opening text. The rules are in lib/reels/stores/review.ts.
+ * choice to have none), and the opening text. The rules are in lib/reels/stores/review.ts. A cut with local files
+ * sends its recording here as `audio`; a cut uploaded with its clip list sent it to R2 first (POST /api/reels/voice)
+ * and sends no audio, and its accept may start a cloud render.
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const form = await req.formData().catch(() => null);
@@ -52,7 +55,8 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
 
   const audio = form?.get("audio");
   let recording: { bytes: Uint8Array; ext: string } | null = null;
-  if (voice) {
+  // Only a cut with local files sends the recording here; whether one was needed is decided in acceptCut.
+  if (voice && audio !== null && audio !== undefined) {
     if (!(audio instanceof Blob) || audio.size === 0) return NextResponse.json({ error: "no recording received" }, { status: 400 });
     if (audio.size > MAX_BYTES) return NextResponse.json({ error: "recording is too large" }, { status: 413 });
     const ext = EXT[audio.type.split(";")[0]] ?? "";
@@ -62,9 +66,11 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
 
   const placement = hookSeconds === undefined || hookX === undefined || hookY === undefined ? null : { seconds: hookSeconds, x: hookX, y: hookY };
   try {
-    const cut = await acceptCut(access, ref, { keep, voice, hook, placement, audio: recording }, await readsLocalReels());
+    const cut = await acceptCut(access, ref, { keep, voice, hook, placement, audio: recording }, await readsLocalReels(), { by: access.user.userId, origin: req.nextUrl.origin });
     return NextResponse.json({ cut });
   } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return NextResponse.json({ error: "File storage is not set up on this app yet." }, { status: 503 });
+    if (err instanceof StorageRequestError) return NextResponse.json({ error: "File storage did not answer. Try again in a moment." }, { status: 502 });
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 });

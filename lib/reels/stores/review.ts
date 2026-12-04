@@ -9,7 +9,11 @@
  * `editing` for whoever made the cut. Send back leaves a note and marks changes requested.
  *
  * A cut uploaded with its shots by library asset (`cut.clips`, lib/reels/cloud-clips.ts) offers Edit clips and notes
- * pinned to clips without local files; while a saved edit of it is rendering it cannot be accepted.
+ * pinned to clips without local files; while a render of it is in flight it cannot be accepted. Without local files
+ * it offers a voice-over and opening text too: Accept renders them into the video in the cloud
+ * (lib/reels/cloud-accept.ts). The recording goes from the browser straight to R2 first (POST /api/reels/voice), so the
+ * accept form carries `voice=1` and no audio. The cut stays in Review and edit while that renders and moves to Final
+ * review when it lands; an accept that needs no render goes on exactly as below.
  *
  * Errors are plain sentences; the routes answer them with 400. Access was checked before any of this runs;
  * `admin` is whether the caller passes `requireLocalReels()`.
@@ -19,27 +23,17 @@ import path from "node:path";
 import { addClipNotes, addOverallNote, overallNotes, pinClipNotes, type ClipNote, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { parseEdl } from "@/lib/reels/clips";
 import { clipAssets } from "@/lib/reels/cloud-assets";
+import { acceptCloudCut } from "@/lib/reels/cloud-accept";
 import { hasCloudClips, liveRender, sameClips, toClip, RENDERING_NOW } from "@/lib/reels/cloud-clips";
 import { keptSeconds, type ReelRange } from "@/lib/reels/edits";
 import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
 import { resolveInCuts } from "@/lib/reels/store";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
+import { NEEDS_LOCAL, inFirstReview } from "./refusals";
 import { isPictureKind, type CloudClip, type CutScope, type ReelCutView } from "./types";
 
-/** The refusals for actions a cut cannot offer here (no local files, or no clip list, on this server). */
-export const NEEDS_LOCAL = {
-  clips: "Edit clips is not available for this cut here: its clip list is not on this computer. Trim it, or send it back with a note.",
-  clipNotes: "Notes pinned to clips are not available for this cut here. Use the overall note.",
-  voice: "A voice-over cannot be added to this cut here: its files are not on this computer. Send it back with a note instead.",
-  hook: "Opening text cannot be changed for this cut here: its files are not on this computer. Send it back with a note instead.",
-  thumb: "This cut has no clips to show here.",
-  pictureClips: "Notes pinned to clips are not available for a carousel or picture post. Use the overall note.",
-  pictureEdit: "A carousel or picture post has no video, so it cannot be trimmed and takes no voice-over or opening text. Accept it as it is, or send it back with a note.",
-  files: "This cut's files are not on this computer.",
-} as const;
-
-export const inFirstReview = (stage: string): boolean => stage === "cut_review" || stage === "voiceover";
+export { NEEDS_LOCAL, inFirstReview };
 
 export type PatchInput =
   | { action: "request_changes"; note?: string; clipNotes?: ClipNoteDraft[] }
@@ -129,8 +123,14 @@ export interface AcceptInput {
   hook: string;
   /** Opening text timing and position as sent (clamped here); null when not sent. */
   placement: { seconds: number; x: number; y: number } | null;
-  /** The voice-over recording and its file extension, when `voice`. */
+  /** The voice-over recording and its file extension, when `voice` (local files only; a cloud cut's recording is on R2). */
   audio: { bytes: Uint8Array; ext: string } | null;
+}
+
+/** Who accepts and the app's origin (for the render callback), for a cut accepted into a cloud render. */
+export interface AcceptContext {
+  by: string;
+  origin?: string | null;
 }
 
 /** Saves a recording in the job's `_cuts/vo` folder as `<cut>-take<n>.<ext>`; returns its path relative to `_cuts`. */
@@ -149,7 +149,7 @@ async function saveTake(job: string, cutId: string, audio: { bytes: Uint8Array; 
  * Final review only when there is nothing for the editor to do: no trim, no recording to mix, the opening text
  * and its placement already on a finished file.
  */
-export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput, admin: boolean): Promise<ReelCutView> {
+export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput, admin: boolean, ctx: AcceptContext = { by: "" }): Promise<ReelCutView> {
   const row = await getUploadedRow(scope, ref);
   if (!row) throw new Error("cut not found");
   // "voiceover" is the old separate recording stage; cuts left there are accepted the same way.
@@ -159,6 +159,11 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   // A saved clip edit is rendering: the video is about to change, so it cannot be accepted yet.
   if (liveRender(row.cut, new Date())) throw new Error(RENDERING_NOW);
   const cap = await capabilityOf(row, admin);
+  // Without local files a cut with cloud clips takes a voice-over and opening text through a cloud render.
+  if (!cap.local && hasCloudClips(row.cut)) {
+    const rendering = await acceptCloudCut(scope, ref, row, input, admin, ctx);
+    if (rendering) return rendering;
+  }
   if (input.voice && !cap.local) throw new Error(NEEDS_LOCAL.voice);
   if (!cap.local && input.hook !== (row.cut.hookBurned ?? "")) throw new Error(NEEDS_LOCAL.hook);
   if (input.voice && !input.audio) throw new Error("no recording received");

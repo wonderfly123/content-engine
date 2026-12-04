@@ -11,8 +11,8 @@ after every job.
   take 25 minutes, so the runner submits it and polls every 5 seconds instead of holding one long request.
 - `container/server.ts`: the HTTP server inside the container (Node + Debian ffmpeg). `container/jobs.ts` runs the
   two jobs; `container/exec.ts` runs ffmpeg with time limits.
-- `src/contract.ts` (jobs, validation, signing, callback body) and `src/plan.ts` (frame counts, crop, tonemap, audio plan,
-  every ffmpeg argument list): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
+- `src/contract.ts` (jobs, validation, signing, callback body), `src/plan.ts` (frame counts, crop, tonemap, audio plan,
+  every ffmpeg argument list) and `src/text.ts` (opening text: wrapping, line positions, drawtext filters): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
 - `test/local-e2e.ts`: the end-to-end check on this machine (below).
 
 This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wrangler, not `cf`.
@@ -27,6 +27,8 @@ This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wra
 { "kind":"render", "jobId":"<uuid>",
   "clips":[ { "url":"<https presigned GET of the ORIGINAL>", "in":<sec>, "dur":<source sec>, "speed":<number>, "cropX":<0..1|null>, "sound":<bool> } ... ],   // play order, 1..200
   "audio": { "url":"<https presigned GET of the cut's current video>" } | null,
+  "text": { "value":"<1..120 chars, \n = line break>", "seconds":<0.5..10>, "x":<10..90>, "y":<5..95> } | null,   // optional, absent = none
+  "voice": { "url":"<https presigned GET of an audio-only recording>" } | null,                                      // optional, absent = none
   "output": { "url":"<presigned PUT>", "contentType":"video/mp4" },
   "callbackUrl":"<https>" }
 ```
@@ -38,6 +40,20 @@ position from `cropX` (0.5 when null); rotation metadata is honoured. Audio: if 
 from 0, trimmed or padded with silence to the video length; shots with `sound:true` also contribute their own audio at their place
 in the timeline (tempo-corrected for speed between 0.5 and 2, omitted outside that), mixed over the bed with the bed lowered
 about 8 dB under them; with `audio` null and no sound shots, the file gets a silent AAC track.
+
+Opening text (`text`): shown from 0 until `seconds` into the cut (capped to the cut's length), burned into the shot encodes (no second
+encode, so the frame counts stay exact). `x` and `y` are the centre of the text block as a percentage of the frame width and height.
+The look is fixed: `#E3A838`, bold, centred lines, no outline, shadow or box, Nimbus Sans Bold (a free Helvetica Bold clone; the
+house font cannot ship in a Linux image), 76 px (7% of the width), line height 95 px (1.25), at most 950 px wide (88%), hard breaks at
+`\n`. `src/text.ts` wraps the words with Helvetica Bold's advance widths and draws one `drawtext` per line, reading the line from a file
+in the job's scratch folder (`textfile=`, `expansion=none`), so the text never enters a filter string. Validation: value 1 to 120
+characters after trimming, no control character but `\n`; seconds, x and y in the ranges above.
+
+Voice-over (`voice`): an audio-only recording (webm/opus, m4a/aac, ogg or wav) that plays from 0 of the cut, padded with silence or
+trimmed to the video length. As in `workers/editor/skill/scripts/mix.sh`, it gets a 90 Hz highpass and is evened out (loudnorm
+I=-15, TP=-1.5), the bed drops under it (sidechain compressor) and comes back up, then a limiter. With no bed it plays over silence;
+shots that keep their own sound are still mixed in at their places. A link without an audio stream fails the job before anything is
+cut: "The voice-over recording could not be read." or "The voice-over recording has no sound."
 
 `kind: "proxy"`: a small web-playable copy of one clip.
 
@@ -53,10 +69,12 @@ secret as the bearer token, as in the frames service). Body
 
 ```
 { "jobId","kind","ok":true,"seconds":<float>,"sizeBytes":<int>,"width":<int>,"height":<int>,"computeSeconds":<float wall time> }
+{ ...the same for kind "render", then "text":<bool>,"voice":<bool> }   // whether the opening text / the voice-over was really applied
 { "jobId","kind","ok":false,"error":"<one plain sentence>" }
 ```
 
-A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
+A render callback always carries `text` and `voice` (false when the job had none), so the app can tell a worker that applied them from an
+old deployed one that ignored the fields. Proxy callbacks do not have them. A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
 
 Answers: `202 { accepted: true, jobId }` once accepted, `400 { error: "<plain sentence>" }` for an invalid job (types, ranges, https-only
 links with no credentials, local names or bare IPs, 1 to 200 clips, total output at most 180 s, speed above 0 and at most 2000),
@@ -93,6 +111,10 @@ Worker side (`wrangler.jsonc`):
 - `RENDER_POOL_SIZE` (var, default 2): runners working at once; each runs at most one container and one job at a time.
 - `RENDER_INSTANCE` (var, default `standard-4`: 4 vCPU, 12 GiB, 20 GB disk).
 
+The image installs `fonts-urw-base35` for the opening text (`/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf`, `FONT_FILE` in
+`src/plan.ts`) and its build fails if that file is missing or ffmpeg has no `drawtext` filter. The container's optional
+`RENDER_FONT_FILE` names another bold font file (the local check on macOS uses it).
+
 The container has no secrets; it is started with Internet access because ffmpeg reads and writes presigned links.
 Its optional `RENDER_ALLOW_INSECURE=1` (accept http and local links) is for local checks only and is never set by the Worker.
 
@@ -111,7 +133,11 @@ Logs: Workers & Pages > Containers in the dashboard, or `npx wrangler tail nekte
 - `cd workers/render && npm run e2e` (or `node test/local-e2e.ts` with Node 23.6+): needs only local `ffmpeg` and `ffprobe`. Makes a
   4K 10-bit HEVC HLG clip, a vertical SDR clip with a tone, a sideways-stored clip and a bed, serves them with Range support, runs the real
   render and proxy jobs against those links with a local PUT sink and callback sink, and checks the results with ffprobe and a tone
-  analysis of the audio (about 30 seconds).
+  analysis of the audio (about 30 seconds). It also renders a cut with opening text and a voice-over (a 700 Hz tone in webm/opus) and checks
+  the exact frame count, yellow text pixels centred where asked inside the text window and none after it, the voice tone in the
+  output, and the callback's `text` and `voice` flags. It needs an ffmpeg with `drawtext` (Homebrew's has it) and, for the text,
+  `RENDER_FONT_FILE` set to a bold font file, e.g. `RENDER_FONT_FILE="/System/Library/Fonts/Supplemental/Arial Bold.ttf" npm run e2e`
+  (`E2E_FRAME_OUT=/path/frame.jpg` also saves a frame from inside the text window). Its source clips use ffmpeg 6 or newer options, so it does not run inside the Debian image.
 - `npm run typecheck` here (after `npm install`), and `docker build --platform linux/amd64 -t nekter-render .`.
 
 Not covered locally: the container inside Cloudflare (instance sizing, the Durable Object alarm and poll loop, the inactivity timeout),

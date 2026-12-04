@@ -31,7 +31,7 @@ describe("validateJob: render", () => {
   it("accepts the contract's job and keeps only its fields", () => {
     const v = validateJob(render({ extra: 1, clips: [{ url: URL1, in: 0, dur: 2, speed: 2000, cropX: null, sound: true, junk: 1 }] }));
     expect(v.ok && (v.job as RenderJob).clips[0]).toEqual({ url: URL1, in: 0, dur: 2, speed: 2000, cropX: null, sound: true });
-    expect(v.ok && Object.keys(v.job)).toEqual(["kind", "jobId", "clips", "audio", "output", "callbackUrl"]);
+    expect(v.ok && Object.keys(v.job)).toEqual(["kind", "jobId", "clips", "audio", "text", "voice", "output", "callbackUrl"]);
   });
 
   it("takes audio null or missing, and cropX or sound missing as null / false", () => {
@@ -97,6 +97,80 @@ describe("validateJob: render", () => {
   });
 });
 
+describe("validateJob: opening text and voice-over", () => {
+  const VOICE = "https://acct.r2.cloudflarestorage.com/b/ws/voice/v.webm?X-Amz-Signature=mno";
+  const text = (over: Record<string, unknown> = {}) => ({ value: "Hello", seconds: 3, x: 50, y: 40, ...over });
+  const job = (over: Record<string, unknown>) => {
+    const v = validateJob(render(over));
+    return v.ok ? (v.job as RenderJob) : null;
+  };
+
+  it("takes text and voice absent or null as none", () => {
+    for (const none of [undefined, null]) {
+      expect(job({ text: none, voice: none })).toMatchObject({ text: null, voice: null });
+    }
+    expect(job({})).toMatchObject({ text: null, voice: null });
+  });
+
+  it("keeps only the known text fields, with the value trimmed and line breaks kept", () => {
+    expect(job({ text: text({ value: "  Day one\nof the build  ", extra: 1 }) })?.text).toEqual({ value: "Day one\nof the build", seconds: 3, x: 50, y: 40 });
+    expect(job({ voice: { url: VOICE, extra: 1 } })?.voice).toEqual({ url: VOICE });
+  });
+
+  it("holds the value to 1 to 120 characters after trimming", () => {
+    expect(error(render({ text: text({ value: "" }) }))).toMatch(/"text.value".*1 to 120/);
+    expect(error(render({ text: text({ value: "  \n " }) }))).toMatch(/1 to 120/);
+    expect(error(render({ text: text({ value: 5 }) }))).toMatch(/1 to 120/);
+    expect(error(render({ text: text({ value: "x".repeat(121) }) }))).toMatch(/1 to 120/);
+    expect(error(render({ text: text({ value: "x".repeat(120) }) }))).toBeNull();
+    expect(error(render({ text: text({ value: `  ${"x".repeat(120)}  ` }) }))).toBeNull();
+    expect(error(render({ text: text({ value: "\u{1F600}".repeat(120) }) }))).toBeNull(); // counted in characters, not UTF-16 units
+  });
+
+  it("refuses control characters other than the line break", () => {
+    for (const bad of ["a\tb", "a\rb", "a\u0000b", "a\u001bb", "a\u007fb", "a\u0085b"]) expect(error(render({ text: text({ value: bad }) }))).toMatch(/control/);
+    expect(error(render({ text: text({ value: "a\nb\n\nc" }) }))).toBeNull();
+  });
+
+  it("holds seconds to 0.5 to 10, x to 10 to 90 and y to 5 to 95", () => {
+    const bad = (over: Record<string, unknown>) => error(render({ text: text(over) }));
+    expect(bad({ seconds: 0.49 })).toMatch(/"text.seconds"/);
+    expect(bad({ seconds: 10.01 })).toMatch(/"text.seconds"/);
+    expect(bad({ seconds: "3" })).toMatch(/"text.seconds"/);
+    expect(bad({ seconds: Infinity })).toMatch(/"text.seconds"/);
+    expect(bad({ seconds: 0.5 })).toBeNull();
+    expect(bad({ seconds: 10 })).toBeNull();
+    expect(bad({ x: 9.9 })).toMatch(/"text.x"/);
+    expect(bad({ x: 90.1 })).toMatch(/"text.x"/);
+    expect(bad({ x: undefined })).toMatch(/"text.x"/);
+    expect(bad({ x: 10 })).toBeNull();
+    expect(bad({ x: 90 })).toBeNull();
+    expect(bad({ y: 4.9 })).toMatch(/"text.y"/);
+    expect(bad({ y: 95.1 })).toMatch(/"text.y"/);
+    expect(bad({ y: NaN })).toMatch(/"text.y"/);
+    expect(bad({ y: 5 })).toBeNull();
+    expect(bad({ y: 95 })).toBeNull();
+    expect(error(render({ text: "Hello" }))).toMatch(/"text" must be an object/);
+    expect(error(render({ text: [] }))).toMatch(/"text" must be an object/);
+  });
+
+  it("checks the voice link like the other links", () => {
+    expect(error(render({ voice: { url: VOICE } }))).toBeNull();
+    expect(error(render({ voice: { url: "http://acct.r2.cloudflarestorage.com/v.webm" } }))).toMatch(/"voice.url"/);
+    expect(error(render({ voice: { url: "https://user:pw@acct.r2.cloudflarestorage.com/v.webm" } }))).toMatch(/"voice.url"/);
+    expect(error(render({ voice: { url: "https://localhost/v.webm" } }))).toMatch(/"voice.url"/);
+    expect(error(render({ voice: { url: "https://10.0.0.1/v.webm" } }))).toMatch(/"voice.url"/);
+    expect(error(render({ voice: { url: 5 } }))).toMatch(/"voice.url"/);
+    expect(error(render({ voice: {} }))).toMatch(/"voice.url"/);
+    expect(error(render({ voice: "x" }))).toMatch(/"voice.url"/);
+  });
+
+  it("leaves a proxy job alone", () => {
+    const v = validateJob(proxy({ text: text(), voice: { url: VOICE } }));
+    expect(v.ok && Object.keys(v.job)).toEqual(["kind", "jobId", "source", "output", "callbackUrl"]);
+  });
+});
+
 describe("validateJob: proxy", () => {
   it("accepts the contract's job", () => {
     const v = validateJob(proxy());
@@ -135,9 +209,16 @@ describe("secrets and the callback", () => {
 
   it("builds the contract's callback bodies in a fixed key order", () => {
     const job = { jobId: "11111111-1111-4111-8111-111111111111", kind: "render" as const };
-    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1658944, width: 1080, height: 1920, computeSeconds: 6.2 })).toBe(
-      '{"jobId":"11111111-1111-4111-8111-111111111111","kind":"render","ok":true,"seconds":5.2,"sizeBytes":1658944,"width":1080,"height":1920,"computeSeconds":6.2}',
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1658944, width: 1080, height: 1920, computeSeconds: 6.2, text: true, voice: false })).toBe(
+      '{"jobId":"11111111-1111-4111-8111-111111111111","kind":"render","ok":true,"seconds":5.2,"sizeBytes":1658944,"width":1080,"height":1920,"computeSeconds":6.2,"text":true,"voice":false}',
     );
+    // A result that does not say (an old container) reports neither as applied, so the app can tell.
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2 })).toMatch(/"computeSeconds":6.2,"text":false,"voice":false}$/);
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2, text: true, voice: true })).toMatch(/"text":true,"voice":true}$/);
+    expect(callbackBody({ ...job, kind: "proxy" }, { ok: true, seconds: 4, sizeBytes: 9, width: 960, height: 540, computeSeconds: 2, text: true, voice: true })).toBe(
+      '{"jobId":"11111111-1111-4111-8111-111111111111","kind":"proxy","ok":true,"seconds":4,"sizeBytes":9,"width":960,"height":540,"computeSeconds":2}',
+    );
+    expect(callbackBody(job, { ok: false, error: "The voice-over recording has no sound." })).toBe('{"jobId":"11111111-1111-4111-8111-111111111111","kind":"render","ok":false,"error":"The voice-over recording has no sound."}');
     expect(callbackBody({ ...job, kind: "proxy" }, { ok: false, error: "Clip 2 could not be read." })).toBe('{"jobId":"11111111-1111-4111-8111-111111111111","kind":"proxy","ok":false,"error":"Clip 2 could not be read."}');
   });
 
