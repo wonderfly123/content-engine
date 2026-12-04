@@ -108,7 +108,7 @@ describe("the access wrapper", () => {
     const tools = register([writeOrganic], fakeDeps({}));
     const res = await tools.get("write_post")!.run({ brand: "alpha", text: "hi" });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toBe("Write access to Organic social is turned off for this workspace. An owner can change it in Settings → Claude.");
+    expect(res.content[0].text).toBe("Write access to Organic social is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).");
     expect(writeOrganic.handler).not.toHaveBeenCalled();
   });
   it("runs a write tool once the workspace allows write", async () => {

@@ -65,7 +65,7 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: ADMIN_ONLY,
   },
 
-  // Claude's connector (Settings > Claude): the switches of the caller's own home workspace only.
+  // Claude's connector (Claude Code page): the switches of the caller's own home workspace only.
   { route: "app/api/workspace/mcp-access/route.ts", method: "GET", build: () => ({}), attackerMayPass: "names no workspace: reads the caller's own workspace's switches only" },
   {
     route: "app/api/workspace/mcp-access/route.ts",
