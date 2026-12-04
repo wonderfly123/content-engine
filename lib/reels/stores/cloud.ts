@@ -33,14 +33,18 @@ export const inScope = (scope: Pick<CutScope, "brandId" | "workspaceId">, ref: s
 
 const inReview = (scope: Pick<CutScope, "brandId" | "workspaceId">, ref: string): SQL => and(inScope(scope, ref), eq(reelCuts.status, "ready"))!;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** What a post on the calendar says about a scheduled cut: still scheduled, posted, or gone (taken off the calendar). */
 export type PostState = "scheduled" | "posted" | "gone";
 
 export async function postStates(brandId: string, postIds: string[], tx: Tx | typeof db = db): Promise<Map<string, PostState>> {
   const ids = [...new Set(postIds.filter(Boolean))];
   const out = new Map<string, PostState>(ids.map((id) => [id, "gone"]));
-  if (ids.length === 0) return out;
-  const rows = await tx.select({ id: posts.id, status: posts.status }).from(posts).where(and(inArray(posts.id, ids), eq(posts.brandId, brandId)));
+  // A post id copied by hand into review.json may not be a uuid: it names no post, so it reads as gone.
+  const valid = ids.filter((id) => UUID.test(id));
+  if (valid.length === 0) return out;
+  const rows = await tx.select({ id: posts.id, status: posts.status }).from(posts).where(and(inArray(posts.id, valid), eq(posts.brandId, brandId)));
   for (const r of rows) out.set(r.id, r.status === "published" ? "posted" : "scheduled");
   return out;
 }

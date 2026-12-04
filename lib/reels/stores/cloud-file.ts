@@ -51,6 +51,8 @@ export function replaceKey(
   const stillUsed = old && (which === "preview" ? cut.final === old : cut.preview === old);
   if (old && !stillUsed) history.push({ version: input.version, key: old, mediaId: oldMedia ?? null, replacedAt: now.toISOString() });
   if (which === "preview") {
+    // The finished file keeps the shared key: it takes over that key's media row too.
+    if (stillUsed && !cut.finalMediaId && cut.mediaId) cut.finalMediaId = cut.mediaId;
     cut.preview = key;
     cut.mediaId = mediaId;
   } else {

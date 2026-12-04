@@ -226,6 +226,8 @@ export function pullManifest(input: {
   const unpushed = (existing?.cuts ?? []).filter((c) => !rowIds.has(c.id) && !baseIds.has(c.id));
   const { cuts: _c, deleted: _d, job: _j, brand: _b, ...extra } = (existing ?? {}) as ReelManifest & Record<string, unknown>;
   const manifest: ReelManifest = { ...extra, job: input.job, brand: input.brand, cuts: [...ready.map(merge), ...unpushed] };
-  if (input.deleted.length) manifest.deleted = input.deleted.map(merge);
+  // Deleted rows, plus the file's own deleted entries that never had a row (kept so a delete can still be undone by hand).
+  const deleted = [...input.deleted.map(merge), ...(existing?.deleted ?? []).filter((c) => !rowIds.has(c.id))];
+  if (deleted.length) manifest.deleted = deleted;
   return { manifest, keptUnpushed: unpushed.map((c) => c.id) };
 }

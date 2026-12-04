@@ -1,5 +1,5 @@
 /**
- * The cloud store for uploaded cuts (lib/reels/stores/cloud.ts, cloud-review.ts) and their scheduling from R2
+ * The cloud store for uploaded cuts (lib/reels/stores/(cloud.ts, review.ts)) and their scheduling from R2
  * (lib/reels/schedule-cloud.ts, mirroring lib/editor/__tests__/schedule.test.ts). Every read and write is held to
  * the scope's brand and workspace; views carry no storage keys. In-memory database; R2 is mocked.
  */
@@ -23,7 +23,7 @@ vi.mock("@/lib/storage/r2", async () => ({ ...(await vi.importActual<typeof impo
 
 import { scheduleUploadedCut, unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
 import { getUploadedCut, listUploadedCuts, updateUploadedCut, uploadedMediaUrl } from "@/lib/reels/stores/cloud";
-import { acceptUploadedCut, deleteUploadedCut, patchUploadedCut } from "@/lib/reels/stores/cloud-review";
+import { acceptCut, deleteCut, patchCut } from "@/lib/reels/stores/review";
 
 let db: TestDb;
 let a: Seeded;
@@ -49,7 +49,7 @@ describe("reading", () => {
   it("lists only the scope's brand, with no storage keys, and finds nothing through another scope", async () => {
     const cuts = await listUploadedCuts(scopeOf(a));
     expect(cuts.map((c) => c.ref)).toEqual([ref]);
-    expect(cuts[0]).toMatchObject({ source: "uploaded", preview: "preview", final: "final", brand: "alpha", job: "alpha-job", id: "cut-1", version: 1 });
+    expect(cuts[0]).toMatchObject({ preview: "preview", final: "final", brand: "alpha", job: "alpha-job", id: "cut-1", version: 1 });
     expect(JSON.stringify(cuts)).not.toMatch(/ws\/|mediaId/);
     expect(await getUploadedCut(scopeOf(b), ref)).toBeNull();
     // Same brand id, wrong workspace: still nothing.
@@ -65,47 +65,47 @@ describe("reading", () => {
   });
 
   it("leaves deleted and unfinished rows out", async () => {
-    await deleteUploadedCut(scopeOf(a), ref);
+    await deleteCut(scopeOf(a), ref);
     expect(await listUploadedCuts(scopeOf(a))).toEqual([]);
     expect((await rowOf(ref)).status).toBe("deleted");
-    await expect(patchUploadedCut(scopeOf(a), ref, { action: "save_caption", caption: "x" })).rejects.toThrow("cut not found");
+    await expect(patchCut(scopeOf(a), ref, { action: "save_caption", caption: "x" }, false)).rejects.toThrow("cut not found");
   });
 });
 
 describe("reviewing", () => {
   it("Send back keeps adding notes; a note on a finished cut sends it back to the maker", async () => {
-    await patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "Shorter" });
-    await patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "Brighter" });
+    await patchCut(scopeOf(a), ref, { action: "request_changes", note: "Shorter" }, false);
+    await patchCut(scopeOf(a), ref, { action: "request_changes", note: "Brighter" }, false);
     expect((await rowOf(ref)).cut).toMatchObject({ note: "Shorter\nBrighter", changesRequested: true, stage: "cut_review" });
-    await patchUploadedCut(scopeOf(a), ref, { action: "remove_note", remove: { kind: "overall", index: 0, text: "Shorter" } });
+    await patchCut(scopeOf(a), ref, { action: "remove_note", remove: { kind: "overall", index: 0, text: "Shorter" } }, false);
     expect((await rowOf(ref)).cut.note).toBe("Brighter");
 
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
     expect((await rowOf(ref)).cut).toMatchObject({ stage: "final_review", note: "", changesRequested: false });
-    await patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "Swap the last shot" });
+    await patchCut(scopeOf(a), ref, { action: "request_changes", note: "Swap the last shot" }, false);
     expect((await rowOf(ref)).cut).toMatchObject({ stage: "editing", changesRequested: true });
   });
 
   it("Accept with a trim goes to the maker with the trim; without one, straight to Final review", async () => {
-    const trimmed = await acceptUploadedCut(scopeOf(a), ref, { keep: [{ from: 1, to: 8 }, { from: 10, to: 20 }], voice: false, hook: "" });
+    const trimmed = await acceptCut(scopeOf(a), ref, { keep: [{ from: 1, to: 8 }, { from: 10, to: 20 }], voice: false, hook: "", placement: null, audio: null }, false);
     expect(trimmed.stage).toBe("editing");
     expect((await rowOf(ref)).cut.edits).toEqual({ keep: [{ from: 1, to: 8 }, { from: 10, to: 20 }], seconds: 17 });
   });
 
   it("refuses what an uploaded cut cannot do", async () => {
-    await expect(acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: true, hook: "" })).rejects.toThrow(/voice-over/);
-    await expect(acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "Hello" })).rejects.toThrow(/Opening text/);
-    await expect(patchUploadedCut(scopeOf(a), ref, { action: "save_voice_script" })).rejects.toThrow(/voice-over/);
-    await expect(patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "x", clipNotes: [{}] })).rejects.toThrow(/pinned to clips/);
-    await expect(patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: " " })).rejects.toThrow(/say what should change/);
+    await expect(acceptCut(scopeOf(a), ref, { keep: null, voice: true, hook: "", placement: null, audio: null }, false)).rejects.toThrow(/voice-over/);
+    await expect(acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "Hello", placement: null, audio: null }, false)).rejects.toThrow(/Opening text/);
+    await expect(patchCut(scopeOf(a), ref, { action: "save_voice_script" }, false)).rejects.toThrow(/voice-over/);
+    await expect(patchCut(scopeOf(a), ref, { action: "request_changes", note: "x", clipNotes: [{ clip: 1, from: 0, to: 1, text: "x" }] }, false)).rejects.toThrow(/pinned to clips/);
+    await expect(patchCut(scopeOf(a), ref, { action: "request_changes", note: " " }, false)).rejects.toThrow(/say what should change/);
     expect((await rowOf(ref)).cut.stage).toBe("cut_review");
   });
 
   it("two saves at once both land (the row is locked for each)", async () => {
     await Promise.all([
-      patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "One" }),
-      patchUploadedCut(scopeOf(a), ref, { action: "request_changes", note: "Two" }),
-      patchUploadedCut(scopeOf(a), ref, { action: "save_caption", caption: "New caption" }),
+      patchCut(scopeOf(a), ref, { action: "request_changes", note: "One" }, false),
+      patchCut(scopeOf(a), ref, { action: "request_changes", note: "Two" }, false),
+      patchCut(scopeOf(a), ref, { action: "save_caption", caption: "New caption" }, false),
     ]);
     const cut = (await rowOf(ref)).cut;
     expect(cut.note?.split("\n").sort()).toEqual(["One", "Two"]);
@@ -113,8 +113,8 @@ describe("reviewing", () => {
   });
 
   it("only deletes a cut that is still in the first review", async () => {
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
-    await expect(deleteUploadedCut(scopeOf(a), ref)).rejects.toThrow(/not waiting for review/);
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
+    await expect(deleteCut(scopeOf(a), ref)).rejects.toThrow(/not waiting for review/);
   });
 });
 
@@ -124,7 +124,7 @@ describe("scheduleUploadedCut", () => {
   });
 
   it("puts it on the calendar as a Reel from R2, with its caption and cover, and the cut moves to scheduled", async () => {
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
     const key = (await rowOf(ref)).cut.final;
     const view = await scheduleUploadedCut(scopeOf(a), ref, approve);
     expect(view).toMatchObject({ stage: "scheduled", caption: "Go time", coverAt: 2, trial: "manual", scheduledFor: LATER.toISOString() });
@@ -144,7 +144,7 @@ describe("scheduleUploadedCut", () => {
   });
 
   it("refuses opening text, a time in the past, a cover past the end, and a brand without Instagram", async () => {
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
     await expect(scheduleUploadedCut(scopeOf(a), ref, { ...approve, hook: "Hi" })).rejects.toThrow(/Opening text/);
     await expect(scheduleUploadedCut(scopeOf(a), ref, { ...approve, when: new Date(Date.now() - 1000) })).rejects.toThrow(/in the past/);
     await expect(scheduleUploadedCut(scopeOf(a), ref, { ...approve, coverAt: 25 })).rejects.toThrow(/outside the video/);
@@ -154,13 +154,13 @@ describe("scheduleUploadedCut", () => {
   });
 
   it("never schedules another brand's cut", async () => {
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
     await expect(scheduleUploadedCut(scopeOf(b), ref, approve)).rejects.toThrow("cut not found");
     expect((await rowOf(ref)).cut.stage).toBe("final_review");
   });
 
   it("Unschedule takes the post off the calendar and the cut back to Final review", async () => {
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
     const { postId } = await scheduleUploadedCut(scopeOf(a), ref, approve);
     await expect(unscheduleUploadedCut(scopeOf(b), ref)).rejects.toThrow("cut not found");
     const back = await unscheduleUploadedCut(scopeOf(a), ref);
@@ -172,7 +172,7 @@ describe("scheduleUploadedCut", () => {
   });
 
   it("a post taken off the Calendar puts the cut back in Final review; a posted one shows as posted", async () => {
-    await acceptUploadedCut(scopeOf(a), ref, { keep: null, voice: false, hook: "" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
     const { postId } = await scheduleUploadedCut(scopeOf(a), ref, approve);
     await db.update(schema.posts).set({ status: "published" }).where(eq(schema.posts.id, postId!));
     expect((await listUploadedCuts(scopeOf(a)))[0].stage).toBe("posted");
