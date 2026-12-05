@@ -1,8 +1,8 @@
 /**
  * Sets a person up the first time they sign in: gives them their platform role and status, and a
  * place to work. Everyone is active at once. Someone with an open invite (see lib/auth/invites.ts)
- * joins the inviting workspace as staff and gets no workspace of their own; everyone else gets a
- * workspace of their own as owner. Safe to run on every sign-in; it only fills in what is missing.
+ * joins the inviting organization with the invited role and gets none of their own; everyone else gets an
+ * organization of their own as its organization admin. Safe to run on every sign-in; it only fills in what is missing.
  */
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -22,7 +22,7 @@ export interface SignedInUser {
 
 /** The slice of Supabase's admin API this needs (injected so tests need no Supabase). */
 export interface UserAdmin {
-  countActiveAdmins(): Promise<number>;
+  countActiveSupport(): Promise<number>;
   /** The person's app_metadata as stored right now (the token's copy can be older). */
   getAppMetadata(userId: string): Promise<Record<string, unknown>>;
   setAppMetadata(userId: string, appMetadata: Record<string, unknown>): Promise<void>;
@@ -32,7 +32,7 @@ function workspaceName(user: SignedInUser): string {
   const full = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
   const first = full.split(/\s+/)[0] || (user.email ?? "").split("@")[0] || "My";
   const name = first.charAt(0).toUpperCase() + first.slice(1);
-  return name === "My" ? "My workspace" : `${name}'s workspace`.slice(0, 80);
+  return name === "My" ? "My organization" : `${name}'s organization`.slice(0, 80);
 }
 
 /**
@@ -50,7 +50,7 @@ export async function ensureWorkspace(user: SignedInUser): Promise<boolean> {
       .limit(1);
     if (existing) return false;
     const [workspace] = await tx.insert(schema.workspaces).values({ name: workspaceName(user) }).returning({ id: schema.workspaces.id });
-    await tx.insert(schema.workspaceMembers).values({ workspaceId: workspace.id, userId: user.id, role: "owner" });
+    await tx.insert(schema.workspaceMembers).values({ workspaceId: workspace.id, userId: user.id, role: "organization_admin" });
     return true;
   });
 }
@@ -71,7 +71,7 @@ async function hasMembership(userId: string): Promise<boolean> {
 
 /**
  * Gives a first-time user their role and status; anyone who already has one is left exactly as they are.
- *  - the very first account ever: admin, active;
+ *  - the very first account ever: Nekter Support, active;
  *  - everyone else (including someone with no status who already belongs to a workspace): ordinary
  *    user, active;
  *  - someone marked "waiting" (an account from the short time sign-ups waited for approval) is let in
@@ -87,11 +87,12 @@ export async function ensureAccess(user: SignedInUser, admin: UserAdmin, already
     const fresh = await admin.getAppMetadata(user.id);
     const now = storedStatus(fresh);
     if (now && now !== "waiting") return { status: now, changed: false };
-    const first = alreadyMember ? { role: "user" as const, status: "active" as const } : initialAccess(await admin.countActiveAdmins());
+    const first = alreadyMember ? { role: "user" as const, status: "active" as const } : initialAccess(await admin.countActiveSupport());
     const { [WAITING_SINCE_KEY]: _since, ce_admins_emailed_at: _emailed, ...rest } = fresh;
     void _since;
     void _emailed;
-    const role = now === "waiting" && (fresh[ROLE_KEY] === "admin" || fresh[ROLE_KEY] === "user") ? fresh[ROLE_KEY] : first.role;
+    const keptRole = fresh[ROLE_KEY] === "user" ? "user" : fresh[ROLE_KEY] === "admin" || fresh[ROLE_KEY] === "support" ? "support" : null;
+    const role = now === "waiting" && keptRole ? keptRole : first.role;
     await admin.setAppMetadata(user.id, { ...rest, [ROLE_KEY]: role, [STATUS_KEY]: first.status });
     return { status: first.status, changed: true };
   });

@@ -7,6 +7,7 @@ import { Clapperboard, Film, Megaphone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/lib/stores/brand-store";
 
 export type Kind = "reel" | "story" | "campaign" | null;
 export type Channel = "sms" | "app";
@@ -40,6 +41,7 @@ export function NewThreadButtons({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<"reel" | "story" | "campaign" | null>(null);
+  const canEdit = useCan("edit", brandId);
 
   const start = async (kind: "reel" | "story" | "campaign") => {
     if (!brandId) return;
@@ -63,6 +65,9 @@ export function NewThreadButtons({
       setBusy(null);
     }
   };
+
+  // A Viewer cannot start a chat (the server refuses it).
+  if (!canEdit) return null;
 
   if (variant === "nav") {
     const items = [

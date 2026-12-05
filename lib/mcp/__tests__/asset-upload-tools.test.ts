@@ -71,9 +71,9 @@ const MB = 1024 ** 2;
 const ctx = (brandId: string, slug = brandId === brandA ? "up-a" : "up-b"): ToolContext => ({
   user: h.user as Access,
   workspaceId: a.workspaceId,
-  role: "owner",
+  role: "organization_admin",
   level: "write",
-  brand: { id: brandId, slug, name: "Brand", workspaceId: a.workspaceId, role: "owner" },
+  brand: { id: brandId, slug, name: "Brand", workspaceId: a.workspaceId, role: "organization_admin" },
 });
 type Started = { upload_ref?: string; part_count?: number; part_size?: number; lines?: Array<{ part: number; command: string }>; next_part?: number; status?: string; asset?: { id: string; title: string }; error?: string };
 const start = async (brandId: string, args: Record<string, unknown>) => (await startAssetUpload.handler({ filename: "IMG_0420.MOV", size_bytes: 3 * MB, md5: MD5, ...args }, ctx(brandId))) as Started;
@@ -192,8 +192,8 @@ describe("brand separation and the workspace switch", () => {
     for (const level of ["read", "off"] as const) {
       const deps: McpDeps = {
         requireUser: async () => h.user as Access,
-        requireWorkspace: async () => ({ workspaceId: a.workspaceId, role: "owner" }),
-        requireBrand: async () => ({ id: brandA, slug: "up-a", name: "A", workspaceId: a.workspaceId, role: "owner" }),
+        requireWorkspace: async () => ({ workspaceId: a.workspaceId, role: "organization_admin" }),
+        requireBrand: async () => ({ id: brandA, slug: "up-a", name: "A", workspaceId: a.workspaceId, role: "organization_admin" }),
         getMcpAccess: async () => ({ assets: level }) as never,
       };
       for (const tool of [startAssetUpload, getAssetUploadLinks, finishAssetUpload]) {

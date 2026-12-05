@@ -10,6 +10,7 @@ import { ThreadView } from "@/components/conversations/thread-view";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useCan } from "@/lib/stores/brand-store";
 
 interface OpenThread {
   id: string;
@@ -36,6 +37,7 @@ const TILES = [
  * progress. Opens the same conversation a text would, in a side panel.
  */
 export function StartVideo({ brandId }: { brandId: string }) {
+  const canEdit = useCan("edit", brandId);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState<"reel" | "story" | null>(null);
   const { data, refetch } = useQuery({ queryKey: ["conversations", "start", brandId], queryFn: () => fetchThreads(brandId) });
@@ -59,6 +61,9 @@ export function StartVideo({ brandId }: { brandId: string }) {
       setBusy(null);
     }
   };
+
+  // A Viewer cannot start a video (the server refuses it): the card is left out.
+  if (!canEdit) return null;
 
   return (
     <>

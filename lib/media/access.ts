@@ -1,7 +1,7 @@
 /**
  * Access to one media object by id. Media objects reach their workspace directly, so this sits
  * beside lib/auth/workspace.ts like requireConversation does: the signed-in caller (`requireUser`)
- * and their workspaces (`listMemberships`). An object outside the caller's workspaces, or one that
+ * and their workspaces (`callerMemberships`). An object outside the caller's workspaces, or one that
  * has been deleted, answers 404, the same as one that does not exist; so does one of a brand outside
  * the caller's brand list (one with no brand only if they uploaded it).
  *
@@ -10,10 +10,10 @@
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Access } from "@/lib/auth/access";
-import { AccessError, listMemberships, membershipReachesRecord, requireUser, type Membership } from "@/lib/auth/workspace";
+import { AccessError, callerMemberships, membershipReachesRecord, requireUser, type Membership } from "@/lib/auth/workspace";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
-import type { WorkspaceRole } from "@/lib/db/enums";
+import type { OrganizationRole } from "@/lib/auth/roles";
 import { isWorkspaceKey } from "@/lib/storage/keys";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,7 +24,7 @@ export type MediaRow = typeof schema.mediaObjects.$inferSelect;
 export interface MediaAccess {
   user: Access;
   workspaceId: string;
-  role: WorkspaceRole;
+  role: OrganizationRole;
   media: MediaRow;
 }
 
@@ -43,7 +43,7 @@ async function reachesMedia(membership: Membership, media: MediaRow, userId: str
 export async function requireMedia(id: unknown): Promise<MediaAccess> {
   const user = await requireUser();
   if (typeof id !== "string" || !UUID.test(id)) throw notFound();
-  const memberships = await listMemberships(user.userId);
+  const memberships = await callerMemberships(user);
   if (memberships.length === 0) throw notFound();
   const [media] = await db
     .select()

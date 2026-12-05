@@ -40,7 +40,7 @@ let b: Seeded;
 let clip: string;
 let other: string;
 const accessOf = (s: Seeded): BrandAccess => ({ workspaceId: s.workspaceId, brandId: s.brandId, userId: s.user.userId });
-const ctxOf = (s: Seeded): ToolContext => ({ user: s.user, workspaceId: s.workspaceId, role: "owner", level: "write", brand: { id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "owner" } });
+const ctxOf = (s: Seeded): ToolContext => ({ user: s.user, workspaceId: s.workspaceId, role: "organization_admin", level: "write", brand: { id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "organization_admin" } });
 const details = (over: Partial<StartUploadInput> = {}): StartUploadInput => ({ title: "Talk", seconds: 6, sizeBytes: 5000, mode: "music", job: "talk", cutId: "cut-a", hookOptions: ["Day one"], ...over });
 const rowOf = async (id: string) => (await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, id)))[0];
 async function libraryVideo(s: { workspaceId: string }, brandId: string): Promise<string> {

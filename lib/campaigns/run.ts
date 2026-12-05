@@ -8,6 +8,7 @@
  * Nothing starts the next item by itself: approving one only says what's next.
  */
 import { and, eq } from "drizzle-orm";
+import { atLeast, CANNOT_APPROVE } from "@/lib/auth/roles";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { describePostTime } from "@/lib/conversations/post-time";
 import type { ConversationRow } from "@/lib/conversations/store";
@@ -129,6 +130,8 @@ export async function approveCalendar(campaign: CampaignRow): Promise<void> {
  * item's plan date. An approved item that could not be scheduled is scheduled again here.
  */
 export async function approveItem(access: ConversationAccess, jobId?: string | null): Promise<{ ok: boolean; reply: string }> {
+  // Approving (and so scheduling) is a brand admin's, whoever asks: the button, a typed "yes", or the brainstorm.
+  if (!atLeast(access.role, "brand_admin")) return { ok: false, reply: CANNOT_APPROVE };
   const thread = access.conversation;
   const campaign = await campaignFor(thread);
   if (!campaign) return { ok: false, reply: CAMPAIGN_REPLIES.nothingToApprove };

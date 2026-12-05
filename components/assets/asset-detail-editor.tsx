@@ -20,7 +20,7 @@ import { PurgeDialog } from "./purge-dialog";
 import { AssetShotFields, type ShotValues } from "./asset-shot-fields";
 import { AssetTagFields } from "./asset-tag-fields";
 import { useVocabulary } from "./use-vocabulary";
-import { useIsBrandOwner } from "@/lib/stores/brand-store";
+import { useCan, useIsBrandAdmin } from "@/lib/stores/brand-store";
 
 interface Props {
   asset: AssetRow;
@@ -39,8 +39,10 @@ export function AssetDetailEditor({ asset, onSaved }: Props) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
-  // Deleting files for good is the workspace owner's (the server refuses staff either way).
-  const canDelete = useIsBrandOwner(asset.brandId);
+  // Deleting files for good is a brand admin's (the server refuses editors either way).
+  const canDelete = useIsBrandAdmin(asset.brandId);
+  // A Viewer sees the fields but cannot change them (the server refuses it either way).
+  const canEdit = useCan("edit", asset.brandId);
   const [label, setLabel] = useState(asset.label ?? "");
   const [description, setDescription] = useState(asset.description ?? "");
   const vocabulary = useVocabulary(asset.brandId);
@@ -100,6 +102,7 @@ export function AssetDetailEditor({ asset, onSaved }: Props) {
         void save();
       }}
     >
+      <fieldset disabled={!canEdit} className="m-0 min-w-0 space-y-4 border-0 p-0">
       <div className="space-y-1.5">
         <Label htmlFor="asset-title">Title</Label>
         <Input id="asset-title" value={label} maxLength={256} onChange={(e) => setLabel(e.target.value)} />
@@ -137,8 +140,9 @@ export function AssetDetailEditor({ asset, onSaved }: Props) {
         {newEvent && <p className="text-xs text-muted-foreground">No event has this name yet, so saving creates it.</p>}
         {eventName.trim() === "" && asset.eventName && <p className="text-xs text-muted-foreground">Saving takes this asset out of its event.</p>}
       </div>
+      </fieldset>
 
-      <div className="flex items-center gap-2">
+      {canEdit && <div className="flex items-center gap-2">
         <Button type="submit" disabled={saving || !dirty}>
           {saving ? "Saving…" : "Save"}
         </Button>
@@ -148,7 +152,7 @@ export function AssetDetailEditor({ asset, onSaved }: Props) {
             <Trash2 className="mr-1.5 h-4 w-4" aria-hidden /> Delete
           </Button>
         )}
-      </div>
+      </div>}
       {deleting && <PurgeDialog brandId={asset.brandId} assetIds={[asset.id]} onClose={() => setDeleting(false)} onStarted={() => router.push("/assets")} />}
     </form>
   );

@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, "../../..");
 
 /** `@/lib/db` or anything under it, except the type-only and enum modules. */
 const READS_DB = /from\s+["']@\/lib\/db(?:\/(?!types["']|enums["'])[^"']*)?["']/;
-const CHECKS = /\b(tryBrand|tryOwned|tryWorkspace|tryOwner|requireBrand|requireOwned|requireWorkspace|requireOwner|listBrandIds)\s*\(/;
+const CHECKS = /\b(tryBrand|tryBrandWrite|tryOwned|tryOwnedWrite|tryWorkspace|tryWorkspaceWrite|tryOrganizationAdmin|requireBrand|requireBrandAdmin|requireOwned|requireWorkspace|requireOrganizationAdmin|listBrandIds)\s*\(/;
 
 /**
  * Step components that make no check of their own because they take no id from the request: they

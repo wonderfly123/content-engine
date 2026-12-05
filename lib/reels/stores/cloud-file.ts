@@ -101,7 +101,7 @@ export async function pushLocalFile(scope: Pick<CutScope, "brandId" | "workspace
     const stamp = await stampOf(full);
     if (!stamp || stamp.size === 0) throw new Error(`the local ${which} file is missing`);
     const room = await storageRoom(row.workspaceId);
-    if (room.full || room.usedBytes + stamp.size > room.limitBytes) throw new Error("the workspace is out of storage for this file");
+    if (room.full || room.usedBytes + stamp.size > room.limitBytes) throw new Error("the organization is out of storage for this file");
     const key = buildReelCutKey({ workspaceId: row.workspaceId, rowId: row.id, version: row.version + 1 });
     await putObjectFile(key, full, "video/mp4");
     return await db.transaction(async (tx): Promise<CloudFileResult> => {

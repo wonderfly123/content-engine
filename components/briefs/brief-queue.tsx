@@ -19,7 +19,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { EmptyState } from "@/components/empty-state";
 import { BriefCard, type BriefRow } from "./brief-card";
 import { BriefForm } from "./brief-form";
@@ -51,6 +51,7 @@ export function BriefQueue({ channel }: BriefQueueProps) {
   const looksLikeUuid =
     typeof active?.id === "string" && /^[0-9a-f-]{36}$/i.test(active.id);
   const brandId = looksLikeUuid ? active!.id : undefined;
+  const canEdit = useCan("edit");
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["briefs", brandId, channel],
@@ -149,14 +150,16 @@ export function BriefQueue({ channel }: BriefQueueProps) {
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             Refresh
           </Button>
-          <Button
-            size="sm"
-            onClick={() => generateMore.mutate()}
-            disabled={!brandId || generateMore.isPending}
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            Generate more
-          </Button>
+          {canEdit && (
+            <Button
+              size="sm"
+              onClick={() => generateMore.mutate()}
+              disabled={!brandId || generateMore.isPending}
+            >
+              <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Generate more
+            </Button>
+          )}
         </div>
       </div>
 
@@ -179,12 +182,14 @@ export function BriefQueue({ channel }: BriefQueueProps) {
               title="No briefs to review"
               description="Generate a fresh batch or wait for Monday's cron."
               action={
-                <Button
-                  onClick={() => generateMore.mutate()}
-                  disabled={!brandId}
-                >
-                  Generate briefs now
-                </Button>
+                canEdit ? (
+                  <Button
+                    onClick={() => generateMore.mutate()}
+                    disabled={!brandId}
+                  >
+                    Generate briefs now
+                  </Button>
+                ) : undefined
               }
             />
           )}

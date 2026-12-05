@@ -15,9 +15,9 @@ export async function getAccess(): Promise<Access | null> {
   return accessFromClaims(data?.claims as Record<string, unknown> | undefined);
 }
 
-/** Throws unless the caller is an active admin. The middleware already enforces this; routes re-check. */
-export async function requireAdmin(): Promise<Access> {
+/** Throws unless the caller is active Nekter Support. The middleware already enforces this; routes re-check. */
+export async function requireSupport(): Promise<Access> {
   const access = await getAccess();
-  if (!access || access.status !== "active" || access.role !== "admin") throw new Error("Admins only.");
+  if (!access || access.status !== "active" || access.role !== "support") throw new Error("Nekter Support only.");
   return access;
 }

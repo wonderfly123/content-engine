@@ -42,7 +42,7 @@ beforeEach(async () => {
   const names = (await tableNames(db)).map((n) => `"${n}"`).join(", ");
   await db.execute(sql.raw(`truncate table ${names} cascade`));
   a = await seedWorkspace(db, "Alpha", "00000000-0000-4000-8000-00000000000a");
-  state.current = { ...a.user, role: "admin" } satisfies Access;
+  state.current = { ...a.user, role: "support" } satisfies Access;
   jobs = await useJobsDir("reels-changes-");
 });
 afterEach(async () => {

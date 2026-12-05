@@ -119,7 +119,7 @@ async function requireChatsOn(brandId: string): Promise<void> {
     await requireChats({ brandId });
   } catch (err) {
     if (err instanceof AccessError && err.message === CHATS_DISABLED) {
-      throw refuse("Chats are turned off for this brand, so there is nowhere to review an uploaded cut. Ask an owner to turn Chats on for the brand, then try again.");
+      throw refuse("Chats are turned off for this brand, so there is nowhere to review an uploaded cut. Ask an organization admin to turn Chats on for the brand, then try again.");
     }
     throw err;
   }
@@ -134,7 +134,7 @@ export async function startExternalCut(access: BrandAccess, input: StartExternal
 
   const room = await storageRoom(access.workspaceId);
   if (room.full || room.usedBytes + declared.sizeBytes > room.limitBytes) {
-    throw refuse("This workspace is out of storage for a file this size. Archive or delete files in the app, then try again.");
+    throw refuse("This organization is out of storage for a file this size. Archive or delete files in the app, then try again.");
   }
 
   const jobId = randomUUID();

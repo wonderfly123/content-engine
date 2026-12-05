@@ -17,14 +17,14 @@ class AccessError extends Error {
   }
 }
 
-const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active" };
-const brandA: ResolvedBrand = { id: "b1", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "owner" };
-const brandB: ResolvedBrand = { id: "b2", slug: "beta", name: "Beta", workspaceId: "w2", role: "staff" };
+const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active", flags: [] };
+const brandA: ResolvedBrand = { id: "b1", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "organization_admin" };
+const brandB: ResolvedBrand = { id: "b2", slug: "beta", name: "Beta", workspaceId: "w2", role: "editor" };
 
 function fakeDeps(switches: Record<string, Partial<McpAccess>>): McpDeps {
   return {
     requireUser: async () => caller,
-    requireWorkspace: async () => ({ workspaceId: "w1", role: "owner" }),
+    requireWorkspace: async () => ({ workspaceId: "w1", role: "organization_admin" }),
     requireBrand: async (ref) => {
       const found = [brandA, brandB].find((b) => b.slug === ref || b.id === ref);
       if (!found) throw new AccessError(404, "Not found.");
@@ -104,11 +104,11 @@ describe("the access wrapper", () => {
     expect(res.isError).toBeUndefined();
     expect(parse(res)).toEqual({ brand: "alpha", level: "read" });
   });
-  it("refuses a write tool at read, with the owner message, and never runs it", async () => {
+  it("refuses a write tool at read, with the organization admin message, and never runs it", async () => {
     const tools = register([writeOrganic], fakeDeps({}));
     const res = await tools.get("write_post")!.run({ brand: "alpha", text: "hi" });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toBe("Write access to Organic social is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).");
+    expect(res.content[0].text).toBe("Write access to Organic social is turned off for this organization. An organization admin can change it on the Claude connector page in Nekter (What Claude can do).");
     expect(writeOrganic.handler).not.toHaveBeenCalled();
   });
   it("runs a write tool once the workspace allows write", async () => {

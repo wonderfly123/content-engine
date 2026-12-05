@@ -3,7 +3,7 @@
  *
  *   SKILL.md          the local skill (workers/editor/local/SKILL.md)
  *   first-run.md, ... the local skill's other files (every other .md in workers/editor/local)
- *   guide/<path>      the cloud editor's guide: the current text of every editable file (Admin > Editor skill)
+ *   guide/<path>      the cloud editor's guide: the current text of every editable file (Support > Editor steps)
  *   scripts/<name>    the editing scripts, executable: the cloud editor's, plus the ones only this skill has
  *                     (workers/editor/local/scripts, e.g. media-drive.sh)
  *

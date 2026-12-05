@@ -3,7 +3,7 @@
  * and the rule for who gets sent into it.
  *
  *  1 Welcome          your name and the brand's name (creates the draft brand)
- *  2 Connect Claude   the workspace's own Anthropic key (skipped when one already works, or Nekter covers the research)
+ *  2 AI keys          the organization's own Anthropic key (skipped when one already works, or Nekter covers the research)
  *  3 About            website, Instagram handle, one sentence, optional captions
  *  4 Research         Claude reads the site and searches for the brand, in the background
  *  5 Review           edit the drafted profile and brand facts
@@ -17,7 +17,7 @@ export const FLOW_VERSION = 3;
 
 export const FLOW_STEPS = [
   { n: 1, label: "Welcome" },
-  { n: 2, label: "Connect Claude" },
+  { n: 2, label: "AI keys" },
   { n: 3, label: "About" },
   { n: 4, label: "Research" },
   { n: 5, label: "Review" },
@@ -88,7 +88,7 @@ export function resumeStep(state: FlowState): number {
 }
 
 /**
- * Whether step 2 (Connect Claude) is skipped: the workspace's own key works, or Nekter's platform key covers the
+ * Whether step 2 (AI keys) is skipped: the organization's own key works, or Nekter's platform key covers the
  * brand research for it (lib/credentials/platform.ts). With neither, step 2 stays and asks for a key as before.
  */
 export function skipConnectStep(input: { keyWorks: boolean; platformCoversResearch: boolean }): boolean {

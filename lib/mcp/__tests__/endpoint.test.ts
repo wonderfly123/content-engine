@@ -21,7 +21,7 @@ const call = (body: unknown, headers: Record<string, string> = {}) =>
     body: JSON.stringify(body),
   });
 const endpoint = withMcpBearer(handleMcpRequest);
-const active: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active", clientId: "client-1" };
+const active: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active", flags: [], clientId: "client-1" };
 
 beforeEach(() => {
   state.access = null;

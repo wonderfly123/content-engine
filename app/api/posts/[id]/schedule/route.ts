@@ -18,7 +18,7 @@ import { db } from "@/lib/db";
 import { drafts, posts } from "@/lib/db/schema";
 import { assertDraftTransition } from "@/lib/pipelines/state";
 import { recordEvent } from "@/lib/pipelines/events";
-import { guard, requireOwned } from "@/lib/auth/workspace";
+import { guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 
@@ -49,7 +49,8 @@ export const POST = guard(async (req: NextRequest, ctx: RouteContext) => {
     );
   }
 
-  const access = await requireOwned(drafts, draftId);
+  // Scheduling a post is a brand admin's (403 for editors).
+  const access = await requireOwnedBrandAdmin(drafts, draftId);
   const mine = and(eq(drafts.id, draftId), eq(drafts.brandId, access.brandId));
   const draftRows = await db
     .select({

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { drafts, events } from "@/lib/db/schema";
 import { assertDraftTransition } from "@/lib/pipelines/state";
-import { guard, requireOwned } from "@/lib/auth/workspace";
+import { guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 
@@ -23,7 +23,8 @@ export const POST = guard(async (
   if (!idSchema.safeParse(id).success) {
     return NextResponse.json({ error: "invalid_id" }, { status: 400 });
   }
-  const access = await requireOwned(drafts, id);
+  // Approving is a brand admin's (403 for editors); editing and rejecting stay an editor's.
+  const access = await requireOwnedBrandAdmin(drafts, id);
   const mine = and(eq(drafts.id, id), eq(drafts.brandId, access.brandId));
   const [row] = await db
     .select({ status: drafts.status })

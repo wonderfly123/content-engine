@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EventEditDialog } from "@/components/assets/event-edit-dialog";
 import { useAssetEvents, type AssetEvent } from "@/components/assets/event-types";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { EVENT_TYPE_LABEL, RIGHTS_LABEL, labelOf, monthLabel } from "../filters";
 
 export default function AssetEventsPage() {
@@ -24,6 +24,8 @@ function EventsList() {
   const brand = useBrandStore((s) => s.active);
   const brandsLoaded = useBrandStore((s) => s.loaded);
   const events = useAssetEvents(brand?.id);
+  // A Viewer sees the events but cannot edit them.
+  const canEdit = useCan("edit");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<AssetEvent | null>(null);
 
@@ -31,8 +33,8 @@ function EventsList() {
   const editId = useSearchParams().get("edit");
   useEffect(() => {
     const target = editId ? events.data?.find((e) => e.id === editId) : null;
-    if (target) setEditing(target);
-  }, [editId, events.data]);
+    if (target && canEdit) setEditing(target);
+  }, [editId, events.data, canEdit]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -81,9 +83,11 @@ function EventsList() {
               <Link href={`/assets?eventId=${e.id}`} className="text-sm tabular-nums hover:underline" aria-label={`View ${e.assetCount} assets of ${e.name}`}>
                 {e.assetCount.toLocaleString("en-US")} {e.assetCount === 1 ? "asset" : "assets"}
               </Link>
-              <Button variant="outline" size="sm" onClick={() => setEditing(e)} aria-label={`Edit ${e.name}`}>
-                <Pencil className="mr-1 h-3.5 w-3.5" aria-hidden /> Edit
-              </Button>
+              {canEdit && (
+                <Button variant="outline" size="sm" onClick={() => setEditing(e)} aria-label={`Edit ${e.name}`}>
+                  <Pencil className="mr-1 h-3.5 w-3.5" aria-hidden /> Edit
+                </Button>
+              )}
             </li>
           ))}
         </ul>

@@ -116,7 +116,7 @@ export const getEditorSetup = defineTool({
   title: "Set up local video editing",
   description:
     "How to install the nekter-editor skill and the video tools it needs on the user's own computer: a download link (15 minutes), the install commands, and each dependency with a check and install commands. " +
-    "`media_drive` is null when the media drive is not available for this workspace. " +
+    "`media_drive` is null when the media drive is not available for this organization. " +
     "Ask the user before installing any software. If the download answers 403, call this again for a fresh link.",
   feature: "reels",
   mode: "read",

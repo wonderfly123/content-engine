@@ -6,11 +6,13 @@ import { Check, Maximize2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { hookStyleOf, sameHookStyle, type HookStyle } from "@/lib/reels/text-style";
+import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step";
 import { ClipEditor } from "./clip-editor";
@@ -63,6 +65,8 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  */
 export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const local = cut.local;
+  // A Viewer watches the cut: no editing, voice-over, notes, accepting or deleting (the server refuses them either way).
+  const canEdit = useCan("edit");
   // Voice-over and opening text: from the local files, or rendered in the cloud for a cut with its library clip list.
   const extras = local || cut.cloudExtras;
   const cloud = !local && cut.cloudExtras;
@@ -182,7 +186,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
             <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} onMoveY={(y) => captions.set({ style: { ...captions.style, y } })} onMoveDone={captions.saveQuietly} />
           )}
         </Player>
-        {cut.clips ? (
+        {!canEdit ? null : cut.clips ? (
           <>
             {cut.rendering ? (
               <p className="rounded-md border border-dashed p-2 text-sm text-muted-foreground" role="status">Rendering the new video. It shows here when it is ready, usually in a few minutes.</p>
@@ -207,6 +211,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       </>
     }>
       <RequestedChanges cut={cut} />
+      {!canEdit ? <p className="text-sm text-muted-foreground">{VIEWER_READ_ONLY}</p> : <>
       <Step n={1} title="Watch and edit">
         <p className="text-xs text-muted-foreground">{cut.clips ? "Use Edit clips under the video to change any clip. Skip this if the cut is good as it is." : "Trim the start or end, or cut a section out, with the buttons under the video. Skip this if the cut is good as it is."}</p>
       </Step>
@@ -258,6 +263,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
           <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />Delete cut
         </Button>
       )}
+      </>}
     </Split>
   );
 }

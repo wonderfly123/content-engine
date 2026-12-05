@@ -9,6 +9,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { atLeast, CANNOT_APPROVE } from "@/lib/auth/roles";
 import { handleInbound } from "@/lib/conversations/handle";
 import { parsePostTime } from "@/lib/conversations/post-time";
 import { addMessage } from "@/lib/conversations/store";
@@ -35,6 +36,8 @@ export const POST = withWatchLink(async (req: NextRequest, access) => {
   const said = (body: string) => addMessage({ conversationId: thread.id, direction: "in", channel: "sms", body, authorUserId: access.user.userId });
   const answer = (body: string) => addMessage({ conversationId: thread.id, direction: "out", channel: "sms", body });
   const a = parsed.data;
+  // Approving, scheduling and unscheduling are a brand admin's, link or not: the link carries the role of the person it was made for.
+  if (a.action !== "changes" && !atLeast(access.role, "brand_admin")) return NextResponse.json({ error: CANNOT_APPROVE }, { status: 403 });
 
   if (a.action === "approve") {
     if (!(await approveCut(thread.id))) return NextResponse.json({ error: "There's no cut waiting for approval." }, { status: 409 });

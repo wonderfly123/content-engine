@@ -14,9 +14,9 @@ import type { ToolContext } from "../run-tool";
 import { limitMessage, refundUsage, takeUsage, type UsageKind } from "../usage";
 
 export const NOT_CONNECTED =
-  "Epidemic Sound is not connected for this workspace. An owner can connect it in Settings → Integrations; use the brand's saved music for now.";
+  "Epidemic Sound is not connected for this organization. An organization admin can connect it in Settings → Integrations; use the brand's saved music for now.";
 export const KEY_FAILING =
-  "This workspace's Epidemic Sound key was not accepted the last time it was checked. An owner can replace it in Settings → Integrations; use the brand's saved music for now.";
+  "This organization's Epidemic Sound key was not accepted the last time it was checked. An organization admin can replace it in Settings → Integrations; use the brand's saved music for now.";
 
 /** What the tools need from outside; tests pass fakes. */
 export interface MusicDeps {
@@ -65,7 +65,7 @@ export function createMusicTools(deps: MusicDeps = realMusicDeps) {
     name: "search_music",
     title: "Search Epidemic Sound",
     description:
-      "Searches the workspace's own Epidemic Sound account for music (mood, genre, feel in a few plain words). Returns up to 10 tracks " +
+      "Searches the organization's own Epidemic Sound account for music (mood, genre, feel in a few plain words). Returns up to 10 tracks " +
       "(id, title, artist, bpm, seconds, tags) and how many searches you have left today. Pick one, then call get_music_download with its id.",
     feature: "reels",
     mode: "read",

@@ -85,7 +85,7 @@ export interface EditorJobRequest {
   model: string;
   callbackUrl: string;
   /**
-   * The current version of every editable skill file (Admin > Editor skill), written over the
+   * The current version of every editable skill file (Support > Editor steps), written over the
    * worker's baked copy for this job. Left out if they can't be read; the worker then uses its own.
    * When the brand has its own editor style (Settings > Editor style), it rides along as `style.md`
    * and SKILL.md gets a pointer to it; a brand that changed nothing gets exactly the platform files.

@@ -1,8 +1,8 @@
 /**
  * /api/brands/[id]
  *   GET   → fetch one brand (used by onboarding wizard step components)
- *   PATCH → light updates (status, description, name, slug); renaming and changing status are
- *           the workspace owner's (403 for staff)
+ *   PATCH → light updates (status, description, name, slug); renaming, the slug and status are
+ *           a brand admin's (403 for editors)
  *
  * Mutations that affect wizard state should prefer the server actions in
  * `app/onboarding/[brandId]/actions.ts` since those write `events` rows.
@@ -13,7 +13,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { brands, events } from "@/lib/db/schema";
-import { AccessError, guard, OWNER_ONLY, requireBrand } from "@/lib/auth/workspace";
+import { atLeast } from "@/lib/auth/roles";
+import { AccessError, BRAND_ADMIN_ONLY, guard, requireBrand } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 
@@ -85,8 +86,8 @@ export const PATCH = guard(async (
     return NextResponse.json({ error: "No fields to update" }, { status: 400 });
   }
   const access = await requireBrand(idParse.data);
-  const ownerOnly = parsed.data.name !== undefined || parsed.data.slug !== undefined || parsed.data.status !== undefined;
-  if (ownerOnly && access.role !== "owner") throw new AccessError(403, OWNER_ONLY);
+  const settingsChange = parsed.data.name !== undefined || parsed.data.slug !== undefined || parsed.data.status !== undefined;
+  if (settingsChange && !atLeast(access.role, "brand_admin")) throw new AccessError(403, BRAND_ADMIN_ONLY);
 
   try {
     const [prev] = await db

@@ -8,7 +8,7 @@ The editor worker's job contract, without Modal or the Agent SDK, so it runs (an
 - `sign`: hex HMAC-SHA256 of the raw callback body (same scheme as workers/optimize).
 - `bash_denial` / `path_denial`: the guards the PreToolUse hook applies inside the workspace.
 - `build_prompt` / `job_brief`: what the agent is told (no URLs, no key).
-- `valid_skill_files` / `write_skill_files`: the job's optional edited skill markdown (Admin > Editor skill),
+- `valid_skill_files` / `write_skill_files`: the job's optional edited skill markdown (Support > Editor steps),
   written over the baked copy in that job's .claude/skills/<name>/.
 - `valid_tracks` / `music_filenames`: the job's music library and its safe, unique music/ filenames.
 - `epidemicSoundApiKey` (optional): the brand's own Epidemic Sound account. With it the agent gets two tools to

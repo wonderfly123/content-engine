@@ -118,6 +118,7 @@ vi.mock("@/lib/auth/workspace", () => ({
   guard: <A extends unknown[]>(handler: (...args: A) => unknown) => handler,
   requireBrand: async (brandId: string) => ({ brandId }),
   requireOwned: async () => ({ brandId: "11111111-1111-1111-1111-111111111111" }),
+  requireOwnedBrandAdmin: async () => ({ brandId: "11111111-1111-1111-1111-111111111111" }),
   listBrandIds: async () => ["11111111-1111-1111-1111-111111111111"],
 }));
 

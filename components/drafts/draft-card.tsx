@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Check, ExternalLink, Image as ImageIcon, X } from "lucide-react";
+import { ApprovalNote } from "@/components/layout/approval-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { useCan } from "@/lib/stores/brand-store";
 import { ScheduleButton } from "./schedule-button";
 
 export interface DraftRow {
@@ -56,6 +58,8 @@ export function DraftCard({
     draft.status === "pending_review" || draft.status === "edited";
   const needsAssets = draft.status === "awaiting_assets";
   const readyToSchedule = draft.status === "awaiting_final_review";
+  const canApprove = useCan("approve", draft.brandId);
+  const canEdit = useCan("edit", draft.brandId);
 
   return (
     <Card>
@@ -92,28 +96,34 @@ export function DraftCard({
           </Button>
           {reviewable && (
             <>
-              <Button
-                size="sm"
-                onClick={() => onApprove?.(draft)}
-                disabled={busy}
-                aria-label="Approve draft"
-              >
-                <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                Approve
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => onReject?.(draft)}
-                disabled={busy}
-                aria-label="Reject draft"
-              >
-                <X className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                Reject
-              </Button>
+              {canApprove ? (
+                <Button
+                  size="sm"
+                  onClick={() => onApprove?.(draft)}
+                  disabled={busy}
+                  aria-label="Approve draft"
+                >
+                  <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Approve
+                </Button>
+              ) : (
+                <ApprovalNote />
+              )}
+              {canEdit && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onReject?.(draft)}
+                  disabled={busy}
+                  aria-label="Reject draft"
+                >
+                  <X className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Reject
+                </Button>
+              )}
             </>
           )}
-          {needsAssets && (
+          {needsAssets && canEdit && (
             <Button
               size="sm"
               variant="outline"
@@ -125,13 +135,16 @@ export function DraftCard({
               Attach asset
             </Button>
           )}
-          {readyToSchedule && (
-            <ScheduleButton
-              draftId={draft.id}
-              disabled={busy}
-              onScheduled={onScheduled}
-            />
-          )}
+          {readyToSchedule &&
+            (canApprove ? (
+              <ScheduleButton
+                draftId={draft.id}
+                disabled={busy}
+                onScheduled={onScheduled}
+              />
+            ) : (
+              <ApprovalNote />
+            ))}
         </div>
       </CardContent>
     </Card>

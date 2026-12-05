@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Connect Claude · Nekter" };
+export const metadata = { title: "Claude connector · Nekter" };
 export const dynamic = "force-dynamic";
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -52,7 +52,7 @@ export default async function ConsentPage({ searchParams }: { searchParams: Prom
         </p>
       </div>
       <p className="text-sm">
-        {clientName} will be able to use Nekter as you, within the limits your workspace owner sets on the Claude Code page.
+        {clientName} will be able to use Nekter as you, within the limits your organization admin sets on the Claude connector page and your own role.
       </p>
       {returnsTo && <p className="text-xs text-muted-foreground">After you choose, you&apos;ll go back to {returnsTo}.</p>}
       {failed && (

@@ -30,6 +30,7 @@ export const startAssetUpload = defineTool({
     "Otherwise returns shell lines to run, then call finish_asset_upload.",
   feature: "assets",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     filename: z.string().trim().min(1).max(255).describe("The file's name with its extension (jpg, png, heic, mov, mp4 ...)."),
@@ -66,6 +67,7 @@ export const getAssetUploadLinks = defineTool({
   description: `Shell lines for the next ${LINKS_PER_CALL} parts of a large file opened with start_asset_upload (from from_part on), or fresh lines for parts finish_asset_upload said are missing.`,
   feature: "assets",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     upload_ref: REF,
@@ -87,6 +89,7 @@ export const finishAssetUpload = defineTool({
     "Lists any parts that did not arrive. Safe to call again.",
   feature: "assets",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: { upload_ref: REF },
   handler: async (args, ctx) => {

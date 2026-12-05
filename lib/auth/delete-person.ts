@@ -1,5 +1,5 @@
 /**
- * Deleting a person for good (Admin > People). Two steps on purpose: they must be Disabled first.
+ * Deleting a person for good (Support > All people). Two steps on purpose: they must be Disabled first.
  *
  * What goes, in this order:
  *  1. Workspaces they alone own. An empty one (no brands, no uploads, conversations or edits) is
@@ -21,6 +21,7 @@ import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { storedStatus } from "./access";
 import { lockWorkspace, MemberError } from "./members";
+import { normalizeRole } from "./roles";
 import type { SignedInUser } from "./provision";
 
 const { brands, conversations, editorJobs, campaigns, mediaObjects, memberPhoneBrands, memberPhones, workspaceInvites, workspaceMembers, workspaces } = schema;
@@ -77,21 +78,21 @@ async function removeFromDatabase(userId: string, name: string, now: Date): Prom
 
     const toDelete: string[] = [];
     for (const m of mine) {
-      if (m.role !== "owner") continue;
+      if (normalizeRole(m.role) !== "organization_admin") continue;
       const others = await tx
         .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
         .from(workspaceMembers)
         .where(and(eq(workspaceMembers.workspaceId, m.workspaceId), sql`${workspaceMembers.userId} <> ${userId}`));
-      if (others.some((o) => o.role === "owner")) continue; // someone else still owns it: they just leave
+      if (others.some((o) => normalizeRole(o.role) === "organization_admin")) continue; // someone else still owns it: they just leave
       if (others.length > 0) {
-        throw new MemberError(409, `${name} is the only owner of ${m.workspaceName}, which other people still use. Make someone else an owner or remove them first, or keep this account disabled.`);
+        throw new MemberError(409, `${name} is the only organization admin of ${m.workspaceName}, which other people still use. Make someone else an organization admin or remove them first, or keep this account disabled.`);
       }
       const owned = await tx.select({ name: brands.name }).from(brands).where(eq(brands.workspaceId, m.workspaceId)).orderBy(asc(brands.createdAt));
       if (owned.length > 0) {
-        throw new MemberError(409, `${name}'s workspace still has brands (${nameList(owned.map((b) => b.name))}). Remove the brands or keep this account disabled.`);
+        throw new MemberError(409, `${name}'s organization still has brands (${nameList(owned.map((b) => b.name))}). Remove the brands or keep this account disabled.`);
       }
       if (await hasContent(tx, m.workspaceId)) {
-        throw new MemberError(409, `${name}'s workspace still has uploads, conversations or edits. Remove them or keep this account disabled.`);
+        throw new MemberError(409, `${name}'s organization still has uploads, conversations or edits. Remove them or keep this account disabled.`);
       }
       toDelete.push(m.workspaceId);
     }

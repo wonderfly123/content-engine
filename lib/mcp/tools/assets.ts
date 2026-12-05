@@ -169,6 +169,7 @@ export const updateAsset = defineTool({
     "Changes an asset's title, description, notes, tags or star. Tags are replaced as a whole list, so send the full list you want. Cannot delete, archive or move an asset.",
   feature: "assets",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     assetId: idArg("asset"),

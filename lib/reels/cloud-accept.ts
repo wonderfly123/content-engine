@@ -63,7 +63,7 @@ export async function startVoiceUpload(scope: CutScope, ref: string, input: { co
   if (!row) throw new Error("cut not found");
   refuseExtras(row.cut, new Date());
   const room = await storageRoom(row.workspaceId);
-  if (room.full || room.usedBytes + input.sizeBytes > room.limitBytes) throw new Error("This workspace is out of storage, so the recording cannot be kept. Archive or delete files, then try again.");
+  if (room.full || room.usedBytes + input.sizeBytes > room.limitBytes) throw new Error("This organization is out of storage, so the recording cannot be kept. Archive or delete files, then try again.");
 
   const key = buildReelVoiceKey({ workspaceId: row.workspaceId, rowId: row.id, version: row.version, contentType });
   // The link first: a storage problem refuses before anything is recorded.

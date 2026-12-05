@@ -36,6 +36,7 @@ export const startCarouselUpload = defineTool({
     `Limits: JPEG only, at most ${MAX_SLIDES} pictures, each at most ${MAX_SLIDE_BYTES / (1024 * 1024)} MB, all the same size and between 4:5 and 1.91:1. Nothing is visible in the app until finish_carousel_upload succeeds.`,
   feature: "reels",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     title: z.string().min(1).max(200).describe("What the reviewer sees as the piece's name."),
@@ -80,6 +81,7 @@ export const finishCarouselUpload = defineTool({
     "nothing is saved unless all of that passes. Then it puts the piece on Review and edit (replacing the earlier version of the same piece), never approved or posted, and returns the link to share. Safe to call again.",
   feature: "reels",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: { cut_ref: UUID.describe("From start_carousel_upload.") },
   handler: async (args, ctx) => {

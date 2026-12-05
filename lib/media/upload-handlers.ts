@@ -66,7 +66,7 @@ export async function startUpload(req: NextRequest, access: ConversationAccess):
   if (room.usedBytes + size > room.limitBytes) {
     const left = Math.max(0, room.limitBytes - room.usedBytes);
     return NextResponse.json(
-      { ...storageFullBody(room), message: `${filename} is ${formatBytes(size)}, and this workspace has ${formatBytes(left)} of storage left.` },
+      { ...storageFullBody(room), message: `${filename} is ${formatBytes(size)}, and this organization has ${formatBytes(left)} of storage left.` },
       { status: 413 },
     );
   }

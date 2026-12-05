@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 
 interface Loaded {
   enabled: boolean;
-  /** Only the workspace owner can change it; everyone else sees it as read-only. */
+  /** Only an organization admin can change it; everyone else sees it as read-only. */
   canEdit: boolean;
 }
 
@@ -54,7 +54,7 @@ export function ChatsSettings({ brandId }: { brandId: string }) {
               <p id="chats-switch-help" className="text-sm text-muted-foreground">
                 Make and edit videos by chatting with the editor. Turn off to hide it for this brand.
               </p>
-              {!data.canEdit && <p className="text-sm text-muted-foreground">Only the workspace owner can change this.</p>}
+              {!data.canEdit && <p className="text-sm text-muted-foreground">Only an organization admin can change this.</p>}
             </div>
             <Switch
               id="chats-switch"

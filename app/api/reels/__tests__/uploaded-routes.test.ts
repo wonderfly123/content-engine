@@ -79,14 +79,14 @@ describe("GET /api/reels", () => {
   });
 
   it("gives the platform admin the same single tile: an uploaded cut has no local files even where its job folder exists", async () => {
-    as({ ...a.user, role: "admin" });
+    as({ ...a.user, role: "support" });
     const { cuts } = (await (await listRoute(get(`/api/reels?brand=${a.slug}`))).json()) as { cuts: Array<Record<string, unknown>> };
     expect(cuts.map((c) => [c.ref, c.local, c.clips])).toEqual([[ref, false, false]]);
   });
 
   it("needs a brand (404 without one, for everyone)", async () => {
     expect((await listRoute(get("/api/reels"))).status).toBe(404);
-    as({ ...a.user, role: "admin" });
+    as({ ...a.user, role: "support" });
     expect((await listRoute(get("/api/reels"))).status).toBe(404);
   });
 
@@ -195,7 +195,7 @@ describe("a ref is checked against the row's brand", () => {
   });
 
   it("has no job+id form any more: a request without a valid ref is 404, even for the platform admin", async () => {
-    as({ ...a.user, role: "admin" });
+    as({ ...a.user, role: "support" });
     expect((await patchRoute(json("/api/reels", "PATCH", { ref: "alpha-job", action: "save_caption", caption: "x" }))).status).toBe(404);
     expect((await patchRoute(json("/api/reels", "PATCH", { job: "alpha-job", id: "cut-1", action: "save_caption", caption: "x" }))).status).toBe(404);
     expect((await rowOf()).cut.caption).toBe("Alpha uploaded caption");

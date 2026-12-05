@@ -6,7 +6,9 @@ import { Check, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { RequestedChanges } from "./clip-notes";
 import { pictureAcceptForm } from "./picture-logic";
@@ -19,6 +21,8 @@ import { Split, cutIds, patch, send } from "./shared";
  */
 export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const caption = useCaptionDraft(cut);
+  // A Viewer looks at the pictures: no caption edits, accepting, notes or deleting (the server refuses them either way).
+  const canEdit = useCan("edit");
   const [note, setNote] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -49,6 +53,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   return (
     <Split video={<SlideViewer cut={cut} />}>
       <RequestedChanges cut={cut} />
+      {!canEdit ? <p className="text-sm text-muted-foreground">{VIEWER_READ_ONLY}</p> : <>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold"><span className="mr-2 text-muted-foreground">1</span>Caption</h3>
         <CaptionField draft={caption} disabled={busy} />
@@ -75,6 +80,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
           <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />Delete cut
         </Button>
       )}
+      </>}
     </Split>
   );
 }

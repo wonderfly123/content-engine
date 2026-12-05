@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * The brand's cuts in review, one per cut: every member who reaches the brand gets them. What each cut offers
- * on this server (its local files, its clip list) is only there for the platform admin on a machine that has
+ * on this server (its local files, its clip list) is only there for a person with the local_reels flag on a machine that has
  * the files.
  */
 export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {

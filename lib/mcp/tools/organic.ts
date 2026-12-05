@@ -188,6 +188,7 @@ export const updateDraft = defineTool({
     "Changes a draft's caption and/or body text. It never changes the draft's status and refuses a draft that is already scheduled or has a post, so nothing that is going out can be altered. A person approves and schedules drafts in the app.",
   feature: "organic",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     draftId: idArg("draft"),

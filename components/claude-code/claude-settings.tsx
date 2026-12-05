@@ -49,7 +49,7 @@ function CopyLine({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** The Claude Code page: the two setup cards, then under "More" the connector's address for the Claude app and what Claude may do in this workspace. */
+/** The Claude connector page: the two setup cards, then under "More" the connector's address for the Claude app and what Claude may do in this organization. */
 export function ClaudeSettings({ connectorUrl, appHost, skillUrl }: { connectorUrl: string; appHost: string; skillUrl: string | null }) {
   const qc = useQueryClient();
   const key = ["workspace-mcp-access"];
@@ -81,8 +81,8 @@ export function ClaudeSettings({ connectorUrl, appHost, skillUrl }: { connectorU
           <CardTitle className="text-base">What Claude can do</CardTitle>
           <p className="text-sm text-muted-foreground">
             Claude acts as the person who connected it, inside these limits. Read lets it look; Write lets it change things too; Off turns
-            the feature away. The limits apply to everything in this workspace.
-            {data && !data.canEdit && " Only the workspace owner can change them."}
+            the feature away. The limits apply to everything in this organization, and each person is also held to their own role: a Viewer can only look, an Editor cannot approve, schedule or post.
+            {data && !data.canEdit && " Only an organization admin can change them."}
           </p>
         </CardHeader>
         <CardContent>
