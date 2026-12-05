@@ -1,5 +1,5 @@
 -- Spend (Nekter Support > Spend). Hand-written to match `serviceCosts` and `spendAlertsSent` in lib/db/schema-support.ts.
--- Additive: two new tables. Safe to run again. Not yet applied to production.
+-- Additive: two new tables. Safe to run again. Applied to production 2026-12-05.
 --
 -- service_costs: what a service cost in a month. `month` is the first day of the month. Rows typed in by Nekter Support
 -- have source 'entered'. One row per month and service.

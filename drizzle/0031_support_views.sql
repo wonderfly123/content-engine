@@ -1,5 +1,5 @@
 -- "View as an organization" (Nekter Support > Views). Hand-written to match `supportViews` in lib/db/schema-support.ts.
--- Additive: one new table and one index. Safe to run again. Not yet applied to production.
+-- Additive: one new table and one index. Safe to run again. Applied to production 2026-12-05.
 -- One row per time a Nekter Support person opened an organization to look at it (read-only, for up to one hour).
 -- ended_at stays null while the view is open; the app also treats a view older than 60 minutes as over.
 

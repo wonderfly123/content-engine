@@ -6,7 +6,7 @@
 -- default, which is only allowed once the ADD VALUE above it has committed. Moving old rows and the
 -- `workspace_members.role` default to the new values is the separate file 0030_role_backfill.sql, run only after the
 -- new code is live.
--- Not yet applied to production.
+-- Applied to production 2026-12-05.
 
 ALTER TYPE "workspace_role" ADD VALUE IF NOT EXISTS 'organization_admin';
 ALTER TYPE "workspace_role" ADD VALUE IF NOT EXISTS 'brand_admin';
