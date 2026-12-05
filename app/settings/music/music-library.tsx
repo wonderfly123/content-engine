@@ -138,7 +138,7 @@ export function MusicLibrary({ brandId }: { brandId: string }) {
           </div>
           <Button asChild variant="outline" className="shrink-0">
             {/* A full page load: the tabs only read ?tab= when the page opens. */}
-            <a href={`/settings?brandId=${encodeURIComponent(brandId)}&tab=integrations`}>Connect</a>
+            <a href={`/settings?brandId=${encodeURIComponent(brandId)}&tab=ai-keys`}>Connect</a>
           </Button>
         </CardHeader>
       </Card>
