@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { guard, requireBrandBySlug, requireOwned } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
+import { CAPTION_MAX_CHARS, MAX_CAPTION_LINES } from "@/lib/reels/captions";
 import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT } from "@/lib/reels/clip-notes";
 import { listUploadedCuts } from "@/lib/reels/stores/cloud";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
@@ -26,7 +27,7 @@ const refOf = (body: unknown): unknown => (body as { ref?: unknown } | null)?.re
 
 const patchSchema = z.object({
   ref: z.string().uuid(),
-  action: z.enum(["request_changes", "remove_note", "save_caption", "save_voice_script"]),
+  action: z.enum(["request_changes", "remove_note", "save_caption", "save_voice_script", "save_captions"]),
   // One waiting note to take back: its place in the list, and its text so a list that changed meanwhile is not cut wrongly.
   remove: z.object({ kind: z.enum(["overall", "clip"]), index: z.number().int().min(0), text: z.string().min(1) }).optional(),
   note: z.string().max(2000).optional(),
@@ -34,6 +35,15 @@ const patchSchema = z.object({
   clipNotes: z.array(z.object({ clip: z.number().int().min(1), from: z.number().min(0), to: z.number().min(0), text: z.string().min(1).max(MAX_CLIP_NOTE_TEXT) })).max(MAX_CLIP_NOTES).optional(),
   caption: z.string().max(2200).optional(),
   voiceScript: z.string().max(MAX_SPOKEN_CHARS).optional(),
+  // The reviewer's captions: on or off, one style (a colour by name; y and size are clamped), and the words of each stored line in order.
+  captions: z
+    .object({
+      on: z.boolean(),
+      style: z.object({ y: z.number().finite(), size: z.number().finite(), color: z.string().max(32) }).strict(),
+      texts: z.array(z.string().max(CAPTION_MAX_CHARS)).max(MAX_CAPTION_LINES),
+    })
+    .strict()
+    .optional(),
 });
 
 export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {

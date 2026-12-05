@@ -296,6 +296,11 @@ export class RenderRunner extends DurableObject<Env> {
 /** The container's result with only the known fields and a link-free message. */
 function cleanResult(r: JobResult): JobResult {
   return r.ok
-    ? { ok: true, seconds: Number(r.seconds), sizeBytes: Number(r.sizeBytes), width: Number(r.width), height: Number(r.height), computeSeconds: Number(r.computeSeconds), text: r.text === true, voice: r.voice === true }
+    ? {
+        ok: true, seconds: Number(r.seconds), sizeBytes: Number(r.sizeBytes), width: Number(r.width), height: Number(r.height), computeSeconds: Number(r.computeSeconds),
+        text: r.text === true, voice: r.voice === true, captions: r.captions === true,
+        textSizePct: typeof r.textSizePct === "number" && Number.isFinite(r.textSizePct) ? r.textSizePct : null,
+        textColor: typeof r.textColor === "string" && /^#[0-9A-F]{6}$/.test(r.textColor) ? r.textColor : null,
+      }
     : { ok: false, error: safeMessage(String(r.error ?? "Rendering failed.")) || "Rendering failed." };
 }

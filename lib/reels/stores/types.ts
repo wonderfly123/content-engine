@@ -19,6 +19,7 @@
  * any key, reaches the browser: the view drops `clips` and says what the cut offers (`cloudExtras`, `extrasNote`).
  */
 import type { StoredCutMusic } from "@/lib/editor/manifest";
+import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions";
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
 
@@ -123,12 +124,27 @@ export interface CutVoice {
   contentType: VoiceContentType;
 }
 
-/** Opening text burned into a video by a cloud render: the words, how long they show from 0, and the centre (percent of the frame). */
+/**
+ * Opening text burned into a video by a cloud render: the words, how long they show from 0, the centre (percent of the
+ * frame), and its look: `size` (percent of the frame width) and `color` (a palette name, lib/reels/text-style.ts), each
+ * absent when it is the default (7, yellow), so text burned before they existed reads as what it is.
+ */
 export interface CutText {
   value: string;
   seconds: number;
   x: number;
   y: number;
+  size?: number;
+  color?: string;
+}
+
+/** The opening text suggested with an upload (start_cut_upload / finish_cut_upload `hook`): the reviewer's starting choice. */
+export interface HookChoice {
+  value: string;
+  seconds?: number;
+  pos?: { x: number; y: number };
+  size?: number;
+  color?: string;
 }
 
 /** A render of a new clip list in the cloud, in flight (lib/reels/cloud-render.ts). */
@@ -146,6 +162,8 @@ export interface CloudRender {
   text?: CutText | null;
   /** The voice-over this render plays over the bed; absent or null for none. */
   voice?: CutVoice | null;
+  /** The captions this render burns in (worked out from the cut's captions and `list`); absent or null for none. */
+  captions?: ResolvedCaptions | null;
   /** Started by Accept on Review and edit (lib/reels/cloud-accept.ts): when it lands the text and voice become the cut's and it moves to Final review. */
   accept?: true;
 }
@@ -174,6 +192,8 @@ export interface CloudClips {
   voice?: CutVoice;
   /** The opening text in the current video, from a cloud render. Every later render burns it again. */
   burned?: CutText;
+  /** The captions in the current video, from a cloud render, as burned (cut-timeline windows and style). */
+  burnedCaptions?: ResolvedCaptions;
   /** How the last render ended, and what it cost in container seconds. */
   lastRender?: { at: string; jobId: string; ok: boolean; computeSeconds: number | null; error?: string };
 }
@@ -196,10 +216,28 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   thumb?: { key: string; mediaId: string | null };
   /** The cut's shots by library asset, when it was uploaded with them. */
   clips?: CloudClips;
+  /** The opening text's size (percent of the frame width) and colour (palette name) the reviewer chose; unset = 7, yellow. */
+  hookSize?: number;
+  hookColor?: string;
+  /** Caption lines tied to the library videos' own seconds (lib/reels/captions.ts), sent with the clip list. */
+  captions?: CutCaptions;
+}
+
+/** A cut's captions as the browser sees them: the lines, where each shows in the current video, and whether the video already has exactly these burned in. */
+export interface CaptionsView {
+  on: boolean;
+  style: CaptionStyle;
+  lines: CaptionLine[];
+  /** Where each line shows in the current video (seconds of the cut). */
+  windows: CaptionWindow[];
+  /** The current video has these captions burned in, so the preview does not draw them again. */
+  burned: boolean;
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb"> {
+export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions"> {
+  /** The cut's captions, or null when it has none. */
+  captions: CaptionsView | null;
   /** video, carousel or image. */
   kind: PieceKind;
   /** A picture piece's slide file names in order (slide-01.jpg, ...), each readable through /api/reels/media; empty for a video. */
@@ -268,6 +306,8 @@ export interface PendingUpload {
   hookOptions?: string[];
   /** The sound bed declared at start, uploaded next to the video; checked and kept (with a clip list) at finish. */
   bed?: CutBed;
+  /** The opening text suggested at start; finish keeps it (with a clip list) as the reviewer's starting choice. */
+  hook?: HookChoice;
 }
 
 /** An earlier version, kept so nothing is lost when a new one replaces it. */

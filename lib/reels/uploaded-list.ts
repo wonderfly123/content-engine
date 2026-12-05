@@ -5,15 +5,20 @@
  * `reel_cuts` row). Never returns storage keys; a clip note names its footage file relative to the job folder, or,
  * for a cut uploaded with its shots by library asset (`clips`), the asset id and the seconds of that asset. Such a
  * cut also lists its current shots (`clips`, the same shape finish_cut_upload takes), so a reviewer's edit in the
- * app can be picked up and re-cut on the computer.
+ * app can be picked up and re-cut on the computer, and its opening text settings and caption lines with the reviewer's
+ * corrections (`opening_text`, `captions`, the finish_cut_upload shapes).
  */
+import { burnedTextOf, textStyleOf } from "./cloud-clips";
+import { captionStyleOf } from "./captions";
+import { placementOf } from "./hook-placement";
+import { hookStyleOf } from "./text-style";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { BrandAccess } from "@/lib/editor/external-cut";
 import { clipNoteLabel, type ClipNote } from "./clip-notes";
 import { trimFromKeep, type ReelRange } from "./edits";
 import type { ReelStage } from "./store";
-import type { CloudClip } from "./stores/types";
+import type { CloudClip, UploadedCut } from "./stores/types";
 import { effectiveStage, postStates } from "./stores/cloud";
 import type { PieceKind } from "./stores/types";
 import { isPictureKind } from "./stores/types";
@@ -47,6 +52,24 @@ export interface ListedClip {
   sound: boolean;
 }
 
+/** The opening text the reviewer chose (or the upload suggested), with its settings, as finish_cut_upload takes them. */
+export interface ListedOpeningText {
+  text: string;
+  seconds: number;
+  pos: { x: number; y: number };
+  size: number;
+  color: string;
+  /** The current video has exactly this text burned in. */
+  burned: boolean;
+}
+
+/** A cut's caption lines with the reviewer's current words, tied to the asset's own seconds. */
+export interface ListedCaptions {
+  on: boolean;
+  style: { y: number; size: number; color: string };
+  lines: Array<{ asset_id: string; from: number; to: number; text: string }>;
+}
+
 export interface ListedUploadedCut {
   /** Where the cut is reviewed: the Reels review pipeline (`review`) or an older Chats thread (`chat`). */
   place: "review";
@@ -70,6 +93,10 @@ export interface ListedUploadedCut {
   trim?: ListedTrim | null;
   /** The cut's current shots in play order (after any edit made in the app), or null when it was uploaded without them. */
   clips: ListedClip[] | null;
+  /** A cut uploaded with clips: its opening text settings, or null for none. Absent for other cuts. */
+  opening_text?: ListedOpeningText | null;
+  /** A cut uploaded with clips and captions: the lines with the reviewer's corrections. Absent otherwise. */
+  captions?: ListedCaptions;
   scheduledFor: string | null;
   createdAt: string;
   updatedAt: string;
@@ -104,6 +131,24 @@ export function notesText(note: string | undefined, clipNotes: ClipNote[] | unde
 
 export const listedClips = (list: CloudClip[]): ListedClip[] =>
   list.map((c) => ({ asset_id: c.assetId, in: c.in, dur: c.dur, speed: c.speed, crop_x: c.cropX ?? null, sound: Boolean(c.sound) }));
+
+/** The opening text settings of a cut with cloud clips (null for none). */
+export function listedOpeningText(cut: UploadedCut): ListedOpeningText | null {
+  const text = (cut.hook ?? "").trim();
+  if (!text) return null;
+  const placement = placementOf(cut, cut.seconds);
+  const style = hookStyleOf(cut);
+  const burned = burnedTextOf(cut);
+  const same = Boolean(burned) && burned!.value === text && burned!.seconds === placement.seconds && burned!.x === placement.x && burned!.y === placement.y &&
+    textStyleOf(burned!).size === style.size && textStyleOf(burned!).color === style.color;
+  return { text, seconds: placement.seconds, pos: { x: placement.x, y: placement.y }, size: style.size, color: style.color, burned: same };
+}
+
+export function listedCaptions(cut: UploadedCut): ListedCaptions | undefined {
+  const c = cut.captions;
+  if (!c?.lines.length) return undefined;
+  return { on: c.on, style: captionStyleOf(c.style), lines: c.lines.map((l) => ({ asset_id: l.assetId, from: l.from, to: l.to, text: l.text })) };
+}
 
 export function statusOf(stage: ReelStage, changesRequested: boolean | undefined): UploadedCutStatus {
   if (stage === "posted") return "posted";
@@ -140,6 +185,8 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       note: notesText(r.cut.note, r.cut.clipNotes, Boolean(r.cut.clips?.list.length)),
       ...(picture ? {} : { trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null }),
       clips: r.cut.clips?.list.length ? listedClips(r.cut.clips.list) : null,
+      ...(r.cut.clips?.list.length && !picture ? { opening_text: listedOpeningText(cut) } : {}),
+      ...(listedCaptions(cut) ? { captions: listedCaptions(cut) } : {}),
       scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),

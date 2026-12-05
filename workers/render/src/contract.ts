@@ -8,6 +8,7 @@
  * (README.md, "Using this in another app").
  */
 import { MAX_OUTPUT_SECONDS, shotFrames, FPS } from "./plan.ts";
+import { CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_MAX_SIZE_PCT, TEXT_MIN_SIZE_PCT } from "./text.ts";
 
 // ---- the jobs ----------------------------------------------------------------------------------------------
 
@@ -32,7 +33,7 @@ export interface Output {
   contentType: "video/mp4";
 }
 
-/** Opening text burned into the first seconds of the cut, in the fixed house look (src/text.ts). */
+/** Opening text burned into the first seconds of the cut: bold, centred lines, no outline or shadow (src/text.ts). */
 export interface RenderText {
   /** 1 to 120 characters after trimming; "\n" is a hard line break, no other control character. */
   value: string;
@@ -42,6 +43,30 @@ export interface RenderText {
   x: number;
   /** Centre of the text block as a percentage of the frame height (5 to 95). */
   y: number;
+  /** Font size as a percentage of the frame width (3 to 14); absent in the job means 7. */
+  sizePct: number;
+  /** #RRGGBB; absent in the job means the house yellow #E3A838. */
+  color: string;
+}
+
+/** One caption line: its words and when it shows, in seconds into the CUT. */
+export interface RenderCaptionLine {
+  from: number;
+  to: number;
+  /** 1 to 200 characters after trimming, no control character (one paragraph; it is wrapped to 88% of the width). */
+  text: string;
+}
+
+/** The words people say, burned in line by line, centred across the frame at height y, in one style. */
+export interface RenderCaptions {
+  /** 1 to MAX_CAPTION_LINES lines, in any order. */
+  lines: RenderCaptionLine[];
+  /** Centre of each line's block as a percentage of the frame height (5 to 95); absent means 70. */
+  y: number;
+  /** Font size as a percentage of the frame width (3 to 14); absent means 6. */
+  sizePct: number;
+  /** #RRGGBB; absent means #E3A838. */
+  color: string;
 }
 
 export interface RenderJob {
@@ -54,6 +79,8 @@ export interface RenderJob {
   text: RenderText | null;
   /** A recorded voice-over (audio only) that plays from 0 over the bed, or null for none. */
   voice: { url: string } | null;
+  /** Captions, or null for none. */
+  captions: RenderCaptions | null;
   output: Output;
   callbackUrl: string;
 }
@@ -76,6 +103,8 @@ export const MAX_SPEED = 2000;
 export const TEXT_MAX_CHARS = 120;
 export const TEXT_MIN_SECONDS = 0.5;
 export const TEXT_MAX_SECONDS = 10;
+export const MAX_CAPTION_LINES = 400;
+export const CAPTION_MAX_CHARS = 200;
 /** Seconds; no source in a library is longer than a day. */
 const MAX_SOURCE_SECONDS = 86_400;
 
@@ -133,6 +162,18 @@ function validClip(v: unknown, n: number, opts: ValidateOptions): { clip: Render
 
 /** Any control character but "\n": C0, DEL and C1. */
 const BAD_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+/** Any control character at all (captions are one paragraph each). */
+const ANY_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
+
+/** An optional size (percent of the width) and #RRGGBB colour, with the defaults when absent. */
+function validStyle(v: Record<string, unknown>, at: string, defaults: { sizePct: number; color: string }): { sizePct: number; color: string } | { error: string } {
+  const sizePct = v.sizePct === undefined ? defaults.sizePct : v.sizePct;
+  if (!finite(sizePct) || sizePct < TEXT_MIN_SIZE_PCT || sizePct > TEXT_MAX_SIZE_PCT) return { error: `"${at}.sizePct" must be from ${TEXT_MIN_SIZE_PCT} to ${TEXT_MAX_SIZE_PCT}.` };
+  const color = v.color === undefined ? defaults.color : v.color;
+  if (typeof color !== "string" || !HEX_COLOR.test(color)) return { error: `"${at}.color" must be a colour like #E3A838.` };
+  return { sizePct, color: color.toUpperCase() };
+}
 
 function validText(v: unknown): { text: RenderText | null } | { error: string } {
   if (v === null || v === undefined) return { text: null };
@@ -144,7 +185,33 @@ function validText(v: unknown): { text: RenderText | null } | { error: string } 
   if (!finite(v.seconds) || v.seconds < TEXT_MIN_SECONDS || v.seconds > TEXT_MAX_SECONDS) return { error: `"text.seconds" must be from ${TEXT_MIN_SECONDS} to ${TEXT_MAX_SECONDS}.` };
   if (!finite(v.x) || v.x < 10 || v.x > 90) return { error: '"text.x" must be from 10 to 90.' };
   if (!finite(v.y) || v.y < 5 || v.y > 95) return { error: '"text.y" must be from 5 to 95.' };
-  return { text: { value, seconds: v.seconds, x: v.x, y: v.y } };
+  const style = validStyle(v, "text", { sizePct: TEXT_DEFAULT_SIZE_PCT, color: TEXT_DEFAULT_COLOR });
+  if ("error" in style) return style;
+  return { text: { value, seconds: v.seconds, x: v.x, y: v.y, ...style } };
+}
+
+function validCaptions(v: unknown): { captions: RenderCaptions | null } | { error: string } {
+  if (v === null || v === undefined) return { captions: null };
+  if (!isRecord(v)) return { error: '"captions" must be an object with "lines", or null.' };
+  if (!Array.isArray(v.lines) || v.lines.length < 1 || v.lines.length > MAX_CAPTION_LINES) return { error: `"captions.lines" must hold 1 to ${MAX_CAPTION_LINES} lines.` };
+  const lines: RenderCaptionLine[] = [];
+  for (let i = 0; i < v.lines.length; i++) {
+    const l: unknown = v.lines[i];
+    const at = `Caption line ${i + 1}`;
+    if (!isRecord(l)) return { error: `${at} must be an object with "from", "to" and "text".` };
+    const text = typeof l.text === "string" ? l.text.trim() : "";
+    const chars = [...text].length;
+    if (chars < 1 || chars > CAPTION_MAX_CHARS) return { error: `${at} needs "text" of 1 to ${CAPTION_MAX_CHARS} characters.` };
+    if (ANY_CONTROL.test(text)) return { error: `${at} may not hold control characters or line breaks.` };
+    if (!finite(l.from) || l.from < 0 || l.from > MAX_OUTPUT_SECONDS) return { error: `${at} needs "from" as seconds from 0 to ${MAX_OUTPUT_SECONDS}.` };
+    if (!finite(l.to) || l.to <= l.from || l.to > MAX_OUTPUT_SECONDS) return { error: `${at} needs "to" after "from" and at most ${MAX_OUTPUT_SECONDS}.` };
+    lines.push({ from: l.from, to: l.to, text });
+  }
+  const y = v.y === undefined ? CAPTION_DEFAULT_Y : v.y;
+  if (!finite(y) || y < 5 || y > 95) return { error: '"captions.y" must be from 5 to 95.' };
+  const style = validStyle(v, "captions", { sizePct: CAPTION_DEFAULT_SIZE_PCT, color: TEXT_DEFAULT_COLOR });
+  if ("error" in style) return style;
+  return { captions: { lines, y, ...style } };
 }
 
 /** The job with only its known fields, or the plain sentence that says what is wrong with it. */
@@ -188,7 +255,9 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if (!url) return bad('"voice.url" must be an https link, or "voice" null.');
     voice = { url };
   }
-  return { ok: true, job: { kind: "render", jobId, clips, audio, text: text.text, voice, output, callbackUrl } };
+  const captions = validCaptions(raw.captions);
+  if ("error" in captions) return bad(captions.error);
+  return { ok: true, job: { kind: "render", jobId, clips, audio, text: text.text, voice, captions: captions.captions, output, callbackUrl } };
 }
 
 // ---- secrets -------------------------------------------------------------------------------------------------
@@ -220,8 +289,10 @@ export const SIGNATURE_HEADER = "X-Nekter-Signature";
 export type JobResult =
   | {
       ok: true; seconds: number; sizeBytes: number; width: number; height: number; computeSeconds: number;
-      /** Render jobs: whether the opening text / the voice-over was really applied (false when the job had none). */
-      text?: boolean; voice?: boolean;
+      /** Render jobs: whether the opening text / the voice-over / the captions were really applied (false when the job had none). */
+      text?: boolean; voice?: boolean; captions?: boolean;
+      /** Render jobs: the opening text's size and colour as burned (null without text). */
+      textSizePct?: number | null; textColor?: string | null;
     }
   | { ok: false; error: string };
 
@@ -235,8 +306,13 @@ export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: JobResult
     jobId: job.jobId, kind: job.kind, ok: true,
     seconds: result.seconds, sizeBytes: result.sizeBytes, width: result.width, height: result.height, computeSeconds: result.computeSeconds,
   };
-  // The app reads these two to tell a worker that applied them from an old one that ignored the fields.
-  return JSON.stringify(job.kind === "render" ? { ...base, text: result.text === true, voice: result.voice === true } : base);
+  // The app reads these to tell a worker that applied them from an old one that ignored the fields.
+  if (job.kind !== "render") return JSON.stringify(base);
+  const text = result.text === true;
+  return JSON.stringify({
+    ...base, text, voice: result.voice === true, captions: result.captions === true,
+    textSizePct: text && finite(result.textSizePct) ? result.textSizePct : null, textColor: text && typeof result.textColor === "string" ? result.textColor : null,
+  });
 }
 
 /** A message safe to send back: no links, at most 200 characters. */

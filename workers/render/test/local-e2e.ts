@@ -6,9 +6,12 @@
  * sideways-stored clip, a bed with a 220 Hz tone), serves them over HTTP with Range support, then runs the real
  * `runJob` of container/jobs.ts for a render job and a proxy job against those links, with a local PUT sink for the
  * output and a local callback sink. The callback is built and signed with the Worker's own code (src/contract.ts,
- * src/callback.ts). ffprobe and a Goertzel analysis of the decoded audio check the results.
+ * src/callback.ts). ffprobe and a Goertzel analysis of the decoded audio check the results. Text and captions are checked
+ * by sampling pixels: a larger white opening text in its box, a caption only inside its window and at its height, and a
+ * job without the size, colour and captions fields rendering frame for frame like one that spells out today's look.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -45,6 +48,8 @@ function makeSources(): void {
   ff("-display_rotation:v:0", "90", "-i", join(dir, "flat.mp4"), "-c", "copy", join(dir, "side.mp4"));
   // The voice-over, as a browser's MediaRecorder makes it: 2 s of a 700 Hz tone in webm/opus.
   ff("-f", "lavfi", "-i", "sine=frequency=700:duration=2", "-c:a", "libopus", join(dir, "voice.webm"));
+  // A flat blue picture (white, yellow and near-black text all stand out on it).
+  ff("-f", "lavfi", "-i", "color=c=0x204080:size=540x960:rate=30:duration=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", join(dir, "blue.mp4"));
   // The bed: the cut's current video, 20 s with a 220 Hz tone.
   ff("-f", "lavfi", "-i", "color=c=gray:size=270x480:rate=30:duration=20", "-f", "lavfi", "-i", "sine=frequency=220:duration=20",
     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", join(dir, "bed.mp4"));
@@ -124,6 +129,29 @@ function tonePower(pcm: Float32Array, hz: number, from: number, to: number): num
   }
   return (s1 * s1 + s2 * s2 - k * s1 * s2) / ((b - a) * (b - a));
 }
+
+// ---- pictures -------------------------------------------------------------------------------------------------------
+
+/** One decoded frame as RGB. */
+const rgbFrame = (file: string, t: number): Buffer =>
+  execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { maxBuffer: 64 * 1024 * 1024 });
+
+/** The pixels of a frame that pass `test`: how many, their centroid, and the width and height of their bounding box. */
+function pixels(file: string, t: number, test: (r: number, g: number, b: number) => boolean): { n: number; cx: number; cy: number; w: number; h: number } {
+  const b = rgbFrame(file, t);
+  let n = 0, sx = 0, sy = 0, x0 = 1080, x1 = -1, y0 = 1920, y1 = -1;
+  for (let y = 0; y < 1920; y++) for (let x = 0; x < 1080; x++) {
+    const i = (y * 1080 + x) * 3;
+    if (!test(b[i], b[i + 1], b[i + 2])) continue;
+    n++; sx += x; sy += y;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return { n, cx: n ? sx / n : 0, cy: n ? sy / n : 0, w: n ? x1 - x0 + 1 : 0, h: n ? y1 - y0 + 1 : 0 };
+}
+
+/** A hash of every decoded video frame: two files with the same hash show the same pictures. */
+const frameHashes = (file: string): string =>
+  createHash("sha256").update(execFileSync("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v:0", "-f", "framemd5", "pipe:1"], { maxBuffer: 64 * 1024 * 1024 })).digest("hex");
 
 // ---- running a job the way the container and the runner do -----------------------------------------------------------
 
@@ -283,7 +311,52 @@ async function main(): Promise<void> {
       return a?.codec_name === "aac" && a.sample_rate === "48000" && a.channels === 2 && Math.abs(Number(probe(textFile, "format=duration").format.duration) - 3) < 0.1;
     })());
     const tBody = JSON.parse(textJob.body);
-    check("text render callback says text: true, voice: true", tBody.ok === true && tBody.text === true && tBody.voice === true && Object.keys(tBody).slice(-3).join() === "computeSeconds,text,voice", textJob.body);
+    check("text render callback says text: true, voice: true, in the house look", tBody.ok === true && tBody.text === true && tBody.voice === true && tBody.captions === false && tBody.textSizePct === 7 && tBody.textColor === "#E3A838" && Object.keys(tBody).slice(-6).join() === "computeSeconds,text,voice,captions,textSizePct,textColor", textJob.body);
+
+    // The same job spelling out today's size and colour renders the very same frames: absent fields mean today's look.
+    const explicit = await runAndCallback({
+      kind: "render", jobId: "e2e-render-0005", clips: flat, audio: { url: src("bed.mp4") },
+      text: { value: "Day one\nHELLO", seconds: 2.5, x: 50, y: 40, sizePct: 7, color: "#E3A838" }, voice: { url: src("voice.webm") },
+      output: { url: `${base}/put/text-explicit.mp4`, contentType: "video/mp4" }, callbackUrl,
+    });
+    const explicitFile = join(dir, "text-explicit.mp4");
+    writeFileSync(explicitFile, puts.get("/put/text-explicit.mp4") ?? Buffer.alloc(0));
+    check("text render: a job without size and colour draws frame for frame what one with 7 and #E3A838 draws", explicit.result.ok && frameHashes(textFile) === frameHashes(explicitFile));
+  }
+
+  // ---- render with a larger white opening text and a near-black caption over two blue shots ----
+  const blue = [
+    { url: src("blue.mp4"), in: 0, dur: 1, speed: 1, cropX: null, sound: false }, // 0.0 to 1.0 s
+    { url: src("blue.mp4"), in: 1, dur: 1, speed: 1, cropX: null, sound: false }, // 1.0 to 2.0 s
+  ];
+  const styled = await runAndCallback({
+    kind: "render", jobId: "e2e-render-0006", clips: blue, audio: null,
+    text: { value: "BIG", seconds: 1.5, x: 50, y: 30, sizePct: 12, color: "#FFFFFF" },
+    // One caption across the cut between the two shots, one after the cut (never drawn), one with characters ffmpeg could misread.
+    captions: { lines: [{ from: 0.8, to: 1.6, text: "IT'S 100%: YES, GO \\ OK" }, { from: 5, to: 6, text: "never" }], y: 75, sizePct: 6, color: "#111111" },
+    output: { url: `${base}/put/styled.mp4`, contentType: "video/mp4" }, callbackUrl,
+  });
+  check("styled render: ok", styled.result.ok, styled.result.ok ? `${styled.result.seconds}s` : (styled.result as { error: string }).error);
+  const styledFile = join(dir, "styled-out.mp4");
+  writeFileSync(styledFile, puts.get("/put/styled.mp4") ?? Buffer.alloc(0));
+  if (styled.result.ok) {
+    const white = (t: number) => pixels(styledFile, t, (r, g, b) => r > 215 && g > 215 && b > 215);
+    const dark = (t: number) => pixels(styledFile, t, (r, g, b) => r < 45 && g < 45 && b < 45);
+    const big = white(0.4);
+    // 12% of 1080 = 130 px: capital letters about 0.72 of that tall; "BIG" advances 130 * 1.778 = 231 px in Helvetica metrics (its ink a little less).
+    check("styled: white text at 0.4 s, centred on x 50% and y 30%", big.n > 4000 && Math.abs(big.cx - 540) < 25 && Math.abs(big.cy - 576) < 40, `${big.n} pixels, centroid ${big.cx.toFixed(0)},${big.cy.toFixed(0)}`);
+    check("styled: the text is the larger size (ink about 94 px tall, about 231 px wide)", big.h > 80 && big.h < 110 && big.w > 185 && big.w < 245, `ink box ${big.w}x${big.h}`);
+    check("styled: no yellow anywhere (the colour was not ignored)", pixels(styledFile, 0.4, (r, g, b) => Math.abs(r - 0xe3) < 30 && Math.abs(g - 0xa8) < 30 && Math.abs(b - 0x38) < 40).n === 0);
+    check("styled: no caption before its window (0.5 s)", dark(0.5).n === 0, `${dark(0.5).n} pixels`);
+    const inA = dark(0.9);
+    const inB = dark(1.4);
+    check("styled: the caption shows at 0.9 s in the first shot, centred at y 75%", inA.n > 1500 && Math.abs(inA.cx - 540) < 25 && Math.abs(inA.cy - 1440) < 40, `${inA.n} pixels, centroid ${inA.cx.toFixed(0)},${inA.cy.toFixed(0)}`);
+    check("styled: and still at 1.4 s in the second shot (window moved by the shot's start)", inB.n > 1500 && Math.abs(inB.cy - 1440) < 40, `${inB.n} pixels`);
+    check("styled: the caption is gone after its window (1.8 s)", dark(1.8).n === 0, `${dark(1.8).n} pixels`);
+    check("styled: the opening text is gone after its 1.5 s (1.8 s)", white(1.8).n === 0, `${white(1.8).n} pixels`);
+    const sBody = JSON.parse(styled.body);
+    check("styled render callback confirms captions, size 12 and #FFFFFF", sBody.text === true && sBody.captions === true && sBody.textSizePct === 12 && sBody.textColor === "#FFFFFF", styled.body);
+    if (process.env.E2E_FRAME_OUT) ff("-ss", "1.0", "-i", styledFile, "-frames:v", "1", "-q:v", "2", process.env.E2E_FRAME_OUT.replace(/(\.\w+)?$/, "-styled$1"));
   }
 
   // ---- a voice-over that cannot be used fails the job before anything is cut ----

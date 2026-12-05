@@ -1,8 +1,16 @@
-/** The opening text: wrapping to the preview's width, line positions, and the drawtext filters. */
+/**
+ * The opening text and captions: wrapping to the preview's width at every size, line positions, colours, and the
+ * drawtext filters. Also pins the app's copy of the wrapping (lib/reels/text-layout.ts, what the preview draws) to this
+ * one: both must break every text at the same words at every size.
+ */
 import { describe, expect, it } from "vitest";
+import * as app from "@/lib/reels/text-layout";
+import { HOUSE_PALETTE } from "@/lib/reels/text-style";
+import { DEFAULT_CAPTION_STYLE } from "@/lib/reels/captions";
 import { HEIGHT, WIDTH } from "../src/plan.ts";
 import {
-  drawtextFilters, layoutText, TEXT_BASELINE_PX, TEXT_COLOR, TEXT_FONT_PX, TEXT_FRAME_HEIGHT, TEXT_FRAME_WIDTH, TEXT_LINE_PX, TEXT_MAX_WIDTH_PX, textWidth, wrapText, type ShotText,
+  CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, drawtextColor, drawtextFilters, fontPxOf, layoutCaption, layoutText, TEXT_BASELINE_PX, TEXT_COLOR, TEXT_DEFAULT_COLOR, TEXT_FONT_PX, TEXT_FRAME_HEIGHT,
+  TEXT_FRAME_WIDTH, TEXT_LINE_PX, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PX, TEXT_MIN_SIZE_PCT, textWidth, wrapText, type ShotText,
 } from "../src/text.ts";
 
 describe("text geometry matches the preview's CSS", () => {
@@ -112,5 +120,128 @@ describe("drawtextFilters", () => {
     expect(f).not.toMatch(/Day one|of the build/);
     const odd = drawtextFilters({ ...shot(0), files: ["/w/it's.txt", "/w/b.txt"] });
     expect(odd).toContain("textfile='/w/it'\\''s.txt'");
+  });
+});
+
+describe("size and colour", () => {
+  it("turns a size in percent of the width into whole pixels, 7% being today's 76 px", () => {
+    expect(fontPxOf(7)).toBe(76);
+    expect(fontPxOf(3)).toBe(32);
+    expect(fontPxOf(14)).toBe(151);
+    expect(fontPxOf(9.5)).toBe(103);
+  });
+
+  it("lays out a larger white text with bigger lines, wrapped at the same 88% width", () => {
+    const l = layoutText({ value: "We poured the whole slab in one day", seconds: 3, x: 50, y: 40, sizePct: 12, color: "#FFFFFF" }, 10);
+    expect(l.fontPx).toBe(130);
+    expect(l.color).toBe("0xFFFFFF");
+    expect(l.lines.map((x) => x.text)).toEqual(wrapText("We poured the whole slab in one day", 130));
+    expect(l.lines.length).toBeGreaterThan(wrapText("We poured the whole slab in one day").length);
+    expect(l.lines[1].baseline - l.lines[0].baseline).toBe(163); // round(130 * 1.25)
+    for (const line of l.lines) expect(textWidth(line.text, 130)).toBeLessThanOrEqual(TEXT_MAX_WIDTH_PX);
+  });
+
+  it("draws the default text exactly as before (76 px, house yellow)", () => {
+    const before = layoutText({ value: "Day one", seconds: 3, x: 50, y: 40 }, 10);
+    const explicit = layoutText({ value: "Day one", seconds: 3, x: 50, y: 40, sizePct: 7, color: "#E3A838" }, 10);
+    expect(explicit).toEqual(before);
+    expect(before).toMatchObject({ fontPx: 76, color: "0xE3A838", from: 0 });
+  });
+
+  it("writes drawtext colours as 0xRRGGBB", () => {
+    expect(drawtextColor("#e3a838")).toBe("0xE3A838");
+    expect(drawtextColor(TEXT_DEFAULT_COLOR)).toBe(TEXT_COLOR);
+  });
+
+  it("uses the same defaults and palette hexes as the app", () => {
+    expect(TEXT_MIN_SIZE_PCT).toBe(3);
+    expect(TEXT_MAX_SIZE_PCT).toBe(14);
+    expect(HOUSE_PALETTE.colors.find((c) => c.name === HOUSE_PALETTE.fallback)?.hex).toBe(TEXT_DEFAULT_COLOR);
+    for (const c of HOUSE_PALETTE.colors) expect(c.hex).toMatch(/^#[0-9A-F]{6}$/);
+    expect(DEFAULT_CAPTION_STYLE).toMatchObject({ y: CAPTION_DEFAULT_Y, size: CAPTION_DEFAULT_SIZE_PCT });
+  });
+});
+
+describe("captions", () => {
+  const style = { y: 75, sizePct: 6, color: "#111111" };
+
+  it("centres each line across the frame at the captions' y, for its own window, capped to the cut", () => {
+    const l = layoutCaption({ from: 2, to: 4.5, text: "Hello there" }, style, 4);
+    expect(l).toMatchObject({ cx: 540, from: 2, until: 4, fontPx: 65, color: "0x111111" });
+    expect(l.lines).toEqual([{ text: "Hello there", baseline: Math.round(0.75 * HEIGHT - 81 / 2 + Math.round((65 * 74) / 76)) }]);
+  });
+
+  it("wraps a long line to 88% of the width", () => {
+    const text = "So we got here at five in the morning and the concrete truck was already waiting";
+    const l = layoutCaption({ from: 0, to: 3, text }, style, 10);
+    expect(l.lines.length).toBeGreaterThan(1);
+    expect(l.lines.map((x) => x.text).join(" ")).toBe(text);
+  });
+
+  it("is in the shot's own time: open-ended before, a window inside, nothing outside", () => {
+    const layout = layoutCaption({ from: 5, to: 6, text: "x" }, style, 30);
+    const at = (shotStart: number, shotSeconds?: number) => drawtextFilters({ layout, files: ["/w/c.txt"], fontFile: "/f.otf", shotStart, shotSeconds });
+    expect(at(4, 3)).toContain("enable='gte(t,1.000)*lt(t,2.000)'");
+    expect(at(5.5, 3)).toContain("enable='lt(t,0.500)'");
+    expect(at(6, 3)).toBe("");
+    expect(at(2, 3)).toBe(""); // the shot ends at 5, as the line starts
+    expect(at(2)).toContain("gte(t,3.000)"); // without the shot's length it cannot tell, so it is drawn with its window
+  });
+});
+
+describe("text that ffmpeg could misread never reaches a filter string", () => {
+  const tricky = ["It's 100% done: yes, really", "back\\slash \\n not a break", "a,b;c[d]e{f}", "'quoted' \"double\"", "emoji \u{1F525}\u{1F600} ok", "%{pts} %{localtime}", "Day one\nof the build"];
+
+  it("keeps each wrapped line whole in its file and out of the filter, whatever it holds", () => {
+    for (const value of tricky) {
+      const layout = layoutText({ value, seconds: 3, x: 50, y: 50 }, 10);
+      const files = layout.lines.map((_, i) => `/w/t${i}.txt`);
+      const f = drawtextFilters({ layout, files, fontFile: "/fonts/Nimbus Sans: Bold's.otf", shotStart: 0 });
+      for (const line of layout.lines) if (line.text.length > 2) expect(f, value).not.toContain(line.text);
+      expect(f.match(/drawtext=/g)).toHaveLength(layout.lines.length);
+      expect(f).toContain("expansion=none");
+      // The font path is quoted: its colon, space and quote cannot end the option.
+      expect(f).toContain("fontfile='/fonts/Nimbus Sans: Bold'\\''s.otf'");
+      // The lines put back together are the words of the text (line breaks become line ends).
+      expect(layout.lines.map((l) => l.text).join(" ")).toBe(value.split("\n").map((p) => p.split(/[ \t]+/).filter(Boolean).join(" ")).filter(Boolean).join(" "));
+    }
+  });
+
+  it("measures an emoji as one unknown character, not two halves", () => {
+    expect(textWidth("\u{1F525}")).toBe(textWidth("\u{1F600}"));
+    expect(wrapText("\u{1F525}")).toEqual(["\u{1F525}"]);
+  });
+});
+
+describe("the app's copy of the wrapping (lib/reels/text-layout.ts)", () => {
+  const texts = [
+    "Hello",
+    "We poured the whole slab in one day and it nearly broke us",
+    "Day one\nof the build",
+    "a\n\n  b   c ",
+    "WWWWWWWWWWWW WWWWWWWWWWWW W",
+    "Supercalifragilisticexpialidocious_Supercalifragilisticexpialidocious next",
+    "Café – “quoted” — and… more ‘words’ here to wrap across a few lines at most sizes",
+    "emoji \u{1F525} and 100% done: it's ready, finally",
+    "So we got here at five in the morning and the concrete truck was already waiting for us at the gate",
+  ];
+  const sizes = Array.from({ length: (14 - 3) * 2 + 1 }, (_, i) => 3 + i / 2).concat([6.3, 7.1, 9.9, 13.7]);
+
+  it("has the same frame, width and size rounding", () => {
+    expect(app.TEXT_FRAME_WIDTH).toBe(TEXT_FRAME_WIDTH);
+    expect(app.TEXT_FRAME_HEIGHT).toBe(TEXT_FRAME_HEIGHT);
+    expect(app.TEXT_MAX_WIDTH_PX).toBe(TEXT_MAX_WIDTH_PX);
+    for (const size of sizes) expect(app.fontPxOf(size)).toBe(fontPxOf(size));
+  });
+
+  it("wraps every text exactly as the render does, at every size from 3 to 14", () => {
+    for (const size of sizes) {
+      const px = fontPxOf(size);
+      for (const t of texts) {
+        expect(app.wrapText(t, px), `${size}% ${t}`).toEqual(wrapText(t, px));
+        expect(app.textWidth(t, px)).toBe(textWidth(t, px));
+      }
+      expect(app.previewLayout(texts[1], size).lines).toEqual(layoutText({ value: texts[1], seconds: 3, x: 50, y: 50, sizePct: size }, 10).lines.map((l) => l.text));
+    }
   });
 });

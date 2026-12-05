@@ -2,35 +2,49 @@
 
 import { useEffect, useRef } from "react";
 import { clampHookPos } from "@/lib/reels/hook-placement";
+import { previewLayout } from "@/lib/reels/text-layout";
+import { DEFAULT_HOOK_SIZE, HOUSE_PALETTE, colorHex } from "@/lib/reels/text-style";
 
-/** House yellow. The one fixed style for opening text: bold, centred, no outline, no shadow. */
-export const HOOK_COLOR = "#E3A838";
+/** House yellow: the opening text's colour when none was chosen. */
+export const HOOK_COLOR = HOUSE_PALETTE.colors[0].hex;
 
-interface HookOverlayProps {
+/** Helvetica first (the house look), as close as a browser gets to the Nimbus Sans Bold the render uses. */
+const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+
+interface TextBlockProps {
   text: string;
-  /** Centre of the text, as a percentage of the frame. */
+  /** Centre of the block, as a percentage of the frame. */
   x: number;
   y: number;
-  /** When given, the text can be dragged; called with the new centre (already clamped). */
+  /** Font size, percent of the frame width. */
+  size: number;
+  /** A palette colour name. */
+  color: string;
+  /** When given, the block can be dragged; called with the new centre. `axis: "y"` keeps x where it is. */
   onMove?: (x: number, y: number) => void;
+  axis?: "both" | "y";
+  /** Called once when a drag ends. */
+  onDone?: () => void;
+  label?: string;
 }
 
 /**
- * The opening text over a 9:16 frame. The parent must be `position: relative` with `containerType: 'inline-size'`,
- * so the text scales with the frame. Without `onMove` it lets every press through to the video beneath.
+ * Words over a 9:16 frame, drawn as the render burns them: the lines are wrapped by the same width table the render job
+ * uses (lib/reels/text-layout.ts), so they break at the same words; the font size and line height are the same share of
+ * the frame width (container query units); the block is centred on (x%, y%). The parent must be `position: relative`
+ * with `containerType: 'inline-size'`. Without `onMove` it lets every press through to the video beneath.
  */
-export function HookOverlay({ text, x, y, onMove }: HookOverlayProps) {
+export function TextBlock({ text, x, y, size, color, onMove, axis = "both", onDone, label }: TextBlockProps) {
   const start = useRef({ px: 0, py: 0, x: 0, y: 0, w: 1, h: 1 });
   // The drag is followed on the window; the latest callback lives here so a drag never acts on a stale one.
   const live = useRef<(e: PointerEvent) => void>(() => undefined);
   useEffect(() => {
     live.current = (e) => {
       const s = start.current;
-      const p = clampHookPos(s.x + ((e.clientX - s.px) / s.w) * 100, s.y + ((e.clientY - s.py) / s.h) * 100);
-      onMove?.(p.x, p.y);
+      const nx = axis === "y" ? s.x : s.x + ((e.clientX - s.px) / s.w) * 100;
+      onMove?.(nx, s.y + ((e.clientY - s.py) / s.h) * 100);
     };
   });
-  const dragging = useRef(false);
 
   const grab = (e: React.PointerEvent<HTMLDivElement>) => {
     const frame = e.currentTarget.parentElement?.getBoundingClientRect();
@@ -38,13 +52,12 @@ export function HookOverlay({ text, x, y, onMove }: HookOverlayProps) {
     e.stopPropagation();
     e.preventDefault();
     start.current = { px: e.clientX, py: e.clientY, x, y, w: frame.width, h: frame.height };
-    dragging.current = true;
     const el = e.currentTarget;
     el.style.cursor = "grabbing";
     const onMoveWin = (ev: PointerEvent) => live.current(ev);
     const onUp = () => {
-      dragging.current = false;
       el.style.cursor = "";
+      onDone?.();
       window.removeEventListener("pointermove", onMoveWin);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -54,23 +67,48 @@ export function HookOverlay({ text, x, y, onMove }: HookOverlayProps) {
     window.addEventListener("pointercancel", onUp);
   };
 
+  const layout = previewLayout(text, size);
   return (
     <div
       onPointerDown={onMove ? grab : undefined}
       onClick={onMove ? (e) => e.stopPropagation() : undefined}
-      className={`absolute whitespace-pre-line text-center font-bold leading-tight ${onMove ? "cursor-grab touch-none select-none" : "pointer-events-none"}`}
+      className={`absolute text-center font-bold ${onMove ? `${axis === "y" ? "cursor-ns-resize" : "cursor-grab"} touch-none select-none` : "pointer-events-none"}`}
       style={{
         left: `${x}%`,
         top: `${y}%`,
         transform: "translate(-50%, -50%)",
         width: "max-content",
-        maxWidth: "88%",
-        color: HOOK_COLOR,
-        fontSize: "clamp(8px, 7cqw, 40px)",
+        color: colorHex(color),
+        fontFamily: FONT,
+        fontSize: `${layout.fontCqw}cqw`,
+        lineHeight: `${layout.lineCqw}cqw`,
       }}
-      aria-label={onMove ? "Opening text. Drag to move it." : undefined}
+      aria-label={onMove ? label : undefined}
     >
-      {text}
+      {/* One element per wrapped line, never wrapped again by the browser: the breaks are the render's. An empty line keeps its height. */}
+      {layout.lines.map((line, i) => (
+        <div key={i} style={{ whiteSpace: "pre", minHeight: `${layout.lineCqw}cqw` }}>{line}</div>
+      ))}
     </div>
+  );
+}
+
+interface HookOverlayProps {
+  text: string;
+  x: number;
+  y: number;
+  /** Percent of the frame width; the house 7 when not given. */
+  size?: number;
+  /** A palette colour name; yellow when not given. */
+  color?: string;
+  /** When given, the text can be dragged; called with the new centre (already clamped). */
+  onMove?: (x: number, y: number) => void;
+}
+
+/** The opening text over a 9:16 frame (see TextBlock). */
+export function HookOverlay({ text, x, y, size = DEFAULT_HOOK_SIZE, color = HOUSE_PALETTE.fallback, onMove }: HookOverlayProps) {
+  return (
+    <TextBlock text={text} x={x} y={y} size={size} color={color} label="Opening text. Drag to move it."
+      onMove={onMove ? (nx, ny) => { const p = clampHookPos(nx, ny); onMove(p.x, p.y); } : undefined} />
   );
 }
