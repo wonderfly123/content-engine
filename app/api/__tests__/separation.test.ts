@@ -156,6 +156,10 @@ describe("coverage", () => {
       // The log of Nekter Support opening an organization (lib/auth/support-view.ts): written and listed only by the
       // Support routes (requireSupport), never by an organization's own routes; an organization never reads it.
       "support_views",
+      // What each service cost in a month, and which spend alert emails already went (lib/support/spend.ts, spend-alerts.ts):
+      // platform-wide figures, written by the Nekter Support spend route and the spend-alerts cron only (Support / cron secret);
+      // an organization never reads them. spend_alerts_sent names an organization id as text only to avoid sending an alert twice.
+      "service_costs", "spend_alerts_sent",
     ];
     const missing = (Object.values(schema) as unknown[])
       .filter((t): t is PgTable => is(t, PgTable))

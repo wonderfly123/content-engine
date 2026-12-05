@@ -24,6 +24,7 @@ import {
   monthSpendUsd,
   platformCovers,
   platformWorkspaceId,
+  sharedKeyMode,
   recordPlatformUsage,
   RESEARCH_RUN_CAP,
   usageCostUsd,
@@ -140,6 +141,65 @@ describe("anthropicKeyFor", () => {
     expect(await anthropicKeyFor(keyless.workspaceId, "asset_tagging", env)).toBeNull();
     await removeCredential(platform.workspaceId, "anthropic");
     expect(await platformCovers(keyless.workspaceId, "asset_tagging", env)).toBe(false);
+  });
+});
+
+describe("PLATFORM_ANTHROPIC_KEY (the shared key kept in the environment)", () => {
+  const SHARED = "Env-shared-key-value";
+  let envMode: Env;
+  beforeEach(() => {
+    envMode = { PLATFORM_ANTHROPIC_KEY: SHARED };
+  });
+
+  it("names the mode without ever returning the key", () => {
+    expect(sharedKeyMode({})).toBe("off");
+    expect(sharedKeyMode({ PLATFORM_KEY_WORKSPACE_ID: platform.workspaceId })).toBe("workspace");
+    expect(sharedKeyMode(envMode)).toBe("env");
+    expect(sharedKeyMode({ PLATFORM_ANTHROPIC_KEY: "   " })).toBe("off");
+    // The environment key wins when both are set.
+    expect(sharedKeyMode({ ...envMode, PLATFORM_KEY_WORKSPACE_ID: platform.workspaceId })).toBe("env");
+    expect(JSON.stringify(sharedKeyMode(envMode))).not.toContain(SHARED);
+  });
+
+  it("pays for covered purposes of a workspace with no key, and records them as the platform's", async () => {
+    for (const p of COVERED_PURPOSES) expect(await anthropicKeyFor(keyless.workspaceId, p, envMode)).toEqual({ key: SHARED, paidBy: "platform" });
+    for (const p of KEY_PURPOSES.filter((x) => !COVERED_PURPOSES.includes(x))) expect(await anthropicKeyFor(keyless.workspaceId, p, envMode)).toBeNull();
+    expect(await platformCovers(keyless.workspaceId, "asset_tagging", envMode)).toBe(true);
+  });
+
+  it("makes no organization special: the one that used to hold the key is capped and recorded like any other", async () => {
+    await removeCredential(platform.workspaceId, "anthropic");
+    expect(await anthropicKeyFor(platform.workspaceId, "asset_tagging", envMode)).toEqual({ key: SHARED, paidBy: "platform" });
+    await spend(platform.workspaceId, 5.01);
+    expect(await anthropicKeyFor(platform.workspaceId, "asset_tagging", envMode)).toBeNull();
+    expect(await platformCovers(platform.workspaceId, "asset_tagging", envMode)).toBe(false);
+  });
+
+  it("still prefers an organization's own working key, and caps the month and research runs", async () => {
+    expect(await anthropicKeyFor(owned.workspaceId, "asset_tagging", envMode)).toEqual({ key: "Owned-anthropic-key", paidBy: "workspace" });
+    expect(await platformCovers(owned.workspaceId, "asset_tagging", envMode)).toBe(false);
+    await spend(keyless.workspaceId, 5);
+    expect(await anthropicKeyFor(keyless.workspaceId, "asset_tagging", envMode)).toBeNull();
+    for (let i = 0; i < RESEARCH_RUN_CAP; i++) await spend(owned.workspaceId, 0.01, "brand_research");
+    await recordCredentialCheck(owned.workspaceId, "anthropic", "rejected");
+    expect(await anthropicKeyFor(owned.workspaceId, "brand_research", envMode)).toEqual({ key: "Owned-anthropic-key", paidBy: "workspace" });
+  });
+
+  it("does not depend on any stored key: a missing workspace key changes nothing", async () => {
+    await removeCredential(platform.workspaceId, "anthropic");
+    expect((await anthropicKeyFor(keyless.workspaceId, "event_name", { ...envMode, PLATFORM_KEY_WORKSPACE_ID: platform.workspaceId }))?.paidBy).toBe("platform");
+  });
+
+  it("is never written to the database or put in a log", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    await anthropicKeyFor(keyless.workspaceId, "asset_tagging", envMode);
+    await recordPlatformUsage({ workspaceId: keyless.workspaceId, purpose: "asset_tagging", model: "claude-haiku-4-5", inputTokens: 10, outputTokens: 1 });
+    const rows = JSON.stringify(await db.select().from(schema.platformKeyUsage));
+    expect(rows).not.toContain(SHARED);
+    expect(JSON.stringify([...log.mock.calls, ...info.mock.calls])).not.toContain(SHARED);
+    log.mockRestore();
+    info.mockRestore();
   });
 });
 

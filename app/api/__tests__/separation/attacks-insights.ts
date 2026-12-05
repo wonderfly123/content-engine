@@ -118,6 +118,14 @@ export const routes: RouteAttack[] = [
   { route: "app/api/support/view/route.ts", method: "DELETE", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   { route: "app/api/support/views/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   { route: "app/api/support/platform-usage/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  // Spend (Nekter Support only): the figures per organization and per service, and typing in a service's cost.
+  { route: "app/api/support/spend/route.ts", method: "GET", build: () => ({ query: { month: "2026-12" } }), skipOwnerControl: ADMIN_ONLY },
+  {
+    route: "app/api/support/spend/route.ts",
+    method: "PUT",
+    build: () => ({ body: { month: "2026-12", service: "Vercel", amountUsd: 20, note: "taken over" } }),
+    skipOwnerControl: ADMIN_ONLY,
+  },
   { route: "app/api/support/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 
   // Reels: every cut is a reel_cuts row named by `ref` and checked against the row's brand. With `brand`, any member

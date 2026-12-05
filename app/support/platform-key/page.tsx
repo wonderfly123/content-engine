@@ -19,6 +19,13 @@ async function load(): Promise<PlatformUsageView> {
   return json;
 }
 
+const MODE_TEXT: Record<PlatformUsageView["mode"], string> = {
+  env: "The shared key is set in Nekter's own settings (PLATFORM_ANTHROPIC_KEY) and belongs to no organization, so every organization's use is counted and capped the same way.",
+  workspace:
+    "The shared key is the Anthropic key stored by one organization (PLATFORM_KEY_WORKSPACE_ID). That organization's own use is not counted here. Set PLATFORM_ANTHROPIC_KEY to move the key off it.",
+  off: "The shared key is off: neither PLATFORM_ANTHROPIC_KEY nor PLATFORM_KEY_WORKSPACE_ID is set, so every organization needs its own Anthropic key.",
+};
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** Support: this month's spend on Nekter's platform key, per organization. Read only. */
@@ -34,7 +41,7 @@ export default function PlatformKeyPage() {
           What organizations without their own Anthropic key spent on Nekter&apos;s key this month (since{" "}
           {data ? new Date(data.monthStart).toLocaleDateString() : "the 1st"}). Each organization stops at {data ? usd(data.allowanceUsd) : "its allowance"} a month.
         </p>
-        {data && !data.on && <p className="mt-1 text-sm text-muted-foreground">The platform key is off: PLATFORM_KEY_WORKSPACE_ID is not set.</p>}
+        {data && <p className="mt-1 text-sm text-muted-foreground">{MODE_TEXT[data.mode]}</p>}
       </div>
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {isError && <p className="text-sm text-destructive">Couldn&apos;t load the spend.</p>}

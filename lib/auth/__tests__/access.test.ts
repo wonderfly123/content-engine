@@ -89,6 +89,17 @@ describe("decideAccess", () => {
     expect(decideAccess("/support", user({ role: "support" }))).toEqual({ kind: "allow" });
     expect(decideAccess("/api/support/users", user({ role: "support" }))).toEqual({ kind: "allow" });
   });
+  it("refuses the Organizations and Spend pages and their routes to everyone but Nekter Support", () => {
+    for (const page of ["/support/organizations", "/support/spend"]) {
+      expect(decideAccess(page, user())).toEqual({ kind: "redirect", to: "/dashboard" });
+      expect(decideAccess(page, null)).toMatchObject({ kind: "redirect" });
+      expect(decideAccess(page, user({ role: "support" }))).toEqual({ kind: "allow" });
+    }
+    for (const api of ["/api/support/spend", "/api/support/workspaces"]) {
+      expect(decideAccess(api, user())).toMatchObject({ kind: "deny", status: 403 });
+      expect(decideAccess(api, user({ role: "support" }))).toEqual({ kind: "allow" });
+    }
+  });
   it("does not treat look-alike paths as public or Support", () => {
     expect(decideAccess("/loginx", null)).toEqual({ kind: "redirect", to: "/login" });
     expect(decideAccess("/supporter", user())).toEqual({ kind: "allow" });

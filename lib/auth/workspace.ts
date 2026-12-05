@@ -30,6 +30,7 @@ import { NextResponse } from "next/server";
 import { db, schema } from "@/lib/db";
 import { hasFlag, type Access } from "./access";
 import { atLeast, normalizeRole, VIEWER_READ_ONLY, type OrganizationRole } from "./roles";
+import { PAUSED_MESSAGE, pausedOrganizations } from "./paused";
 import { getAccess } from "./session";
 import { activeView } from "./support-view";
 
@@ -144,7 +145,11 @@ export async function callerMemberships(user: Access): Promise<Membership[]> {
 export async function requireWorkspace(): Promise<WorkspaceAccess> {
   const user = await requireUser();
   const [first] = await callerMemberships(user);
-  if (!first) throw new AccessError(403, "You are not a member of an organization.");
+  if (!first) {
+    // Still a refusal. Only the words change for a person whose organizations are paused: they are told why.
+    const paused = await pausedOrganizations(user.userId).catch(() => []);
+    throw new AccessError(403, paused.length ? PAUSED_MESSAGE : "You are not a member of an organization.");
+  }
   refuseViewerWrite(first.role);
   return { user, ...first };
 }

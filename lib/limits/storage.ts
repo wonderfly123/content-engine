@@ -40,6 +40,28 @@ export async function workspaceStorageBytes(workspaceId: string): Promise<number
   return Number(assets?.bytes ?? 0) + Number(media?.bytes ?? 0);
 }
 
+/**
+ * `workspaceStorageBytes` for every workspace at once (Nekter Support > Organizations and Spend). A workspace with no
+ * uploads is absent from the map. Same rule: library entries for uploaded clips are not counted twice, uploading clips
+ * count, deleted ones do not.
+ */
+export async function storageBytesByWorkspace(): Promise<Map<string, number>> {
+  const assets = await db
+    .select({ workspaceId: schema.brands.workspaceId, bytes: sql<string>`coalesce(sum(${schema.assets.sizeBytes}), 0)` })
+    .from(schema.assets)
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.assets.brandId))
+    .where(isNull(schema.assets.mediaObjectId))
+    .groupBy(schema.brands.workspaceId);
+  const media = await db
+    .select({ workspaceId: schema.mediaObjects.workspaceId, bytes: sql<string>`coalesce(sum(${schema.mediaObjects.sizeBytes}), 0)` })
+    .from(schema.mediaObjects)
+    .where(isNull(schema.mediaObjects.deletedAt))
+    .groupBy(schema.mediaObjects.workspaceId);
+  const out = new Map<string, number>();
+  for (const r of [...assets, ...media]) out.set(r.workspaceId, (out.get(r.workspaceId) ?? 0) + Number(r.bytes ?? 0));
+  return out;
+}
+
 export interface StorageRoom {
   usedBytes: number;
   limitBytes: number;

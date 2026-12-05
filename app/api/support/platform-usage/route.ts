@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { desc, eq, gte, sql } from "drizzle-orm";
 import { AccessError, guard, requireUser } from "@/lib/auth/workspace";
-import { monthlyAllowanceUsd, monthStart, platformWorkspaceId } from "@/lib/credentials/platform";
+import { monthlyAllowanceUsd, monthStart, sharedKeyMode, type SharedKeyMode } from "@/lib/credentials/platform";
 import { db, schema } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -18,8 +18,10 @@ export interface PlatformUsageRow {
 }
 
 export interface PlatformUsageView {
-  /** Whether PLATFORM_KEY_WORKSPACE_ID is set. */
+  /** Whether a shared key is set at all. */
   on: boolean;
+  /** Where the shared key comes from: the environment, one organization's stored key (the old way), or nowhere. Never the key. */
+  mode: SharedKeyMode;
   allowanceUsd: number;
   monthStart: string;
   rows: PlatformUsageRow[];
@@ -45,7 +47,8 @@ export const GET = guard(async (): Promise<NextResponse> => {
     .groupBy(platformKeyUsage.workspaceId, workspaces.name)
     .orderBy(desc(total));
   const view: PlatformUsageView = {
-    on: platformWorkspaceId() !== null,
+    on: sharedKeyMode() !== "off",
+    mode: sharedKeyMode(),
     allowanceUsd: monthlyAllowanceUsd(),
     monthStart: since.toISOString(),
     rows: rows.map((r) => ({ workspaceId: r.workspaceId, workspace: r.workspace, purposes: [...(r.purposes ?? [])].sort(), calls: Number(r.calls), totalUsd: Number(r.total) })),

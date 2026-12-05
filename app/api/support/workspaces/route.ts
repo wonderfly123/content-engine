@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { asc, eq, isNull, sql } from "drizzle-orm";
-import { STORAGE_LIMIT_BYTES } from "@/lib/limits/storage";
+import { asc, eq, sql } from "drizzle-orm";
+import { STORAGE_LIMIT_BYTES, storageBytesByWorkspace } from "@/lib/limits/storage";
 import { z } from "zod";
 import { AccessError, guard, listMemberships, requireUser } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
@@ -18,6 +18,8 @@ export interface SupportWorkspace {
   status: "active" | "disabled";
   createdAt: string;
   members: Array<{ email: string; role: OrganizationRole }>;
+  /** How many people belong to the organization. */
+  people: number;
   brands: number;
   /** The brands that can be handed out (not archived), for the brand picker when approving someone into this workspace. */
   brandList: Array<{ id: string; name: string }>;
@@ -71,20 +73,7 @@ async function listAll(youId: string): Promise<SupportWorkspace[]> {
       .where(sql`${schema.brands.status} <> 'archived'`)
       .orderBy(asc(schema.brands.name)),
   );
-  const storage = await step("asset storage", () =>
-    db
-      .select({ workspaceId: schema.brands.workspaceId, bytes: sql<string>`coalesce(sum(${schema.assets.sizeBytes}), 0)` })
-      .from(schema.assets)
-      .innerJoin(schema.brands, eq(schema.brands.id, schema.assets.brandId))
-      .groupBy(schema.brands.workspaceId),
-  );
-  const media = await step("media storage", () =>
-    db
-      .select({ workspaceId: schema.mediaObjects.workspaceId, bytes: sql<string>`coalesce(sum(${schema.mediaObjects.sizeBytes}), 0)` })
-      .from(schema.mediaObjects)
-      .where(isNull(schema.mediaObjects.deletedAt))
-      .groupBy(schema.mediaObjects.workspaceId),
-  );
+  const storage = await step("storage", () => storageBytesByWorkspace());
   const emails = await step("member emails", () => emailsById());
   return workspaces
     .map((w) => {
@@ -95,9 +84,10 @@ async function listAll(youId: string): Promise<SupportWorkspace[]> {
         status: w.status,
         createdAt: w.createdAt.toISOString(),
         members: mine.map((m) => ({ email: emails.get(m.userId) ?? "(unknown)", role: normalizeRole(m.role) })),
+        people: mine.length,
         brands: brandCounts.find((b) => b.workspaceId === w.id)?.n ?? 0,
         brandList: brandNames.filter((b) => b.workspaceId === w.id).map((b) => ({ id: b.id, name: b.name })),
-        storageBytes: Number(storage.find((s) => s.workspaceId === w.id)?.bytes ?? 0) + Number(media.find((m) => m.workspaceId === w.id)?.bytes ?? 0),
+        storageBytes: storage.get(w.id) ?? 0,
         storageLimitBytes: w.storageLimitBytes && w.storageLimitBytes > 0 ? w.storageLimitBytes : STORAGE_LIMIT_BYTES,
         customLimit: Boolean(w.storageLimitBytes && w.storageLimitBytes > 0),
         mcpAccess: parseMcpAccess(w.mcpAccess),
@@ -126,7 +116,7 @@ const patchSchema = z.union([
   z.object({ id: z.string().uuid(), storageLimitGb: z.number().int().min(1).max(10000).nullable() }),
 ]);
 
-/** Disable or re-enable a workspace. A disabled workspace's members can reach none of its brands. */
+/** Disable or re-enable an organization. A disabled organization's people can reach none of its brands. */
 export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   const me = await requireUser();
   if (me.role !== "support") throw new AccessError(403, "Nekter Support only.");
@@ -147,7 +137,7 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   const { id, status } = parsed.data;
   if (status === "disabled") {
     const [own] = await db.select({ userId: schema.workspaceMembers.userId }).from(schema.workspaceMembers).where(sql`${schema.workspaceMembers.workspaceId} = ${id} and ${schema.workspaceMembers.userId} = ${me.userId}`).limit(1);
-    if (own) return NextResponse.json({ error: "You can't disable a workspace you belong to." }, { status: 400 });
+    if (own) return NextResponse.json({ error: "You can't disable an organization you belong to." }, { status: 400 });
   }
   await db.update(schema.workspaces).set({ status, updatedAt: new Date() }).where(eq(schema.workspaces.id, id));
   return NextResponse.json({ workspaces: await listAll(me.userId) });
