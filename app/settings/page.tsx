@@ -31,7 +31,7 @@ import { chatsEnabled } from "@/lib/brands/chats";
 
 export const dynamic = "force-dynamic";
 
-const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "people"];
+const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "team"];
 /** Tabs that were folded into Integrations; old links to them still land there. */
 const MOVED_TO_INTEGRATIONS = ["app", "connections", "channels"];
 
@@ -74,7 +74,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   }
 
   // Settings above the caller's role are hidden (the server refuses them either way): the role in the brand's
-  // organization decides brand settings, the caller's own organization decides People.
+  // organization decides brand settings, the caller's own organization decides Team.
   const brandAdmin = activeBrand ? atLeast((await tryBrand(activeBrand.id).catch(() => null))?.role ?? "viewer", "brand_admin") : false;
   const homeOwner = Boolean(await tryOrganizationAdmin().catch(() => null));
   const workspace = await tryWorkspace().catch(() => null);
@@ -88,7 +88,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const phone = activeBrand ? await phoneForCaller(activeBrand.id).catch(() => null) : null;
 
   // An old link to a tab that no longer exists opens the first tab.
-  const requestedTab = sp.tab && MOVED_TO_INTEGRATIONS.includes(sp.tab) ? "integrations" : sp.tab;
+  const requestedTab = sp.tab && MOVED_TO_INTEGRATIONS.includes(sp.tab) ? "integrations" : sp.tab === "people" ? "team" : sp.tab;
   const fallbackTab = activeBrand ? "persona" : "integrations";
   const defaultTab = requestedTab && SETTINGS_TABS.includes(requestedTab) ? requestedTab : fallbackTab;
 
@@ -132,10 +132,10 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           {brandAdmin && <TabsTrigger value="storage">Storage</TabsTrigger>}
           <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
-          {homeOwner && <TabsTrigger value="people">People</TabsTrigger>}
+          {homeOwner && <TabsTrigger value="team">Team</TabsTrigger>}
         </TabsList>
 
-        <TabsContent value="people" className="pt-4">
+        <TabsContent value="team" className="pt-4">
           {homeOwner ? <PeopleSettings /> : organizationAdminOnly}
         </TabsContent>
 

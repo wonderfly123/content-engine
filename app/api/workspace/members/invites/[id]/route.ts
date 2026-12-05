@@ -1,6 +1,6 @@
 /**
- * /api/workspace/members/invites/[id]: one open invitation of the caller's workspace (Settings > People).
- * Organization admin only (requireOrganizationAdmin: 403 for everyone else); an id that is not an open invite of this workspace answers 404.
+ * /api/workspace/members/invites/[id]: one open invitation of the caller's organization (Settings > Team).
+ * Organization admin only (requireOrganizationAdmin: 403 for everyone else); an id that is not an open invite of this organization answers 404.
  *   DELETE -> { ok: true }   cancels it: that address no longer joins the workspace when it signs in.
  */
 import { NextResponse } from "next/server";

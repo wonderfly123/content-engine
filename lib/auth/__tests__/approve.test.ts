@@ -95,7 +95,7 @@ describe("approving into their own workspace", () => {
   it("creates a workspace with them as owner", async () => {
     await approveUser({ id: NEWBIE, action: "approve", role: "user", placement: { kind: "own" } }, admin);
     const mine = await rows(sql`select w.name, m.role, m.brand_ids from workspace_members m join workspaces w on w.id = m.workspace_id where m.user_id = ${NEWBIE}`);
-    expect(mine).toEqual([{ name: "Sam's workspace", role: "organization_admin", brand_ids: null }]);
+    expect(mine).toEqual([{ name: "Sam's organization", role: "organization_admin", brand_ids: null }]);
     expect(store[NEWBIE]).toMatchObject({ ce_status: "active" });
   });
 });

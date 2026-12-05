@@ -11,6 +11,14 @@ export const ROLE_LABEL: Record<OrganizationRole, string> = {
   viewer: "Viewer",
 };
 
+/** One line on what each role can do, shown beside the role picker and in the invitation email. */
+export const ROLE_DESCRIPTION: Record<OrganizationRole, string> = {
+  organization_admin: "Everything, across every brand: people, brands and AI keys.",
+  brand_admin: "Settings, social accounts, approving and posting for their brands.",
+  editor: "Uploads, makes and revises content for their brands.",
+  viewer: "Views and downloads only.",
+};
+
 /** Rows written before the rename still say owner / staff. */
 export function normalizeRole(stored: string): OrganizationRole {
   if (stored === "owner") return "organization_admin";

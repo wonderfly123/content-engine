@@ -53,6 +53,20 @@ describe("first sign-in", () => {
     expect((await db.execute(sql`select role from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "organization_admin" }]);
   });
 
+  it("names the new organization after their first name, and makes them its organization admin", async () => {
+    const { admin } = fakeAdmin(1);
+    await provisionUser({ id: USER, email: "sam@example.test", user_metadata: { full_name: "sam rivera" } }, admin);
+    expect((await db.execute(sql`select name from workspaces`)).rows).toEqual([{ name: "Sam's organization" }]);
+    expect((await db.execute(sql`select role from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "organization_admin" }]);
+  });
+
+  it("falls back to the email's first part, then to My organization", async () => {
+    const { admin } = fakeAdmin(1);
+    await provisionUser({ id: USER, email: "jo@example.test" }, admin);
+    await provisionUser({ id: "00000000-0000-4000-8000-0000000000dd", email: null }, admin);
+    expect((await db.execute(sql`select name from workspaces order by name`)).rows).toEqual([{ name: "Jo's organization" }, { name: "My organization" }]);
+  });
+
   it("does not write again when the same person signs in once more", async () => {
     const { admin, writes } = fakeAdmin(1);
     await provisionUser({ id: USER, email: "sam@example.test" }, admin);

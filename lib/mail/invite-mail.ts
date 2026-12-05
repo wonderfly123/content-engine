@@ -1,5 +1,5 @@
 /**
- * The invitation email: tells someone they were invited to a workspace and how to join. Plain text,
+ * The invitation email: tells someone they were invited to an organization, in which role, and how to join. Plain text,
  * no tracking, and no token in the link: the person signs in with Google using the invited address
  * and that verified email is the key (lib/auth/invites.ts).
  *
@@ -7,6 +7,7 @@
  * and the caller still has the invite saved and `signInLink` to pass on by hand.
  */
 import { sendAlertEmail, type AlertEmail, type AlertResult } from "@/lib/mail/alert-mail";
+import { ROLE_DESCRIPTION, ROLE_LABEL, type OrganizationRole } from "@/lib/auth/roles";
 import { SITE } from "@/lib/site";
 
 /** The sender, injected so tests can fake the mailer. */
@@ -25,19 +26,25 @@ export interface InviteMailInput {
   email: string;
   /** The inviter's name, or their email when they have no name. */
   inviter: string;
+  /** The organization's name. */
   workspaceName: string;
+  /** The role they join with. */
+  role: OrganizationRole;
 }
 
 /** The email for one invitation. */
 export function inviteEmail(input: InviteMailInput): AlertEmail {
   const inviter = oneLine(input.inviter) || "Someone";
-  const workspace = oneLine(input.workspaceName) || "a workspace";
+  const organization = oneLine(input.workspaceName) || "an organization";
+  const label = ROLE_LABEL[input.role];
+  const article = /^[aeiou]/i.test(label) ? "an" : "a";
   const email = oneLine(input.email, 320);
   return {
     to: [email],
-    subject: `${inviter} invited you to ${workspace} on ${SITE.productName}`,
+    subject: `${inviter} invited you to ${organization} on ${SITE.productName}`,
     lines: [
-      `${inviter} invited you to join ${workspace} on ${SITE.productName}.`,
+      `${inviter} invited you to join ${organization} on ${SITE.productName} as ${article} ${label}.`,
+      `${label}: ${ROLE_DESCRIPTION[input.role]}`,
       "",
       `Sign in with Google using this address (${email}):`,
       SIGN_IN_LINK,

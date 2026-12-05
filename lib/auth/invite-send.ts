@@ -1,6 +1,6 @@
 /**
- * What the invite routes share (Settings > People): send the invitation email and report the outcome in the shape the
- * Settings > People page reads. Never throws; the invite is already saved when this runs.
+ * What the invite routes share (Settings > Team): send the invitation email and report the outcome in the shape the
+ * Settings > Team page reads. Never throws; the invite is already saved when this runs.
  */
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -11,13 +11,13 @@ export interface InviteSendOutcome {
   emailSent: boolean;
   /** Why it did not (only when `emailSent` is false). */
   emailProblem?: string;
-  /** The page to sign in on, for the owner to pass on when the email did not go. */
+  /** The page to sign in on, for the admin to pass on when the email did not go. */
   signInLink: string;
 }
 
 export async function workspaceNameOf(workspaceId: string): Promise<string> {
   const [row] = await db.select({ name: schema.workspaces.name }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId)).limit(1);
-  return row?.name ?? "a workspace";
+  return row?.name ?? "an organization";
 }
 
 export async function sendWorkspaceInvite(email: string, input: Omit<InviteMailInput, "email">): Promise<InviteSendOutcome> {

@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { ROLE_LABEL, type OrganizationRole } from "@/lib/auth/roles";
+import { RolePicker } from "./role-picker";
 
 export interface BrandChoice {
   id: string;
@@ -14,52 +16,59 @@ export interface BrandChoice {
 }
 
 interface Props {
-  /** "add" asks for an email too; "edit" only changes brands. */
+  /** "add" asks for an email too; "edit" changes the role and brands of someone already in. */
   mode: "add" | "edit";
   /** Who is being edited (shown in the title). */
   who?: string;
   brands: BrandChoice[];
   /** Current brands; null means all. */
   initial: string[] | null;
+  /** Current role (editor for a new person). */
+  initialRole?: OrganizationRole;
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onSave: (input: { email: string; brandIds: string[] | null }) => void;
+  onSave: (input: { email: string; role: OrganizationRole; brandIds: string[] | null }) => void;
 }
 
-/** Add a person, or change which brands someone sees: All brands, or at least one picked. */
-export function BrandAccessDialog({ mode, who, brands, initial, busy, error, onClose, onSave }: Props) {
+/** Add a person, or change someone's role and brands. Brands: All brands, or at least one picked; an organization admin always has every brand, so the picker is hidden. */
+export function BrandAccessDialog({ mode, who, brands, initial, initialRole = "editor", busy, error, onClose, onSave }: Props) {
   const [email, setEmail] = useState("");
+  const [role, setRole] = useState<OrganizationRole>(initialRole);
+  const everyBrand = role === "organization_admin";
   const [all, setAll] = useState(initial === null);
   const [picked, setPicked] = useState<string[]>(initial ?? []);
   const toggle = (id: string, on: boolean) => setPicked((p) => (on ? [...p, id] : p.filter((x) => x !== id)));
-  const ready = (mode === "edit" || email.trim().length > 3) && (all || picked.length > 0);
+  const ready = (mode === "edit" || email.trim().length > 3) && (everyBrand || all || picked.length > 0);
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{mode === "add" ? "Add or invite a person" : `Brands for ${who ?? "this person"}`}</DialogTitle>
+          <DialogTitle>{mode === "add" ? "Add or invite a person" : `Role and brands for ${who ?? "this person"}`}</DialogTitle>
           <DialogDescription>
             {mode === "add"
-              ? "They join as staff and only see the brands you pick. If they have no account yet, they get an email invite and join when they sign in with Google."
-              : "They only see the brands you pick."}
+              ? "Pick their role and the brands they reach. If they have no account yet, they get an email invite and join when they sign in with Google."
+              : `Now ${ROLE_LABEL[initialRole]}. Change their role or the brands they reach.`}
           </DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !busy) onSave({ email: email.trim(), brandIds: all ? null : picked });
+            if (ready && !busy) onSave({ email: email.trim(), role, brandIds: everyBrand || all ? null : picked });
           }}
         >
           {mode === "add" && (
             <div className="space-y-1.5">
               <Label htmlFor="person-email">Email</Label>
               <Input id="person-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
-              <p className="text-xs text-muted-foreground">Role: Staff</p>
             </div>
           )}
+          <RolePicker name={`role-${mode}`} value={role} onChange={setRole} disabled={busy} />
+          {everyBrand ? (
+            <p className="text-xs text-muted-foreground">An organization admin always reaches every brand.</p>
+          ) : (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="brands-all">All brands</Label>
@@ -80,6 +89,7 @@ export function BrandAccessDialog({ mode, who, brands, initial, busy, error, onC
             )}
             {!all && picked.length === 0 && <p className="text-xs text-muted-foreground">Pick at least one brand, or All brands.</p>}
           </div>
+          )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}

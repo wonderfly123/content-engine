@@ -3,10 +3,13 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ROLE_LABEL, type OrganizationRole } from "@/lib/auth/roles";
 
 export interface Invite {
   id: string;
   email: string;
+  /** The role they join with. */
+  role: OrganizationRole;
   /** null means every brand. */
   brandIds: string[] | null;
   createdAt: string;
@@ -20,7 +23,7 @@ export interface SendOutcome {
   signInLink?: string;
 }
 
-/** An invitation whose email did not go out: the link the owner can pass on by hand. */
+/** An invitation whose email did not go out: the link the admin can pass on by hand. */
 export interface Unsent {
   email: string;
   link: string;
@@ -84,7 +87,7 @@ export function InvitedList({ invites, brandsOf, busy, unsent, onResend, onCance
             <div className="min-w-0 space-y-0.5">
               <p className="truncate text-sm font-medium">{i.email}</p>
               <p className="text-xs text-muted-foreground">
-                Staff · {brandsOf(i.brandIds)} · Sent {sent(i.lastSentAt)}
+                {ROLE_LABEL[i.role]} · {brandsOf(i.brandIds)} · Sent {sent(i.lastSentAt)}
               </p>
             </div>
             <div className="flex gap-2">

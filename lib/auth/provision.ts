@@ -1,8 +1,8 @@
 /**
  * Sets a person up the first time they sign in: gives them their platform role and status, and a
  * place to work. Everyone is active at once. Someone with an open invite (see lib/auth/invites.ts)
- * joins the inviting workspace as staff and gets no workspace of their own; everyone else gets a
- * workspace of their own as owner. Safe to run on every sign-in; it only fills in what is missing.
+ * joins the inviting organization with the invited role and gets none of their own; everyone else gets an
+ * organization of their own as its organization admin. Safe to run on every sign-in; it only fills in what is missing.
  */
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -32,7 +32,7 @@ function workspaceName(user: SignedInUser): string {
   const full = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "";
   const first = full.split(/\s+/)[0] || (user.email ?? "").split("@")[0] || "My";
   const name = first.charAt(0).toUpperCase() + first.slice(1);
-  return name === "My" ? "My workspace" : `${name}'s workspace`.slice(0, 80);
+  return name === "My" ? "My organization" : `${name}'s organization`.slice(0, 80);
 }
 
 /**

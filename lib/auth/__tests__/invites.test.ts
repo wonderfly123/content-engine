@@ -154,6 +154,17 @@ describe("acceptInvitesFor", () => {
     expect(row.acceptedAt).toBeInstanceOf(Date);
   });
 
+  it("joins with the role the invite carries", async () => {
+    await createInvite({ workspaceId: owner.workspaceId, inviter: { id: OWNER, email: "owner@example.test" }, email: "guest@example.test", brandIds: [secondBrandId], role: "viewer" }, T0);
+    await acceptInvitesFor(google());
+    expect(await memberRows()).toMatchObject([{ role: "viewer", brandIds: [secondBrandId] }]);
+  });
+
+  it("an organization admin invite keeps no brand list", async () => {
+    const { invite: row } = await createInvite({ workspaceId: owner.workspaceId, inviter: { id: OWNER, email: "owner@example.test" }, email: "guest@example.test", brandIds: [secondBrandId], role: "organization_admin" }, T0);
+    expect(row).toMatchObject({ role: "organization_admin", brandIds: null });
+  });
+
   it("gives every brand when the invite named none", async () => {
     await invite("guest@example.test", null);
     await acceptInvitesFor(google());
