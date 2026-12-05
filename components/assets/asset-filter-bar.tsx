@@ -10,6 +10,7 @@ import {
   activeFilterCount, labelOf, monthLabel, type AssetFilters, type AssetSort,
 } from "@/app/(brand)/assets/filters";
 import { OptionSelect } from "@/components/ui/option-select";
+import { useCan } from "@/lib/stores/brand-store";
 import { KIND_LABEL } from "./kind-icon";
 import { useBrandPeople } from "./people-types";
 import type { AssetFacets } from "./use-asset-library";
@@ -75,6 +76,7 @@ function TagAgainButton({ brandId }: { brandId: string }) {
 export function AssetFilterBar({ filters, facets, onChange, onClear, brandId, total, shown, loading }: Props) {
   const without = <T,>(list: T[], v: T) => list.filter((x) => x !== v);
   const people = useBrandPeople(filters.personIds.length > 0 ? brandId : undefined);
+  const canEdit = useCan("edit", brandId);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -82,7 +84,7 @@ export function AssetFilterBar({ filters, facets, onChange, onClear, brandId, to
           {loading ? "Loading…" : `${total.toLocaleString("en-US")} ${total === 1 ? "asset" : "assets"}${shown < total ? ` (showing ${shown.toLocaleString("en-US")})` : ""}`}
         </p>
         <div className="flex items-center gap-2">
-          {filters.needsTagging && brandId && total > 0 && <TagAgainButton brandId={brandId} />}
+          {canEdit && filters.needsTagging && brandId && total > 0 && <TagAgainButton brandId={brandId} />}
           <OptionSelect
             id="asset-sort"
             ariaLabel="Sort by"

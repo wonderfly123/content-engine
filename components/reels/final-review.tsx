@@ -4,12 +4,14 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
+import { ApprovalNote } from "@/components/layout/approval-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
+import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipNotes } from "./clip-notes";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
@@ -21,6 +23,7 @@ function localDateTimeValue(d: Date): string {
 
 /** A cut on the calendar. It can be taken off it here (Unschedule), back to Final review. */
 export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+  const canApprove = useCan("approve");
   const unschedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cutIds(cut)) }),
     onSuccess: () => { toast.success("Unscheduled. It's back in Final review."); onDone(); },
@@ -33,10 +36,14 @@ export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => voi
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {cut.trial ? "trial Reel" : "normal Reel"}. See the Calendar.
       </p>
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
-      <Button variant="outline" className="w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
-        {unschedule.isPending ? "Unscheduling…" : "Unschedule"}
-      </Button>
-      <p className="text-xs text-muted-foreground">Takes it off the calendar and back to Final review. A new version can only be sent while it is not scheduled.</p>
+      {canApprove && (
+        <>
+          <Button variant="outline" className="w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
+            {unschedule.isPending ? "Unscheduling…" : "Unschedule"}
+          </Button>
+          <p className="text-xs text-muted-foreground">Takes it off the calendar and back to Final review. A new version can only be sent while it is not scheduled.</p>
+        </>
+      )}
     </Split>
   );
 }
@@ -47,6 +54,8 @@ export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => voi
  */
 export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const local = cut.local;
+  const canApprove = useCan("approve");
+  const canEdit = useCan("edit");
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   const [mode, setMode] = useState<"trial-manual" | "trial-auto" | "normal">("trial-manual");
@@ -111,6 +120,8 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       </div>
       <label className="text-xs font-medium text-muted-foreground">Post caption</label>
       <Textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
+      {canApprove ? (
+        <>
       <div className="flex gap-2">
         <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="flex-1" aria-label="Post time" />
         <OptionSelect
@@ -127,14 +138,18 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       <Button onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when || coverAt === null || !coverConfirmed}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
       </Button>
-      <section className="flex flex-col gap-2 border-t pt-3">
+        </>
+      ) : (
+        <ApprovalNote />
+      )}
+      {canEdit && <section className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
         {canPin && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy} />}
         <div className="flex gap-2">
           <Input placeholder={canPin ? "Overall: music, pacing, anything about the whole video" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
           <Button variant="outline" onClick={() => sendBack.mutate()} disabled={busy || (!note.trim() && clipNotes.length === 0)}>Send back</Button>
         </div>
-      </section>
+      </section>}
     </Split>
   );
 }

@@ -24,7 +24,7 @@ const count = async (table: string) => Number(((await db.execute(sql.raw(`select
 function fakeAdmin(existingAdmins: number, stored: Record<string, Record<string, unknown>> = {}) {
   const writes: Array<{ userId: string; meta: Record<string, unknown> }> = [];
   const admin: UserAdmin = {
-    countActiveAdmins: async () => existingAdmins,
+    countActiveSupport: async () => existingAdmins,
     getAppMetadata: async (userId) => ({ ...(stored[userId] ?? {}) }),
     setAppMetadata: async (userId, meta) => {
       writes.push({ userId, meta });
@@ -50,7 +50,21 @@ describe("first sign-in", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toEqual({ userId: USER, meta: { ce_role: "user", ce_status: "active" } });
     expect(await count("workspaces")).toBe(1);
-    expect((await db.execute(sql`select role from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "owner" }]);
+    expect((await db.execute(sql`select role from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "organization_admin" }]);
+  });
+
+  it("names the new organization after their first name, and makes them its organization admin", async () => {
+    const { admin } = fakeAdmin(1);
+    await provisionUser({ id: USER, email: "sam@example.test", user_metadata: { full_name: "sam rivera" } }, admin);
+    expect((await db.execute(sql`select name from workspaces`)).rows).toEqual([{ name: "Sam's organization" }]);
+    expect((await db.execute(sql`select role from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "organization_admin" }]);
+  });
+
+  it("falls back to the email's first part, then to My organization", async () => {
+    const { admin } = fakeAdmin(1);
+    await provisionUser({ id: USER, email: "jo@example.test" }, admin);
+    await provisionUser({ id: "00000000-0000-4000-8000-0000000000dd", email: null }, admin);
+    expect((await db.execute(sql`select name from workspaces order by name`)).rows).toEqual([{ name: "Jo's organization" }, { name: "My organization" }]);
   });
 
   it("does not write again when the same person signs in once more", async () => {
@@ -88,13 +102,13 @@ describe("first sign-in", () => {
     const result = await provisionUser({ id: USER, email: "Sam@Example.test", email_confirmed_at: "2026-12-02T00:00:00Z", app_metadata: stored[USER] }, admin);
     expect(result).toEqual({ refreshSession: true, isNew: false, invited: true });
     expect(await count("workspaces")).toBe(1);
-    expect((await db.execute(sql`select role, brand_ids from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "staff", brand_ids: [owner.brandId] }]);
+    expect((await db.execute(sql`select role, brand_ids from workspace_members where user_id = ${USER}`)).rows).toEqual([{ role: "editor", brand_ids: [owner.brandId] }]);
   });
 
   it("makes the very first account the platform admin, active, with a workspace", async () => {
     const { admin, writes } = fakeAdmin(0);
     const result = await provisionUser({ id: USER, email: "first@example.test" }, admin);
-    expect(writes[0].meta).toEqual({ ce_role: "admin", ce_status: "active" });
+    expect(writes[0].meta).toEqual({ ce_role: "support", ce_status: "active" });
     expect(result).toEqual({ refreshSession: true, isNew: true, invited: false });
     expect(await count("workspaces")).toBe(1);
   });

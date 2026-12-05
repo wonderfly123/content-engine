@@ -53,7 +53,7 @@ let db: TestDb;
 let a: Seeded;
 let ref: string;
 let jobs: Awaited<ReturnType<typeof useJobsDir>>;
-const admin = () => { state.current = { ...a.user, role: "admin" } satisfies Access; };
+const admin = () => { state.current = { ...a.user, role: "support" } satisfies Access; };
 const member = () => { state.current = a.user; };
 const json = (url: string, method: string, body: unknown) => new NextRequest(`http://localhost${url}`, { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 const get = (url: string) => new NextRequest(`http://localhost${url}`);

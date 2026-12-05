@@ -1,8 +1,8 @@
 /**
  * /api/posts/[id]
  *   GET    → fetch one post with its draft fields
- *   PATCH  → update scheduled_for (drag-drop reschedule on calendar)
- *   DELETE → cancel a queued post (NOT used for published posts)
+ *   PATCH  → update scheduled_for (drag-drop reschedule on calendar); a brand admin's (403 for editors)
+ *   DELETE → cancel a queued post (NOT used for published posts); a brand admin's (403 for editors)
  *
  * Only `status='queued'` posts may be PATCHed or DELETEd; the calendar UI
  * gates this client-side too but the server is the source of truth.
@@ -14,7 +14,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { drafts, posts } from "@/lib/db/schema";
 import { recordEvent } from "@/lib/pipelines/events";
-import { guard, requireOwned } from "@/lib/auth/workspace";
+import { guard, requireOwned, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 
@@ -80,7 +80,7 @@ export const PATCH = guard(async (req: NextRequest, ctx: RouteContext) => {
     );
   }
 
-  const access = await requireOwned(posts, id);
+  const access = await requireOwnedBrandAdmin(posts, id);
   const mine = and(eq(posts.id, id), eq(posts.brandId, access.brandId));
   const existing = await db
     .select({ id: posts.id, status: posts.status })
@@ -120,7 +120,7 @@ export const PATCH = guard(async (req: NextRequest, ctx: RouteContext) => {
 
 export const DELETE = guard(async (_req: NextRequest, ctx: RouteContext) => {
   const { id } = await ctx.params;
-  const access = await requireOwned(posts, id);
+  const access = await requireOwnedBrandAdmin(posts, id);
   const mine = and(eq(posts.id, id), eq(posts.brandId, access.brandId));
   const existing = await db
     .select({ id: posts.id, status: posts.status })

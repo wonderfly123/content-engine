@@ -11,7 +11,7 @@ import { patchAsset, patchCachedAssets } from "./asset-cache";
 import { PurgeDialog } from "./purge-dialog";
 import { TagPersonDialog } from "./tag-person-dialog";
 import { BULK_CONCURRENCY, runLimited } from "./selection";
-import { useIsBrandOwner } from "@/lib/stores/brand-store";
+import { useIsBrandAdmin } from "@/lib/stores/brand-store";
 
 interface Props {
   brandId: string;
@@ -26,8 +26,8 @@ export function AssetSelectionBar({ brandId, assets, onClear }: Props) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [tagging, setTagging] = useState(false);
-  // Deleting files for good is the workspace owner's (the server refuses staff either way).
-  const canDelete = useIsBrandOwner(brandId);
+  // Deleting files for good is a brand admin's (the server refuses editors either way).
+  const canDelete = useIsBrandAdmin(brandId);
   const allPicked = assets.length > 0 && assets.every((a) => a.pickedAt);
 
   async function setPicked(next: boolean) {

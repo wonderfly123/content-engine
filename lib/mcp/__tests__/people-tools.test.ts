@@ -36,9 +36,9 @@ let otherClip: string;
 const ctx = (brandId: string): ToolContext => ({
   user: state.current as Access,
   workspaceId: a.workspaceId,
-  role: "owner",
+  role: "organization_admin",
   level: "read",
-  brand: { id: brandId, slug: brandId === brandA ? "mcp-a" : "mcp-b", name: "Brand", workspaceId: a.workspaceId, role: "owner" },
+  brand: { id: brandId, slug: brandId === brandA ? "mcp-a" : "mcp-b", name: "Brand", workspaceId: a.workspaceId, role: "organization_admin" },
 });
 type Found = { assets?: Array<{ id: string; label: string; people: string[] }>; error?: string };
 

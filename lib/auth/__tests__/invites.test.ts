@@ -147,11 +147,22 @@ describe("acceptInvitesFor", () => {
     await invite("guest@example.test", [secondBrandId]);
     const joined = await acceptInvitesFor(google());
     expect(joined).toEqual([{ workspaceId: owner.workspaceId }]);
-    expect(await memberRows()).toMatchObject([{ workspaceId: owner.workspaceId, role: "staff", brandIds: [secondBrandId] }]);
+    expect(await memberRows()).toMatchObject([{ workspaceId: owner.workspaceId, role: "editor", brandIds: [secondBrandId] }]);
     expect(await listOpenInvites(owner.workspaceId)).toEqual([]);
     const [row] = await db.select().from(schema.workspaceInvites);
     expect(row.acceptedBy).toBe(GUEST);
     expect(row.acceptedAt).toBeInstanceOf(Date);
+  });
+
+  it("joins with the role the invite carries", async () => {
+    await createInvite({ workspaceId: owner.workspaceId, inviter: { id: OWNER, email: "owner@example.test" }, email: "guest@example.test", brandIds: [secondBrandId], role: "viewer" }, T0);
+    await acceptInvitesFor(google());
+    expect(await memberRows()).toMatchObject([{ role: "viewer", brandIds: [secondBrandId] }]);
+  });
+
+  it("an organization admin invite keeps no brand list", async () => {
+    const { invite: row } = await createInvite({ workspaceId: owner.workspaceId, inviter: { id: OWNER, email: "owner@example.test" }, email: "guest@example.test", brandIds: [secondBrandId], role: "organization_admin" }, T0);
+    expect(row).toMatchObject({ role: "organization_admin", brandIds: null });
   });
 
   it("gives every brand when the invite named none", async () => {
@@ -225,7 +236,7 @@ describe("acceptInvitesFor", () => {
     await invite("guest@example.test", [secondBrandId]);
     await db.delete(schema.brands).where(eq(schema.brands.id, secondBrandId));
     expect(await acceptInvitesFor(google())).toHaveLength(1);
-    expect((await memberRows())[0]).toMatchObject({ role: "staff", brandIds: [] });
+    expect((await memberRows())[0]).toMatchObject({ role: "editor", brandIds: [] });
     expect(await listOpenInvites(owner.workspaceId)).toEqual([]);
   });
 

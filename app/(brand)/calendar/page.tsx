@@ -9,12 +9,14 @@ import { MonthView } from "@/components/calendar/month-view";
 import { WeekView } from "@/components/calendar/week-view";
 import type { CalendarPost } from "@/components/calendar/post-tile";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { getOptimalTimes, type OptimalSlot } from "@/lib/calendar/optimal-times";
 
 export default function CalendarPage() {
   const brand = useBrandStore((s) => s.active);
   const brandsLoaded = useBrandStore((s) => s.loaded);
+  // Dragging a post to a new time reschedules it: a brand admin's. Everyone else can look.
+  const canReschedule = useCan("approve");
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -149,7 +151,7 @@ export default function CalendarPage() {
           date={date}
           posts={posts}
           optimalSlots={optimalSlots}
-          onReschedule={handleReschedule}
+          onReschedule={canReschedule ? handleReschedule : undefined}
         />
       )}
     </div>

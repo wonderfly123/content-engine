@@ -10,7 +10,9 @@ export const brandStatusValues = ["draft", "active", "archived"] as const;
 export const brandStatusEnum = pgEnum("brand_status", brandStatusValues);
 export type BrandStatus = (typeof brandStatusValues)[number];
 
-export const workspaceRoleValues = ["owner", "staff"] as const;
+// "owner" and "staff" are the values written before the four roles; old rows keep them until the backfill
+// (drizzle/0030_role_backfill.sql) and lib/auth/roles.ts `normalizeRole` reads them as organization_admin and editor.
+export const workspaceRoleValues = ["owner", "staff", "organization_admin", "brand_admin", "editor", "viewer"] as const;
 export const workspaceRoleEnum = pgEnum("workspace_role", workspaceRoleValues);
 export type WorkspaceRole = (typeof workspaceRoleValues)[number];
 

@@ -58,6 +58,8 @@ export interface Seeded {
   inviteId?: string;
   /** A pending editor-style suggestion for the brand (section "opener"). */
   styleSuggestionId: string;
+  /** Set by `seedStyleVersion`: a saved version of the brand's "never" editor-style section. */
+  styleVersionId?: string;
   /** A track in the brand's music library (Settings > Music), titled "<label> track". */
   musicTrackId: string;
   /** Set by `seedReelCut`: a cut uploaded through the connector, waiting on Review and edit (reel_cuts). */
@@ -190,7 +192,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   return {
     styleSuggestionId: styleSuggestion.id,
     musicTrackId: track.id,
-    user: { userId, email: `${slug}@example.test`, role: "user", status: "active" },
+    user: { userId, email: `${slug}@example.test`, role: "user", status: "active", flags: [] },
     workspaceId: ws.id,
     brandId,
     slug,
@@ -234,6 +236,19 @@ export async function snapshot(db: TestDb): Promise<Record<string, string>> {
 export async function tableNames(db: TestDb): Promise<string[]> {
   const rows = (await db.execute(sql`select tablename from pg_tables where schemaname = 'public' order by tablename`)).rows as Array<{ tablename: string }>;
   return rows.map((r) => r.tablename);
+}
+
+/**
+ * One saved version of the "never" editor-style section, for the restore attack. Not part of `seedWorkspace`:
+ * a saved style changes what the editor sends, which other tests count on being the defaults.
+ */
+export async function seedStyleVersion(db: TestDb, s: Seeded, label: string): Promise<string> {
+  const [row] = await db
+    .insert(schema.editorStyleVersions)
+    .values({ workspaceId: s.workspaceId, brandId: s.brandId, section: "never", value: { picks: { rules: [`${label} never say this`] }, notes: "" }, note: `${label} saved note`, createdBy: s.user.userId })
+    .returning();
+  s.styleVersionId = row.id;
+  return row.id;
 }
 
 /** Every string that identifies the victim: their ids and the marker in their text. */
@@ -306,7 +321,7 @@ export async function seedRestrictedStaff(db: TestDb, owner: Seeded, userId: str
     .values({ workspaceId: owner.workspaceId, name: "Partner allowed brand", slug: "partner-allowed", status: "active", description: "Partner allowed description" })
     .returning();
   await db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId, role: "staff", brandIds: [allowed.id] });
-  return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active" } };
+  return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active", flags: [] } };
 }
 
 /**

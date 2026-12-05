@@ -1,5 +1,6 @@
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { SupportViewBanner } from "@/components/support/view-banner";
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,6 +10,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
         <Topbar />
         <main className="flex-1 overflow-auto p-6">{children}</main>
       </div>
+      <SupportViewBanner />
     </div>
   );
 }

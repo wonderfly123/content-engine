@@ -143,7 +143,7 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
 
   const room = await storageRoom(access.workspaceId);
   if (room.full || room.usedBytes + d.sizeBytes + (d.bed?.sizeBytes ?? 0) > room.limitBytes) {
-    throw refuse("This workspace is out of storage for a file this size. Archive or delete files in the app, then try again.");
+    throw refuse("This organization is out of storage for a file this size. Archive or delete files in the app, then try again.");
   }
 
   const { rowId, version, key, bedKey } = await db.transaction(async (tx) => {

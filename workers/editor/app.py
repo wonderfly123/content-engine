@@ -391,7 +391,7 @@ async def _run_agent(ws: str, tmp: str, prompt: str, model: str, api_key: str, b
     from claude_agent_sdk import AgentDefinition, AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, HookMatcher, ResultMessage
 
     # A second pair of eyes: the editor calls it once per cut (SKILL.md step 8). It only reads; its tool calls go
-    # through the same guard. Its instructions are review.md, so Admin > Editor steps can change them per job.
+    # through the same guard. Its instructions are review.md, so Support > Editor steps can change them per job.
     reviewer = AgentDefinition(
         description="Reviews one finished cut (frames, shots, hooks and caption) against the brief and answers pass or a short list of fixes.",
         prompt=(

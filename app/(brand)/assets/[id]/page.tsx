@@ -17,6 +17,7 @@ import type { AssetPersonChip } from "@/components/assets/people-types";
 import { usePick } from "@/components/assets/use-pick";
 import { formatDuration, type AssetRow } from "@/components/assets/asset-card";
 import { isFinishedAsset, isPostedAsset } from "@/lib/assets/posted";
+import { useCan } from "@/lib/stores/brand-store";
 import { EVENT_TYPE_LABEL, ORIENTATION_LABEL, RIGHTS_LABEL, labelOf, monthLabel } from "../filters";
 
 interface UsedByRow {
@@ -124,6 +125,9 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
     };
   }, [id]);
 
+  // A Viewer looks and downloads: the fields are read-only and there is no pick, archive or delete.
+  const canEdit = useCan("edit");
+
   async function archive(asset: AssetRow) {
     setArchiving(true);
     const res = await fetch(`/api/assets/${id}`, { method: "DELETE" }).catch(() => null);
@@ -220,17 +224,21 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
 
         <div className="space-y-4">
           {asset.kind !== "logo" && !finished && !posted && <AssetAiCard asset={asset} onChange={setAsset} />}
-          <AssetPeopleChips key={asset.id} brandId={asset.brandId} assetId={asset.id} initial={people} initialSuggested={suggested} />
+          <fieldset disabled={!canEdit} className="contents">
+            <AssetPeopleChips key={asset.id} brandId={asset.brandId} assetId={asset.id} initial={people} initialSuggested={suggested} />
+          </fieldset>
           <AssetDetailEditor key={`${asset.id}-${asset.taggedAt ?? ""}`} asset={asset} onSaved={setAsset} />
-          <div className="flex flex-wrap gap-2 border-t pt-4">
-            <PickButton asset={asset} />
-            {!asset.archived && (
-              <Button variant="outline" onClick={() => setConfirmArchive(true)}>
-                <Archive className="mr-1 h-4 w-4" aria-hidden />
-                Archive
-              </Button>
-            )}
-          </div>
+          {canEdit && (
+            <div className="flex flex-wrap gap-2 border-t pt-4">
+              <PickButton asset={asset} />
+              {!asset.archived && (
+                <Button variant="outline" onClick={() => setConfirmArchive(true)}>
+                  <Archive className="mr-1 h-4 w-4" aria-hidden />
+                  Archive
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {confirmArchive && <ArchiveDialog busy={archiving} onClose={() => setConfirmArchive(false)} onConfirm={() => void archive(asset)} />}

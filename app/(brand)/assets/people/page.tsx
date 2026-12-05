@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { PersonAvatar } from "@/components/assets/person-avatar";
 import { PersonDialog } from "@/components/assets/person-dialog";
 import { removeBrandPerson, useBrandPeople, type BrandPerson } from "@/components/assets/people-types";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 
 const assetsLabel = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "asset" : "assets"}`;
 
@@ -20,6 +20,8 @@ export default function AssetPeoplePage() {
   const brand = useBrandStore((s) => s.active);
   const brandsLoaded = useBrandStore((s) => s.loaded);
   const people = useBrandPeople(brand?.id);
+  // A Viewer sees who is in the footage but cannot add, rename or remove people.
+  const canEdit = useCan("edit");
   const [editing, setEditing] = useState<BrandPerson | "new" | null>(null);
   const [removing, setRemoving] = useState<BrandPerson | null>(null);
 
@@ -35,9 +37,11 @@ export default function AssetPeoplePage() {
           <h2 className="text-2xl font-semibold tracking-tight">People</h2>
           <p className="mt-1 text-sm text-muted-foreground">Who appears in this brand&apos;s footage. Tag them on clips and photos, then open a person to see everything they&apos;re in.</p>
         </div>
-        <Button onClick={() => setEditing("new")}>
-          <UserPlus className="mr-1.5 h-4 w-4" aria-hidden /> Add person
-        </Button>
+        {canEdit && (
+          <Button onClick={() => setEditing("new")}>
+            <UserPlus className="mr-1.5 h-4 w-4" aria-hidden /> Add person
+          </Button>
+        )}
       </div>
 
       {people.isLoading ? (
@@ -64,7 +68,7 @@ export default function AssetPeoplePage() {
                   <span className="block text-sm tabular-nums text-muted-foreground">{assetsLabel(p.assetCount)}</span>
                 </span>
               </Link>
-              <DropdownMenu>
+              {canEdit && <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="absolute right-2 top-2 h-8 w-8" aria-label={`Options for ${p.name}`}>
                     <MoreHorizontal className="h-4 w-4" aria-hidden />
@@ -78,7 +82,7 @@ export default function AssetPeoplePage() {
                     <Trash2 className="mr-2 h-4 w-4" aria-hidden /> Remove
                   </DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>}
             </li>
           ))}
         </ul>

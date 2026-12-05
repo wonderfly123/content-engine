@@ -34,7 +34,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { GET as styleGet, POST as stylePost } from "@/app/api/brands/[id]/editor-style/route";
 import { GET as historyGet } from "@/app/api/brands/[id]/editor-style/history/route";
 import { POST as suggestionPost } from "@/app/api/brands/[id]/editor-style/suggestions/route";
-import { POST as adminSkillPost } from "@/app/api/admin/skill/route";
+import { POST as adminSkillPost } from "@/app/api/support/skill/route";
 import { handOffToEditor } from "@/lib/conversations/editor";
 import { SKILL_DEFAULTS } from "@/lib/editor/skill-defaults.generated";
 import { EDITABLE_SKILL_PATHS } from "@/lib/editor/skill-files";
@@ -211,21 +211,21 @@ describe("brand separation", () => {
 
 describe("Advanced (the technical steps)", () => {
   it("is admin-only: brand users can't save skill files, and the page says they can't edit", async () => {
-    const res = await adminSkillPost(new NextRequest("http://localhost/api/admin/skill", json({ action: "save", path: "SKILL.md", content: SKILL_DEFAULTS["SKILL.md"] })));
+    const res = await adminSkillPost(new NextRequest("http://localhost/api/support/skill", json({ action: "save", path: "SKILL.md", content: SKILL_DEFAULTS["SKILL.md"] })));
     expect(res.status).toBe(403);
     expect(((await (await get(a.brandId)).json()) as { canEditAdvanced: boolean }).canEditAdvanced).toBe(false);
-    state.current = { ...a.user, role: "admin" } satisfies Access;
+    state.current = { ...a.user, role: "support" } satisfies Access;
     expect(((await (await get(a.brandId)).json()) as { canEditAdvanced: boolean }).canEditAdvanced).toBe(true);
   });
 
   it("refuses a SKILL.md without its manifest section", async () => {
-    state.current = { ...a.user, role: "admin" } satisfies Access;
+    state.current = { ...a.user, role: "support" } satisfies Access;
     expect(hasManifestSection(SKILL_DEFAULTS["SKILL.md"])).toBe(true);
     const broken = SKILL_DEFAULTS["SKILL.md"].replace("## out/manifest.json", "## Results");
-    const res = await adminSkillPost(new NextRequest("http://localhost/api/admin/skill", json({ action: "save", path: "SKILL.md", content: broken })));
+    const res = await adminSkillPost(new NextRequest("http://localhost/api/support/skill", json({ action: "save", path: "SKILL.md", content: broken })));
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toMatch(/manifest/);
-    expect((await adminSkillPost(new NextRequest("http://localhost/api/admin/skill", json({ action: "save", path: "SKILL.md", content: `${SKILL_DEFAULTS["SKILL.md"]}\n` })))).status).toBe(200);
+    expect((await adminSkillPost(new NextRequest("http://localhost/api/support/skill", json({ action: "save", path: "SKILL.md", content: `${SKILL_DEFAULTS["SKILL.md"]}\n` })))).status).toBe(200);
   });
 });
 

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  user: { userId: "u1", email: "a@example.com", role: "user", status: "active" } as Record<string, unknown> | null,
-  memberships: [{ workspaceId: "w1", role: "owner" }] as unknown[],
+  user: { userId: "u1", email: "a@example.com", role: "user", status: "active", flags: [] } as Record<string, unknown> | null,
+  memberships: [{ workspaceId: "w1", role: "organization_admin" }] as unknown[],
   brands: [] as unknown[],
 }));
 
@@ -15,6 +15,8 @@ vi.mock("@/lib/auth/workspace", () => ({
   // The brands the caller may see; the db mock below returns their rows.
   visibleBrandIds: async () => (state.brands.length ? ["b1"] : []),
 }));
+// A Support view is tested in app/api/__tests__/support-view.test.ts; here nobody is viewing.
+vi.mock("@/lib/auth/support-view", () => ({ activeView: async () => null }));
 vi.mock("@/lib/db", () => {
   const chain = {
     from: () => chain,
@@ -28,8 +30,8 @@ vi.mock("drizzle-orm", () => ({ and: () => undefined, eq: () => undefined, inArr
 import { onboardingRedirect } from "../gate";
 
 beforeEach(() => {
-  state.user = { userId: "u1", email: "a@example.com", role: "user", status: "active" };
-  state.memberships = [{ workspaceId: "w1", role: "owner" }];
+  state.user = { userId: "u1", email: "a@example.com", role: "user", status: "active", flags: [] };
+  state.memberships = [{ workspaceId: "w1", role: "organization_admin" }];
   state.brands = [];
 });
 
@@ -48,9 +50,16 @@ describe("onboardingRedirect (the app layout's check)", () => {
     expect(await onboardingRedirect()).toBeNull();
   });
 
-  it("never redirects the platform admin", async () => {
-    state.user = { ...state.user, role: "admin" };
+  it("never redirects a Support account that has no ce_flags key (the fallback until flags are set)", async () => {
+    state.user = { ...state.user, role: "support" };
     expect(await onboardingRedirect()).toBeNull();
+  });
+
+  it("tests the skip_onboarding flag, not the role", async () => {
+    state.user = { ...state.user, role: "user", flags: ["skip_onboarding"] };
+    expect(await onboardingRedirect()).toBeNull();
+    state.user = { ...state.user, role: "support", flags: [], flagsExplicit: true };
+    expect(await onboardingRedirect()).toBe("/onboarding");
   });
 
   it("fails open: no session, or a database error, means no redirect", async () => {

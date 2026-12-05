@@ -10,7 +10,9 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import { formatBytes, isClipsMessage } from "@/lib/media/rules";
+import { useCan } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
 import type { Clip } from "./clip-list";
 import { UploadProgress } from "./clip-uploader";
@@ -224,6 +226,8 @@ export function ThreadView({
     }
   };
 
+  // A Viewer reads the chat but cannot add clips or write (the server refuses it either way).
+  const canEdit = useCan("edit");
   // Full page: fill the pane beside the conversations column.
   const height = compact ? "h-[calc(100dvh-7.5rem)]" : "h-full w-full";
   if (isLoading) return <Skeleton className={cn("w-full rounded-xl", compact ? height : "h-[calc(100dvh-7rem)]")} />;
@@ -249,7 +253,7 @@ export function ThreadView({
     <div
       className={cn("relative flex min-h-0 flex-col overflow-hidden bg-background", height)}
       onDragOver={(e) => {
-        if (closed || !e.dataTransfer.types.includes("Files")) return;
+        if (closed || !canEdit || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDragging(true);
       }}
@@ -257,7 +261,7 @@ export function ThreadView({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(e) => {
-        if (closed) return;
+        if (closed || !canEdit) return;
         e.preventDefault();
         setDragging(false);
         up.addFiles(Array.from(e.dataTransfer.files));
@@ -327,6 +331,8 @@ export function ThreadView({
           <div className="rounded-3xl border bg-muted/30 px-5 py-4 text-sm text-muted-foreground">
             {CLOSED_BECAUSE[c.closedReason ?? ""] ?? "This chat is closed."} Start a new reel or story to keep going.
           </div>
+        ) : !canEdit ? (
+          <div className="rounded-3xl border bg-muted/30 px-5 py-4 text-sm text-muted-foreground">{VIEWER_READ_ONLY}</div>
         ) : (
           <>
             <div className="flex items-end gap-1 rounded-3xl border bg-background p-2 shadow-[0_2px_12px_rgba(0,0,0,0.06)] focus-within:border-foreground/20">

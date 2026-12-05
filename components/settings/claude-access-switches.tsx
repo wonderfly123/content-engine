@@ -10,11 +10,11 @@ export function ClaudeAccessSwitches({
   value,
   onChange,
   disabled,
-  label = "Claude access",
+  label = "Claude connector",
 }: {
   value: McpAccess;
   onChange: (feature: McpFeature, level: McpLevel) => void;
-  /** True for people who may look but not change (staff), or while a save is running. */
+  /** True for people who may look but not change (not an organization admin), or while a save is running. */
   disabled?: boolean;
   label?: string;
 }) {

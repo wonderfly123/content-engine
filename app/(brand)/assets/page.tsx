@@ -15,7 +15,7 @@ import { DensityControl, useGridSize } from "@/components/assets/density-control
 import { useSelection } from "@/components/assets/use-selection";
 import { AssetSearchBar } from "@/components/assets/asset-search-bar";
 import { useAssetLibrary } from "@/components/assets/use-asset-library";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { DEFAULT_FILTERS, activeFilterCount, parseFilters, toUrlParams, type AssetFilters } from "./filters";
 
 export default function AssetsPage() {
@@ -34,6 +34,8 @@ function Library() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [uploadOpen, setUploadOpen] = useState(false);
+  // A Viewer browses and downloads: no upload, no selection for bulk edits.
+  const canEdit = useCan("edit");
   const [gridSize, setGridSize] = useGridSize();
 
   const filters = useMemo(() => parseFilters(new URLSearchParams(searchParams.toString())), [searchParams]);
@@ -71,7 +73,7 @@ function Library() {
   if (!brand) return <p className="text-sm text-muted-foreground">{brandsLoaded ? "No brand selected." : "Loading…"}</p>;
 
   const filtering = activeFilterCount(filters) > 0;
-  const empty = filtering ? "No assets match these filters." : "No assets in the library yet. Upload some to get started.";
+  const empty = filtering ? "No assets match these filters." : canEdit ? "No assets in the library yet. Upload some to get started." : "No assets in the library yet.";
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-4">
@@ -92,14 +94,16 @@ function Library() {
               People
             </Link>
           </Button>
-          <Button variant={uploadOpen ? "secondary" : "outline"} aria-expanded={uploadOpen} onClick={() => setUploadOpen((o) => !o)}>
-            <Upload className="mr-1.5 h-4 w-4" aria-hidden />
-            Upload
-          </Button>
+          {canEdit && (
+            <Button variant={uploadOpen ? "secondary" : "outline"} aria-expanded={uploadOpen} onClick={() => setUploadOpen((o) => !o)}>
+              <Upload className="mr-1.5 h-4 w-4" aria-hidden />
+              Upload
+            </Button>
+          )}
         </div>
       </div>
 
-      {uploadOpen && <UploadZone brandId={brand.id} onUploaded={() => void queryClient.invalidateQueries({ queryKey: ["assets"] })} />}
+      {canEdit && uploadOpen && <UploadZone brandId={brand.id} onUploaded={() => void queryClient.invalidateQueries({ queryKey: ["assets"] })} />}
 
       <AssetSearchBar value={filters.search} onChange={setSearch} />
 
@@ -109,9 +113,11 @@ function Library() {
           <AssetFilterBar filters={filters} facets={lib.facets} brandId={brand.id} onChange={update} onClear={clear} total={lib.total} shown={lib.assets.length} loading={lib.isLoading} />
           {lib.assets.length > 0 && (
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={sel.selectAll}>
-                Select all loaded ({lib.assets.length.toLocaleString("en-US")})
-              </Button>
+              {canEdit && (
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={sel.selectAll}>
+                  Select all loaded ({lib.assets.length.toLocaleString("en-US")})
+                </Button>
+              )}
               {sel.selected.size > 0 && (
                 <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={sel.clear}>
                   Clear
@@ -132,7 +138,7 @@ function Library() {
           ) : (
             <AssetGrid size={gridSize} assets={lib.assets} query={query} hasMore={lib.hasMore} emptyMessage={lib.isLoading ? "Loading…" : empty} selected={sel.selected} onSelect={onSelect} />
           )}
-          {selectedAssets.length > 0 && <AssetSelectionBar brandId={brand.id} assets={selectedAssets} onClear={sel.clear} />}
+          {canEdit && selectedAssets.length > 0 && <AssetSelectionBar brandId={brand.id} assets={selectedAssets} onClear={sel.clear} />}
           {lib.hasMore && (
             <div ref={sentinel} className="flex justify-center py-4">
               <Button variant="outline" size="sm" onClick={lib.loadMore} disabled={lib.isFetchingMore}>

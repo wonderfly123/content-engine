@@ -289,7 +289,7 @@ describe("music on a cut", () => {
     expect(res.status).toBe(422);
     const j = await job(id);
     expect(j.status).toBe("failed");
-    expect(j.error).toContain("music that is not in this workspace's library");
+    expect(j.error).toContain("music that is not in this organization's library");
     expect(await previews()).toHaveLength(0);
   });
 

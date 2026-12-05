@@ -11,7 +11,7 @@ import { useTileLayout } from "@/components/analytics/use-tile-layout";
 import { Button } from "@/components/ui/button";
 import { PostTable, type AnalyticsPostRow } from "@/components/analytics/post-table";
 import { toast } from "sonner";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import type { Channel } from "@/lib/db/enums";
 
 interface TrendsPayload {
@@ -22,6 +22,8 @@ interface TrendsPayload {
 
 export default function AnalyticsPage() {
   const brand = useBrandStore((s) => s.active);
+  // Pulling fresh numbers is a write to the server, so a Viewer does not get the button.
+  const canRefresh = useCan("edit");
   const searchParams = useSearchParams();
   const qs = searchParams.toString();
 
@@ -151,7 +153,7 @@ export default function AnalyticsPage() {
       <FilterBar
         lastSyncedAt={lastSynced}
         enabledChannels={enabledChannels}
-        onRefresh={refresh}
+        onRefresh={canRefresh ? refresh : undefined}
         refreshing={refreshing}
         actions={layoutControls}
       />

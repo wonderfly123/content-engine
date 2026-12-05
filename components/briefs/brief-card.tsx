@@ -1,6 +1,7 @@
 "use client";
 
 import { Calendar, Check, Pencil, X } from "lucide-react";
+import { ApprovalNote } from "@/components/layout/approval-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { useCan } from "@/lib/stores/brand-store";
 
 export interface BriefRow {
   id: string;
@@ -48,6 +50,8 @@ export function BriefCard({
   busy,
 }: BriefCardProps) {
   const reviewable = brief.status === "pending_review" || brief.status === "edited";
+  const canApprove = useCan("approve", brief.brandId);
+  const canEdit = useCan("edit", brief.brandId);
   return (
     <Card>
       <CardHeader>
@@ -95,37 +99,45 @@ export function BriefCard({
             Rejected: {brief.rejectionReason}
           </p>
         )}
-        {reviewable && (
+        {reviewable && (canApprove || canEdit) && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              onClick={() => onApprove?.(brief)}
-              disabled={busy}
-              aria-label={`Approve brief: ${brief.title}`}
-            >
-              <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Approve
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onEdit?.(brief)}
-              disabled={busy}
-              aria-label={`Edit brief: ${brief.title}`}
-            >
-              <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Edit
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onReject?.(brief)}
-              disabled={busy}
-              aria-label={`Reject brief: ${brief.title}`}
-            >
-              <X className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Reject
-            </Button>
+            {canApprove ? (
+              <Button
+                size="sm"
+                onClick={() => onApprove?.(brief)}
+                disabled={busy}
+                aria-label={`Approve brief: ${brief.title}`}
+              >
+                <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Approve
+              </Button>
+            ) : (
+              <ApprovalNote />
+            )}
+            {canEdit && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onEdit?.(brief)}
+                  disabled={busy}
+                  aria-label={`Edit brief: ${brief.title}`}
+                >
+                  <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onReject?.(brief)}
+                  disabled={busy}
+                  aria-label={`Reject brief: ${brief.title}`}
+                >
+                  <X className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  Reject
+                </Button>
+              </>
+            )}
           </div>
         )}
       </CardContent>

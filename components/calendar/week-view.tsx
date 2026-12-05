@@ -119,7 +119,7 @@ export function WeekView({
                         key={p.id}
                         post={p}
                         compact
-                        draggable={p.status === "queued"}
+                        draggable={p.status === "queued" && Boolean(onReschedule)}
                         onDragStart={handleDragStart}
                       />
                     ))}

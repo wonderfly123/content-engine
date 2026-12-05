@@ -65,6 +65,7 @@ export const updateBrandVoice = defineTool({
     "Rewrites a brand's one-line description (up to 280 characters) and/or its free-form voice text (up to 8000), the two text boxes on Settings > Persona & Voice. Send only what should change; the text replaces what is there. Tone sliders, examples, facts and the brand's name are left alone.",
   feature: "brand",
   mode: "write",
+  minRole: "brand_admin",
   brandScoped: true,
   input: { description, voiceFreeform },
   handler: async (patch, ctx) => {

@@ -4,11 +4,13 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
+import { ApprovalNote } from "@/components/layout/approval-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { useCan } from "@/lib/stores/brand-store";
 import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
 import { Split, cutIds, patch, send } from "./shared";
@@ -20,6 +22,7 @@ function localDateTimeValue(d: Date): string {
 
 /** A scheduled carousel or picture post. It can be taken off the calendar here, back to Final review. */
 export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+  const canApprove = useCan("approve");
   const unschedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cutIds(cut)) }),
     onSuccess: () => { toast.success("Unscheduled. It's back in Final review."); onDone(); },
@@ -32,16 +35,22 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {pictureTypeLabel(cut)}. See the Calendar.
       </p>
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
-      <Button variant="outline" className="min-h-10 w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
-        {unschedule.isPending ? "Unscheduling…" : "Unschedule"}
-      </Button>
-      <p className="text-xs text-muted-foreground">Takes it off the calendar and back to Final review.</p>
+      {canApprove && (
+        <>
+          <Button variant="outline" className="min-h-10 w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
+            {unschedule.isPending ? "Unscheduling…" : "Unschedule"}
+          </Button>
+          <p className="text-xs text-muted-foreground">Takes it off the calendar and back to Final review.</p>
+        </>
+      )}
     </Split>
   );
 }
 
 /** Final review of a carousel or single picture: confirm the caption, pick a time, approve. No cover, no Reel type. */
 export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+  const canApprove = useCan("approve");
+  const canEdit = useCan("edit");
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   const [note, setNote] = useState("");
@@ -65,18 +74,24 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
     <Split video={<SlideViewer cut={cut} />}>
       <label htmlFor={`caption-${cut.ref}`} className="text-xs font-medium text-muted-foreground">Post caption</label>
       <Textarea id={`caption-${cut.ref}`} value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
-      <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="min-h-10" aria-label="Post time" />
-      <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when}>
-        <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? "Scheduling…" : "Approve and schedule"}
-      </Button>
-      <p className="text-xs text-muted-foreground">{postsToLine(cut)}</p>
-      <section className="flex flex-col gap-2 border-t pt-3">
+      {canApprove ? (
+        <>
+          <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="min-h-10" aria-label="Post time" />
+          <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when}>
+            <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? "Scheduling…" : "Approve and schedule"}
+          </Button>
+          <p className="text-xs text-muted-foreground">{postsToLine(cut)}</p>
+        </>
+      ) : (
+        <ApprovalNote />
+      )}
+      {canEdit && <section className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
         <div className="flex gap-2">
           <Input placeholder="Say what should change" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" className="min-h-10" />
           <Button variant="outline" className="min-h-10" onClick={() => sendBack.mutate()} disabled={busy || !note.trim()}>Send back</Button>
         </div>
-      </section>
+      </section>}
     </Split>
   );
 }

@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Download, Loader2, Music, PenLine } from "lucide-react";
 import { toast } from "sonner";
+import { ApprovalNote } from "@/components/layout/approval-note";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
 
 export interface CutView {
@@ -228,6 +230,7 @@ export function EditorCuts({
   onApprove: () => void;
   approving: boolean;
 }) {
+  const canApprove = useCan("approve");
   const worked = job.steps?.length ? <WorkedFor steps={job.steps} seconds={job.seconds ?? null} /> : null;
   if (job.cuts.length === 0)
     return (
@@ -250,11 +253,13 @@ export function EditorCuts({
             <Check className="h-4 w-4" aria-hidden="true" />
             Approved
           </span>
-        ) : (
+        ) : canApprove ? (
           <Button size="sm" className="rounded-full" onClick={onApprove} disabled={!job.approvable || approving} title={job.approvable ? undefined : "A newer version replaced this one"}>
             <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {approving ? "Approving…" : "Approve"}
           </Button>
+        ) : (
+          <ApprovalNote />
         )}
         <Button size="sm" variant="ghost" className="rounded-full" disabled title="Coming next">
           <PenLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

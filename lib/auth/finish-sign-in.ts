@@ -5,26 +5,26 @@
 import "server-only";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/server";
-import { ROLE_KEY, STATUS_KEY } from "./access";
+import { STATUS_KEY, storedRole } from "./access";
 import { provisionUser, type UserAdmin } from "./provision";
 import { safeNext } from "./return-path";
 
 function supabaseUserAdmin(): UserAdmin {
   const admin = createAdminClient();
-  /** The email of every active admin (their count decides who is the first account). */
-  async function activeAdmins(): Promise<string[]> {
+  /** The email of every active Nekter Support account (their count decides who is the first account). */
+  async function activeSupport(): Promise<string[]> {
     const out: string[] = [];
     for (let page = 1; page <= 50; page++) {
       const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
       if (error) throw error;
-      for (const u of data.users) if (u.app_metadata?.[ROLE_KEY] === "admin" && u.app_metadata?.[STATUS_KEY] === "active") out.push(u.email ?? "");
+      for (const u of data.users) if (storedRole(u.app_metadata) === "support" && u.app_metadata?.[STATUS_KEY] === "active") out.push(u.email ?? "");
       if (data.users.length < 200) break;
     }
     return out;
   }
   return {
-    async countActiveAdmins() {
-      return (await activeAdmins()).length;
+    async countActiveSupport() {
+      return (await activeSupport()).length;
     },
     async getAppMetadata(userId) {
       const { data, error } = await admin.auth.admin.getUserById(userId);

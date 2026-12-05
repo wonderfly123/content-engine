@@ -158,7 +158,7 @@ export async function startLibraryUpload(body: unknown, access: BrandAccessLike)
   const room = await storageRoom(workspaceId);
   if (room.usedBytes + size > room.limitBytes) {
     const left = Math.max(0, room.limitBytes - room.usedBytes);
-    return NextResponse.json({ ...storageFullBody(room), message: `${filename} is ${formatBytes(size)}, and this workspace has ${formatBytes(left)} of storage left.` }, { status: 413 });
+    return NextResponse.json({ ...storageFullBody(room), message: `${filename} is ${formatBytes(size)}, and this organization has ${formatBytes(left)} of storage left.` }, { status: 413 });
   }
 
   const assetId = randomUUID();

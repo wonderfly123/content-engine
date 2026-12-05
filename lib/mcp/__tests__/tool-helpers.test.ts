@@ -8,7 +8,7 @@ import { briefs } from "@/lib/db/schema";
 import type { BrandAccess } from "@/lib/auth/workspace";
 import { clip, clipFields, openableUrl, pageOf, requireBrandRecord, takePage, type OwnedCheck } from "../tools/helpers";
 
-const brandA = { id: "brand-a", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "owner" as const };
+const brandA = { id: "brand-a", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "organization_admin" as const };
 
 /** What requireOwned answers for a record: access to the brand the record belongs to. */
 const ownedBy = (brandId: string): OwnedCheck => async () => ({ brandId, workspaceId: "w1" }) as unknown as BrandAccess;

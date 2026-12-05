@@ -1,13 +1,14 @@
 /**
  * The campaign plan pinned at the top of a campaign chat (lib/campaigns):
  *   GET  -> { campaign }  the plan and each video's status; null for a reel or story chat
- *   POST { action: "approve_plan" } -> approves the plan's posting calendar (once)
+ *   POST { action: "approve_plan" } -> approves the plan's posting calendar (once); a brand admin's (403 for editors)
  *   POST { action: "next" }         -> "Make next video": exactly one editor job for the next planned video
  * Each step is posted in the chat, like the same words typed there.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { guard } from "@/lib/auth/workspace";
+import { atLeast } from "@/lib/auth/roles";
+import { AccessError, BRAND_ADMIN_ONLY, guard } from "@/lib/auth/workspace";
 import { approveCalendar, startNextItem } from "@/lib/campaigns/run";
 import { campaignFor, planItems } from "@/lib/campaigns/store";
 import { campaignView } from "@/lib/campaigns/view";
@@ -38,6 +39,7 @@ export const POST = guard(async (req: NextRequest, ctx: { params: Promise<{ id: 
 
   const say = (body: string) => addMessage({ conversationId: thread.id, direction: "in", channel: "app", body, authorUserId: access.user.userId });
   if (parsed.data.action === "approve_plan") {
+    if (!atLeast(access.role, "brand_admin")) throw new AccessError(403, BRAND_ADMIN_ONLY);
     if ((await planItems(campaign.id)).length === 0) return NextResponse.json({ error: "There's no plan to approve yet." }, { status: 409 });
     await say("Approve the plan and calendar");
     await approveCalendar(campaign);

@@ -27,7 +27,7 @@ export function formatPlan(
     `Estimated tagging cost: ${usd(t.estimatedTagUsd)} (Claude Haiku 4.5; ceiling for the run ${usd(ctx.maxCostUsd)}${t.estimatedTagUsd > ctx.maxCostUsd ? ", LOWER than the estimate: raise --max-cost or run in batches" : ""}).`,
   );
   if (!ctx.dbChecked) lines.push("Already-imported files were NOT checked (a dry run never touches the database). Add --check-db to read which are done (by path, and by contents: the same file under another path); the real run always skips them.");
-  if (t.bytes > ctx.defaultStorageBytes) lines.push(`Storage: this is more than the default ${gib(ctx.defaultStorageBytes)} workspace allowance. The real run reads the workspace's actual allowance first and stops if the files do not fit.`);
+  if (t.bytes > ctx.defaultStorageBytes) lines.push(`Storage: this is more than the default ${gib(ctx.defaultStorageBytes)} organization allowance. The real run reads the organization's actual allowance first and stops if the files do not fit.`);
   lines.push("");
   const skips = countSkips(plan.skipped);
   const skipLines = (Object.keys(skips) as SkipReason[]).filter((k) => skips[k] > 0).map((k) => `  ${skips[k]} ${SKIP_TEXT[k]}`);

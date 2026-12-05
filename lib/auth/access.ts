@@ -1,17 +1,17 @@
 /**
  * Who may use the app. Two separate things decide what a person can do:
  *
- *  - Platform level (this file): `role` is "admin" for whoever runs the platform, "user" for
- *    everyone else; `status` is "active", "disabled", "pending" (signed in, nothing recorded about
+ *  - Platform level (this file): `role` is "support" (Nekter Support) for whoever runs the platform,
+ *    "user" for everyone else; `status` is "active", "disabled", "pending" (signed in, nothing recorded about
  *    them yet: /auth/welcome sets them up and makes them active) or "waiting" (see below).
- *  - Workspace level (lib/auth/workspace.ts): owner or staff of a workspace, which decides
- *    which brands they can touch. Platform admin grants nothing there.
+ *  - Organization level (lib/auth/workspace.ts): the person's role in an organization, which decides
+ *    which brands they can touch. Nekter Support grants nothing there.
  *
  * Role and status live in each user's Supabase `app_metadata`
  * (only the secret key can write it), so they arrive inside the verified session token
  * and the middleware can authorize without a database round trip.
  */
-export type Role = "admin" | "user";
+export type Role = "support" | "user";
 export type Status = "pending" | "waiting" | "active" | "disabled";
 
 export interface Access {
@@ -19,6 +19,10 @@ export interface Access {
   email: string;
   role: Role;
   status: Status;
+  /** Product behaviours switched on for this person (`ce_flags`); only the known ones are kept. Read with `hasFlag`. */
+  flags: string[];
+  /** True when `ce_flags` is stored on the account (even as an empty list). See `hasFlag`. */
+  flagsExplicit?: boolean;
   /**
    * Set only on a token issued to an OAuth client (Claude's connector): the `client_id` claim.
    * Such a token may reach nothing but the connector endpoint (see decideAccess). Ordinary
@@ -28,6 +32,13 @@ export interface Access {
 }
 
 export const ROLE_KEY = "ce_role";
+/** What the platform role is stored as now. Accounts set before the rename still hold "admin"; both read as support. */
+export const SUPPORT_ROLE_VALUE = "support";
+export const FLAGS_KEY = "ce_flags";
+/** Product behaviours that used to ride on the platform role, each now its own switch on a person. */
+export const FLAG_VALUES = ["local_reels", "skip_onboarding", "advanced_style"] as const;
+export type Flag = (typeof FLAG_VALUES)[number];
+export const isFlag = (v: unknown): v is Flag => typeof v === "string" && (FLAG_VALUES as readonly string[]).includes(v);
 export const STATUS_KEY = "ce_status";
 /** When a person started waiting for approval (ISO time); only on accounts from the short time sign-ups waited. */
 export const WAITING_SINCE_KEY = "ce_waiting_since";
@@ -38,6 +49,24 @@ export function storedStatus(meta: Record<string, unknown> | null | undefined): 
   return v === "active" || v === "disabled" || v === "waiting" ? v : null;
 }
 
+/** The platform role stored in app_metadata: "admin" (before the rename) and "support" both mean support. */
+export function storedRole(meta: Record<string, unknown> | null | undefined): Role {
+  const v = meta?.[ROLE_KEY];
+  return v === "admin" || v === SUPPORT_ROLE_VALUE ? "support" : "user";
+}
+
+/**
+ * Whether a behaviour is switched on for this person.
+ *
+ * TEMPORARY FALLBACK: a Support account with no `ce_flags` key at all keeps all three behaviours, so
+ * nothing changes for the existing Support account when this ships. Remove the fallback (the second
+ * condition) once `ce_flags` has been set on that account; an empty list then means "none".
+ */
+export function hasFlag(access: Pick<Access, "role" | "flags" | "flagsExplicit">, flag: Flag): boolean {
+  if (access.flags.includes(flag)) return true;
+  return access.role === "support" && !access.flagsExplicit;
+}
+
 /**
  * Reads access from verified JWT claims. A signed-in user with no recorded status has not been set up
  * yet and is `pending`; "waiting" is only ever an explicit mark (see initialAccess).
@@ -46,10 +75,12 @@ export function accessFromClaims(claims: Record<string, unknown> | null | undefi
   const sub = claims?.sub;
   if (typeof sub !== "string" || !sub) return null;
   const meta = (claims?.app_metadata ?? {}) as Record<string, unknown>;
-  const role: Role = meta[ROLE_KEY] === "admin" ? "admin" : "user";
+  const role = storedRole(meta);
+  const stored = meta[FLAGS_KEY];
+  const flags = Array.isArray(stored) ? [...new Set(stored.filter(isFlag))] : [];
   const status: Status = storedStatus(meta) ?? "pending";
   const clientId = typeof claims?.client_id === "string" && claims.client_id ? claims.client_id : undefined;
-  return { userId: sub, email: typeof claims?.email === "string" ? claims.email : "", role, status, ...(clientId ? { clientId } : {}) };
+  return { userId: sub, email: typeof claims?.email === "string" ? claims.email : "", role, status, flags, ...(FLAGS_KEY in meta ? { flagsExplicit: true } : {}), ...(clientId ? { clientId } : {}) };
 }
 
 /**
@@ -71,7 +102,7 @@ export function hostRedirect(host: string, pathname: string, siteHost: string, a
 
 export type Decision =
   | { kind: "allow" }
-  | { kind: "redirect"; to: string }
+  | { kind: "redirect"; to: string; /** 308 for a permanent move that keeps the query (the old /admin addresses). */ status?: 308 }
   | { kind: "deny"; status: 401 | 403; message: string };
 
 // "/api/salesmsg/": Salesmsg's webhook has no session; it proves itself with a shared secret
@@ -99,9 +130,19 @@ export const SETUP_PATH = "/auth/welcome";
 export function isConnectorPath(pathname: string): boolean {
   return pathname === MCP_PATH || pathname.startsWith(`${MCP_PATH}/`) || pathname.startsWith("/.well-known/");
 }
-const ADMIN_PREFIXES =["/admin", "/api/admin"];
+const SUPPORT_PREFIXES = ["/support", "/api/support"];
+/** The old addresses of the Support area. They answer 308 to the same path under the new prefix (after the Support-only check). */
+const OLD_SUPPORT_PREFIXES: [string, string][] = [["/admin", "/support"], ["/api/admin", "/api/support"]];
 const matches = (pathname: string, prefixes: string[]) =>
   prefixes.some((p) => pathname === p || pathname === p.replace(/\/$/, "") || pathname.startsWith(p.endsWith("/") ? p : `${p}/`));
+
+/** Where an old /admin or /api/admin address now lives, or null when the path is not one of them. */
+export function supportRedirect(pathname: string): string | null {
+  for (const [from, to] of OLD_SUPPORT_PREFIXES) {
+    if (pathname === from || pathname.startsWith(`${from}/`)) return to + pathname.slice(from.length);
+  }
+  return null;
+}
 
 /** The single authorization rule for every request the middleware sees. */
 export function decideAccess(pathname: string, access: Access | null): Decision {
@@ -122,12 +163,12 @@ export function decideAccess(pathname: string, access: Access | null): Decision 
     return isApi ? { kind: "deny", status: 403, message: "This token only works with the connector." } : { kind: "redirect", to: "/login" };
   }
   if (access.status === "pending") {
-    // Signed in but not set up yet: /auth/welcome gives them their access and a workspace.
+    // Signed in but not set up yet: /auth/welcome gives them their access and an organization.
     return isApi ? { kind: "deny", status: 403, message: "Your account is not set up yet." } : { kind: "redirect", to: SETUP_PATH };
   }
   if (access.status === "waiting") {
     // Nobody enters "waiting" any more (see initialAccess), but an account marked that way earlier is
-    // treated like one that is not set up yet: /auth/welcome makes it active, with a workspace.
+    // treated like one that is not set up yet: /auth/welcome makes it active, with an organization.
     return isApi ? { kind: "deny", status: 403, message: "Your account is not set up yet." } : { kind: "redirect", to: SETUP_PATH };
   }
   if (access.status !== "active") {
@@ -135,23 +176,26 @@ export function decideAccess(pathname: string, access: Access | null): Decision 
     return isApi ? { kind: "deny", status: 403, message: "Your access is not active." } : { kind: "redirect", to: "/pending" };
   }
   if (pathname === "/pending") return { kind: "redirect", to: "/dashboard" };
-  if (matches(pathname, ADMIN_PREFIXES) && access.role !== "admin") {
-    return isApi ? { kind: "deny", status: 403, message: "Admins only." } : { kind: "redirect", to: "/dashboard" };
+  // The old /admin addresses are held to the same rule as /support, so a refusal reveals nothing; Support is then moved on.
+  const moved = supportRedirect(pathname);
+  if ((moved || matches(pathname, SUPPORT_PREFIXES)) && access.role !== "support") {
+    return isApi ? { kind: "deny", status: 403, message: "Nekter Support only." } : { kind: "redirect", to: "/dashboard" };
   }
+  if (moved) return { kind: "redirect", to: moved, status: 308 };
   return { kind: "allow" };
 }
 
 /**
- * First sign-in: the very first account becomes the platform admin; everyone after that is an
- * ordinary user. Both are active at once (a new person gets their own workspace, or the one that
- * invited them). `existingAdmins` is how many active admins exist right now.
+ * First sign-in: the very first account becomes Nekter Support; everyone after that is an
+ * ordinary user. Both are active at once (a new person gets their own organization, or the one that
+ * invited them). `existingSupport` is how many active Nekter Support accounts exist right now.
  *
  * The "waiting" status stays in the code as a state nobody enters any more: for a short while new
- * sign-ups waited for an admin, and an account left in that state is let in at its next sign-in
- * (see ensureAccess). It is not removed so Admin > People can still show and approve such an account.
+ * sign-ups waited for approval, and an account left in that state is let in at its next sign-in
+ * (see ensureAccess). It is not removed so Support > All people can still show and approve such an account.
  */
-export function initialAccess(existingAdmins: number): { role: Role; status: "active" } {
-  return { role: existingAdmins === 0 ? "admin" : "user", status: "active" };
+export function initialAccess(existingSupport: number): { role: Role; status: "active" } {
+  return { role: existingSupport === 0 ? "support" : "user", status: "active" };
 }
 
 /**

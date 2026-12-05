@@ -1,15 +1,15 @@
 /**
- * Invitations to a workspace, for people who have not signed in yet (Settings > People).
+ * Invitations to an organization, for people who have not signed in yet (Settings > Team).
  *
- * An owner invites an email address and picks brands. If that person already has an account the
+ * An organization admin invites an email address and picks a role and brands. If that person already has an account the
  * route adds them straight away (lib/auth/members.ts) and no invite is made. Otherwise an invite row
  * is saved, an email goes out (lib/mail/invite-mail.ts), and when someone signs in with that address
  * and a VERIFIED email, `acceptInvitesFor` (called from provisionUser, before a workspace of their
- * own would be made) puts them in the inviting workspace as staff with the invite's brands.
+ * own would be made) puts them in the inviting organization with the invite's role and brands.
  * The verified email is the only key: the link in the email carries no token.
  *
  * Rules, enforced here:
- *  - an invite belongs to the owner's own workspace (callers pass the workspace from `requireOwner`);
+ *  - an invite belongs to the owner's own workspace (callers pass the workspace from `requireOrganizationAdmin`);
  *  - brand ids are checked with `checkBrandIds`; inviting an open email again updates its brands;
  *  - at most 50 open invites per workspace; no inviting yourself or someone already in;
  *  - an email goes out at most once a minute per invite;
@@ -17,14 +17,15 @@
  */
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { ALREADY_MEMBER, checkBrandIds, insertStaff, lockWorkspace, MemberError } from "./members";
+import { ALREADY_MEMBER, checkBrandIds, insertMember, lockWorkspace, MemberError } from "./members";
+import { normalizeRole, type OrganizationRole } from "./roles";
 import { AccessError } from "./workspace";
 
 const { workspaceInvites, workspaces, brands } = schema;
 
 export const MAX_OPEN_INVITES = 50;
 export const RESEND_WAIT_MS = 60_000;
-export const TOO_MANY_INVITES = `A workspace can have ${MAX_OPEN_INVITES} invitations waiting at once. Cancel one first.`;
+export const TOO_MANY_INVITES = `An organization can have ${MAX_OPEN_INVITES} invitations waiting at once. Cancel one first.`;
 export const OWN_EMAIL = "That's your own email address.";
 export const RESEND_TOO_SOON = "That invitation was just sent. Try again in a minute.";
 
@@ -33,6 +34,8 @@ export interface InviteRow {
   email: string;
   /** null means every brand. */
   brandIds: string[] | null;
+  /** The role they join with. */
+  role: OrganizationRole;
   invitedBy: string;
   createdAt: Date;
   lastSentAt: Date;
@@ -42,6 +45,7 @@ const invitePick = {
   id: workspaceInvites.id,
   email: workspaceInvites.email,
   brandIds: workspaceInvites.brandIds,
+  role: workspaceInvites.role,
   invitedBy: workspaceInvites.invitedBy,
   createdAt: workspaceInvites.createdAt,
   lastSentAt: workspaceInvites.lastSentAt,
@@ -56,8 +60,10 @@ export interface CreateInviteInput {
   workspaceId: string;
   inviter: { id: string; email: string };
   email: string;
-  /** null: every brand. */
+  /** null: every brand. Ignored for an organization admin. */
   brandIds: string[] | null;
+  /** The role they join with; default editor. */
+  role?: OrganizationRole;
   /** When the caller already looked the email up and found an account: that user id. */
   existingUserId?: string | null;
 }
@@ -70,19 +76,22 @@ export interface CreateInviteResult {
   sendEmail: boolean;
 }
 
+const toInvite = (row: Omit<InviteRow, "role"> & { role: string }): InviteRow => ({ ...row, role: normalizeRole(row.role) });
+
 /**
  * Saves an invite for an email that has no account. Inviting an email that is already open updates
- * its brands and counts as a resend (the email is skipped only if one went out under a minute ago).
+ * its role and brands and counts as a resend (the email is skipped only if one went out under a minute ago).
  */
 export async function createInvite(input: CreateInviteInput, now: Date = new Date()): Promise<CreateInviteResult> {
   const email = normalizeEmail(input.email);
+  const role = input.role ?? "editor";
   if (email === normalizeEmail(input.inviter.email)) throw new MemberError(400, OWN_EMAIL);
   return db.transaction(async (tx) => {
     await lockWorkspace(tx, input.workspaceId);
     const [workspace] = await tx.select({ status: workspaces.status }).from(workspaces).where(eq(workspaces.id, input.workspaceId)).limit(1);
     if (!workspace) throw new AccessError(404, "Not found.");
-    if (workspace.status !== "active") throw new MemberError(400, "That workspace is disabled.");
-    const ids = await checkBrandIds(input.workspaceId, input.brandIds, tx);
+    if (workspace.status !== "active") throw new MemberError(400, "That organization is disabled.");
+    const ids = role === "organization_admin" ? null : await checkBrandIds(input.workspaceId, input.brandIds, tx);
     if (input.existingUserId) {
       const [member] = await tx
         .select({ userId: schema.workspaceMembers.userId })
@@ -100,10 +109,10 @@ export async function createInvite(input: CreateInviteInput, now: Date = new Dat
       const sendEmail = now.getTime() - open.lastSentAt.getTime() >= RESEND_WAIT_MS;
       const [row] = await tx
         .update(workspaceInvites)
-        .set({ brandIds: ids, invitedBy: input.inviter.id, ...(sendEmail ? { lastSentAt: now } : {}) })
+        .set({ brandIds: ids, role, invitedBy: input.inviter.id, ...(sendEmail ? { lastSentAt: now } : {}) })
         .where(eq(workspaceInvites.id, open.id))
         .returning(invitePick);
-      return { invite: row, resent: true, sendEmail };
+      return { invite: toInvite(row), resent: true, sendEmail };
     }
     const [{ n }] = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -112,19 +121,20 @@ export async function createInvite(input: CreateInviteInput, now: Date = new Dat
     if (n >= MAX_OPEN_INVITES) throw new MemberError(409, TOO_MANY_INVITES);
     const [row] = await tx
       .insert(workspaceInvites)
-      .values({ workspaceId: input.workspaceId, email, brandIds: ids, invitedBy: input.inviter.id, createdAt: now, lastSentAt: now })
+      .values({ workspaceId: input.workspaceId, email, brandIds: ids, role, invitedBy: input.inviter.id, createdAt: now, lastSentAt: now })
       .returning(invitePick);
-    return { invite: row, resent: false, sendEmail: true };
+    return { invite: toInvite(row), resent: false, sendEmail: true };
   });
 }
 
-/** The workspace's invitations that nobody has accepted or cancelled, newest first. */
+/** The organization's invitations that nobody has accepted or cancelled, newest first. */
 export async function listOpenInvites(workspaceId: string): Promise<InviteRow[]> {
-  return db
+  const rows = await db
     .select(invitePick)
     .from(workspaceInvites)
     .where(and(eq(workspaceInvites.workspaceId, workspaceId), openInvite()))
     .orderBy(desc(workspaceInvites.createdAt));
+  return rows.map(toInvite);
 }
 
 /** Cancels an open invite of this workspace (404 when there is none, so a stranger's id looks the same). */
@@ -149,7 +159,7 @@ export async function resendInvite(workspaceId: string, inviteId: string, now: D
     if (!open) throw new AccessError(404, "Not found.");
     if (now.getTime() - open.lastSentAt.getTime() < RESEND_WAIT_MS) throw new MemberError(429, RESEND_TOO_SOON);
     const [row] = await tx.update(workspaceInvites).set({ lastSentAt: now }).where(eq(workspaceInvites.id, inviteId)).returning(invitePick);
-    return row;
+    return toInvite(row);
   });
 }
 
@@ -172,8 +182,8 @@ export function isEmailVerified(user: InvitedUser): boolean {
 }
 
 /**
- * Puts a person who has just signed in into every workspace that invited their (verified) email,
- * as staff with the invited brands, and marks those invites accepted. Returns the workspaces joined.
+ * Puts a person who has just signed in into every organization that invited their (verified) email,
+ * with the invited role and brands, and marks those invites accepted. Returns the workspaces joined.
  *
  *  - Retry-safe: already a member is fine, and an accepted invite is never used twice.
  *  - Race-safe: a per-person lock (like ensureAccess's) means two sign-ins at once accept once.
@@ -190,7 +200,7 @@ export async function acceptInvitesFor(user: InvitedUser): Promise<Array<{ works
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`invites:${user.id}`}))`);
     const open = await tx
-      .select({ id: workspaceInvites.id, workspaceId: workspaceInvites.workspaceId, brandIds: workspaceInvites.brandIds })
+      .select({ id: workspaceInvites.id, workspaceId: workspaceInvites.workspaceId, brandIds: workspaceInvites.brandIds, role: workspaceInvites.role })
       .from(workspaceInvites)
       .innerJoin(workspaces, eq(workspaces.id, workspaceInvites.workspaceId))
       .where(and(eq(workspaceInvites.email, email), openInvite(), eq(workspaces.status, "active")))
@@ -208,7 +218,7 @@ export async function acceptInvitesFor(user: InvitedUser): Promise<Array<{ works
         ids = invite.brandIds.filter((id) => keep.has(id));
       }
       try {
-        await insertStaff(tx, invite.workspaceId, user.id, ids);
+        await insertMember(tx, invite.workspaceId, user.id, ids, normalizeRole(invite.role));
       } catch (err) {
         if (!(err instanceof MemberError && err.message === ALREADY_MEMBER)) throw err;
       }

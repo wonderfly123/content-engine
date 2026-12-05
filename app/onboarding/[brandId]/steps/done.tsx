@@ -47,13 +47,13 @@ export function Done({ brand, appHost, skillUrl, videoUrl }: DoneProps) {
         <section className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
           <div className="space-y-1">
             <Badge>Last step</Badge>
-            <h2 className="text-base font-semibold">Set up Claude Code</h2>
+            <h2 className="text-base font-semibold">Set up the Claude connector</h2>
             <p className="text-sm text-muted-foreground">This is how your videos get made. It takes about five minutes.</p>
           </div>
           {video?.kind === "file" && <video src={video.src} controls preload="metadata" className="w-full rounded-md border" />}
           {video?.kind === "embed" && (
             <div className="aspect-video w-full overflow-hidden rounded-md border">
-              <iframe src={video.src} title="How to set up Claude Code" allowFullScreen className="h-full w-full" />
+              <iframe src={video.src} title="How to set up the Claude connector" allowFullScreen className="h-full w-full" />
             </div>
           )}
           <ol className="list-decimal space-y-5 pl-5 text-sm">

@@ -35,6 +35,11 @@ export interface RouteAttack {
    */
   attackerMayPass?: string;
   /**
+   * The route answers with the ids the caller sent (a "not found" list), so those exact ids may appear in
+   * the response, with the reason. Anything else of the victim's still counts as a leak.
+   */
+  echoesRequestIds?: string;
+  /**
    * Skip the "victim is allowed" control, with the reason (for example: the route needs files on
    * this machine, or only the platform admin may use it).
    */

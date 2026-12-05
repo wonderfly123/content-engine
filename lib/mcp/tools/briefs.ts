@@ -80,9 +80,10 @@ export const approveBrief = defineTool({
   name: "approve_brief",
   title: "Approve brief",
   description:
-    "Approves a brief that is waiting for review and generates one draft from it with the workspace's AI key, which spends AI usage. The draft lands in pending review; nothing is scheduled or posted, a person still approves and schedules it in the app.",
+    "Approves a brief that is waiting for review and generates one draft from it with the organization's AI key, which spends AI usage. The draft lands in pending review; nothing is scheduled or posted, a person still approves and schedules it in the app.",
   feature: "briefs",
   mode: "write",
+  minRole: "brand_admin",
   brandScoped: true,
   input: { briefId: idArg("brief") },
   handler: async ({ briefId }, ctx) => {
@@ -103,6 +104,7 @@ export const rejectBrief = defineTool({
   description: "Rejects a brief that is waiting for review, with a short reason. Nothing is generated or posted.",
   feature: "briefs",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: { briefId: idArg("brief"), reason: z.string().trim().min(1).max(500).describe("Why it is rejected.") },
   handler: async ({ briefId, reason }, ctx) => {

@@ -8,7 +8,7 @@ import { defineTool } from "../registry";
 export const whoami = defineTool({
   name: "whoami",
   title: "Who am I",
-  description: "The signed-in Nekter user: email, home workspace and role (owner or staff).",
+  description: "The signed-in Nekter user: email, home organization and role (organization admin, brand admin, editor or viewer).",
   mode: "read",
   handler: async (_args, ctx) => {
     const [workspace] = await db.select({ name: schema.workspaces.name }).from(schema.workspaces).where(eq(schema.workspaces.id, ctx.workspaceId));
@@ -20,7 +20,7 @@ export const listBrands = defineTool({
   name: "list_brands",
   title: "List brands",
   description:
-    "Every brand the user can reach, with its workspace and what Claude may do there (off, read or write) for each feature. Use a brand's slug or id as the `brand` argument of other tools.",
+    "Every brand the user can reach, with its organization and what Claude may do there (off, read or write) for each feature. Use a brand's slug or id as the `brand` argument of other tools.",
   mode: "read",
   handler: async (_args, ctx) => {
     const ids = await visibleBrandIds(ctx.user.userId);

@@ -143,7 +143,7 @@ describe("texting with Chats off", () => {
 
 describe("PATCH /api/brands/[id]/chats", () => {
   const patch = (enabled: unknown) => chatsRoute.PATCH(json(`/api/brands/${a.brandId}/chats`, "PATCH", { enabled }), ctx(a.brandId));
-  const staff: Access = { userId: STAFF, email: "staff@test", role: "user", status: "active" };
+  const staff: Access = { userId: STAFF, email: "staff@test", role: "user", status: "active", flags: [] };
 
   beforeEach(async () => {
     await db.insert(schema.workspaceMembers).values({ workspaceId: a.workspaceId, userId: STAFF, role: "staff" });
@@ -171,7 +171,7 @@ describe("PATCH /api/brands/[id]/chats", () => {
   });
 
   it("refuses anyone not in the workspace (404) and a bad body (400)", async () => {
-    as({ userId: "00000000-0000-4000-8000-0000000000dd", email: "x@test", role: "user", status: "active" });
+    as({ userId: "00000000-0000-4000-8000-0000000000dd", email: "x@test", role: "user", status: "active", flags: [] });
     expect((await patch(false)).status).toBe(404);
     as(a.user);
     expect((await patch("no")).status).toBe(400);

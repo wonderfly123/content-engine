@@ -9,11 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BrandAccessDialog, type BrandChoice } from "./brand-access-dialog";
 import { InvitedList, type Invite, type SendOutcome, type Unsent } from "./invited-list";
+import { ROLE_LABEL, type OrganizationRole } from "@/lib/auth/roles";
 
 interface Member {
   userId: string;
   email: string | null;
-  role: "owner" | "staff";
+  role: OrganizationRole;
   brandIds: string[] | null;
   createdAt: string;
   you: boolean;
@@ -48,7 +49,7 @@ const added = (iso: string) => new Date(iso).toLocaleDateString(undefined, { yea
 
 type Open = { kind: "add" } | { kind: "edit"; member: Member } | { kind: "remove"; member: Member } | null;
 
-/** Settings > People (owner only): who is in the workspace and which brands each person sees. */
+/** Settings > Team (organization admin only): who is in the organization, their role and which brands each person reaches. */
 export function PeopleSettings() {
   const qc = useQueryClient();
   const { data, isLoading, isError } = useQuery({ queryKey: KEY, queryFn: () => send("/api/workspace/members", "GET") as Promise<Loaded> });
@@ -74,7 +75,7 @@ export function PeopleSettings() {
     return r.emailSent === undefined ? `Invite for ${email} updated.` : `${verb} ${email}`;
   };
   const add = useMutation({
-    mutationFn: (input: { email: string; brandIds: string[] | null }) => send("/api/workspace/members", "POST", { ...input, role: "staff" }) as Promise<AddResult>,
+    mutationFn: (input: { email: string; role: OrganizationRole; brandIds: string[] | null }) => send("/api/workspace/members", "POST", input) as Promise<AddResult>,
     onSuccess: (r, input) => done(r.result === "invited" ? reportInvite(r.invite.email || input.email, r, "Invite sent to") : "Added"),
     onError: (e) => setError((e as Error).message),
   });
@@ -96,7 +97,8 @@ export function PeopleSettings() {
     onError: (e) => toast.error((e as Error).message),
   });
   const edit = useMutation({
-    mutationFn: (input: { userId: string; brandIds: string[] | null }) => send(memberUrl(input.userId), "PATCH", { brandIds: input.brandIds }),
+    mutationFn: (input: { userId: string; role: OrganizationRole; brandIds: string[] | null }) =>
+      send(memberUrl(input.userId), "PATCH", input.role === "organization_admin" ? { role: input.role } : { role: input.role, brandIds: input.brandIds }),
     onSuccess: () => done("Saved"),
     onError: (e) => setError((e as Error).message),
   });
@@ -114,8 +116,8 @@ export function PeopleSettings() {
     <Card className="max-w-3xl">
       <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
         <div className="space-y-1.5">
-          <CardTitle>People</CardTitle>
-          <CardDescription>Staff only see the brands you give them.</CardDescription>
+          <CardTitle>Team</CardTitle>
+          <CardDescription>Everyone but an organization admin only reaches the brands you give them.</CardDescription>
         </div>
         <Button size="sm" onClick={() => setOpen({ kind: "add" })} disabled={!data}>
           Add person
@@ -134,19 +136,17 @@ export function PeopleSettings() {
                     {m.you && <span className="font-normal text-muted-foreground"> (you)</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {m.role === "owner" ? "Owner" : "Staff"} · {brandsOf(m)} · Added {added(m.createdAt)}
+                    {ROLE_LABEL[m.role]} · {brandsOf(m)} · Added {added(m.createdAt)}
                   </p>
                 </div>
-                {m.role === "staff" && (
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "edit", member: m })}>
-                      Brands
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "remove", member: m })}>
-                      Remove
-                    </Button>
-                  </div>
-                )}
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "edit", member: m })}>
+                    Role and brands
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "remove", member: m })}>
+                    Remove
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
@@ -173,10 +173,11 @@ export function PeopleSettings() {
           who={nameOf(open.member)}
           brands={data.brands}
           initial={open.member.brandIds}
+          initialRole={open.member.role}
           busy={edit.isPending}
           error={error}
           onClose={close}
-          onSave={({ brandIds }) => edit.mutate({ userId: open.member.userId, brandIds })}
+          onSave={({ role, brandIds }) => edit.mutate({ userId: open.member.userId, role, brandIds })}
         />
       )}
       {open?.kind === "remove" && (
@@ -184,7 +185,7 @@ export function PeopleSettings() {
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>Remove {nameOf(open.member)}?</DialogTitle>
-              <DialogDescription>They lose access to this workspace&apos;s brands straight away. What they made stays.</DialogDescription>
+              <DialogDescription>They lose access to this organization&apos;s brands straight away. What they made stays.</DialogDescription>
             </DialogHeader>
             {error && (
               <p role="alert" className="text-sm text-destructive">

@@ -43,30 +43,30 @@ export const routes: RouteAttack[] = [
   { route: "app/api/ads/summary/route.ts", method: "GET", build: (victim) => ({ query: { brandId: victim.brandId, days: "90" } }) },
 
   // Admin
-  { route: "app/api/admin/connections/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
-  { route: "app/api/admin/connections/route.ts", method: "POST", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
-  { route: "app/api/admin/users/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/connections/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/connections/route.ts", method: "POST", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/users/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
-    route: "app/api/admin/users/route.ts",
+    route: "app/api/support/users/route.ts",
     method: "PATCH",
     build: (victim) => ({ body: { id: victim.user.userId, action: "disable" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
   {
-    route: "app/api/admin/users/route.ts",
+    route: "app/api/support/users/route.ts",
     method: "PATCH",
     build: (victim) => ({ body: { id: victim.user.userId, action: "delete" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
-  { route: "app/api/admin/workspaces/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/workspaces/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
-    route: "app/api/admin/workspaces/route.ts",
+    route: "app/api/support/workspaces/route.ts",
     method: "PATCH",
     build: (victim) => ({ body: { id: victim.workspaceId, status: "disabled" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
   {
-    route: "app/api/admin/workspaces/route.ts",
+    route: "app/api/support/workspaces/route.ts",
     method: "PATCH",
     name: "Claude switches",
     build: (victim) => ({ body: { id: victim.workspaceId, mcpAccess: { organic: "write" } } }),
@@ -97,22 +97,36 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: "A signed 15 minute token from get_editor_setup is the only way in (a session alone is refused with 403); the archive is platform-wide skill text and scripts, never workspace data. Token checks: lib/mcp/__tests__/skill-token.test.ts",
   },
 
-  { route: "app/api/admin/skill/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/skill/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
-    route: "app/api/admin/skill/route.ts",
+    route: "app/api/support/skill/route.ts",
     method: "POST",
     build: () => ({ body: { action: "save", path: "hooks.md", content: "taken over" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
-  { route: "app/api/admin/errors/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/errors/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
-    route: "app/api/admin/errors/route.ts",
+    route: "app/api/support/errors/route.ts",
     method: "PATCH",
     build: () => ({ body: { id: "00000000-0000-4000-8000-000000000001", resolved: true } }),
     skipOwnerControl: ADMIN_ONLY,
   },
-  { route: "app/api/admin/platform-usage/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
-  { route: "app/api/admin/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
+  // View as an organization: Nekter Support only (requireSupport). Each is refused for an organization admin; the
+  // view itself (what Support may then reach) is tested in app/api/__tests__/support-view.test.ts.
+  { route: "app/api/support/view/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/view/route.ts", method: "POST", build: (victim) => ({ body: { workspaceId: victim.workspaceId } }), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/view/route.ts", method: "DELETE", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/views/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/platform-usage/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  // Spend (Nekter Support only): the figures per organization and per service, and typing in a service's cost.
+  { route: "app/api/support/spend/route.ts", method: "GET", build: () => ({ query: { month: "2026-12" } }), skipOwnerControl: ADMIN_ONLY },
+  {
+    route: "app/api/support/spend/route.ts",
+    method: "PUT",
+    build: () => ({ body: { month: "2026-12", service: "Vercel", amountUsd: 20, note: "taken over" } }),
+    skipOwnerControl: ADMIN_ONLY,
+  },
+  { route: "app/api/support/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 
   // Reels: every cut is a reel_cuts row named by `ref` and checked against the row's brand. With `brand`, any member
   // gets the brand's cuts, so the victim's own request must pass.

@@ -21,7 +21,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { channelConnections, events } from "@/lib/db/schema";
 import type { ConnectedAdAccount } from "@/lib/db/types";
-import { guard, requireBrandOwner } from "@/lib/auth/workspace";
+import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 
@@ -114,8 +114,8 @@ export const GET = guard(async (req: NextRequest) => {
     );
   }
   // The brand named in `state` must be the signed-in caller's, before any token exchange or write.
-  // Connecting a social account is the workspace owner's (403 for staff).
-  const { brandId } = await requireBrandOwner(stateParsed.data.brandId);
+  // Connecting a social account is a brand admin's (403 for editors).
+  const { brandId } = await requireBrandAdmin(stateParsed.data.brandId);
 
   // The return must carry the one-time value this browser set when it started the sign-in
   // (components/onboarding/channel-connect-card.tsx). Without that, a link built by someone else

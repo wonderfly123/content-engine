@@ -98,7 +98,7 @@ export async function requireUploadLink(
     : [];
   return {
     brandName: brand?.name ?? null,
-    user: { userId: conversation.startedBy, email: "", role: "user", status: "active" },
+    user: { userId: conversation.startedBy, email: "", role: "user", status: "active", flags: [] },
     workspaceId: conversation.workspaceId,
     role: membership.role,
     conversation,

@@ -18,7 +18,7 @@ vi.mock("@/lib/db", async () => {
   return { ...actual, db: await makeTestDb() };
 });
 
-vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null, requireAdmin: async () => null }));
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null, requireSupport: async () => null }));
 
 import { approveSchema, approveUser, type ApproveAdmin } from "../approve";
 
@@ -63,16 +63,16 @@ const toWorkspace = (brandIds: string[] | null) => ({ id: NEWBIE, action: "appro
 describe("approving into an existing workspace", () => {
   it("adds them as staff with every brand, and makes them an active user", async () => {
     expect(await approveUser(toWorkspace(null), admin)).toEqual({ changed: true });
-    expect(await memberships(NEWBIE)).toEqual([{ workspace_id: owner.workspaceId, role: "staff", brand_ids: null }]);
+    expect(await memberships(NEWBIE)).toEqual([{ workspace_id: owner.workspaceId, role: "editor", brand_ids: null }]);
     expect(store[NEWBIE]).toMatchObject({ ce_role: "user", ce_status: "active" });
     expect(store[NEWBIE]).not.toHaveProperty("ce_waiting_since");
     expect(await rows(sql`select 1 from workspaces`)).toHaveLength(1);
   });
 
   it("limits staff to the brands chosen, and can make the person an admin", async () => {
-    await approveUser({ ...toWorkspace([secondBrandId]), role: "admin" }, admin);
-    expect(await memberships(NEWBIE)).toEqual([{ workspace_id: owner.workspaceId, role: "staff", brand_ids: [secondBrandId] }]);
-    expect(store[NEWBIE]).toMatchObject({ ce_role: "admin", ce_status: "active" });
+    await approveUser({ ...toWorkspace([secondBrandId]), role: "support" }, admin);
+    expect(await memberships(NEWBIE)).toEqual([{ workspace_id: owner.workspaceId, role: "editor", brand_ids: [secondBrandId] }]);
+    expect(store[NEWBIE]).toMatchObject({ ce_role: "support", ce_status: "active" });
   });
 
   it("refuses a brand that belongs to another workspace, leaving the person waiting and unplaced", async () => {
@@ -95,7 +95,7 @@ describe("approving into their own workspace", () => {
   it("creates a workspace with them as owner", async () => {
     await approveUser({ id: NEWBIE, action: "approve", role: "user", placement: { kind: "own" } }, admin);
     const mine = await rows(sql`select w.name, m.role, m.brand_ids from workspace_members m join workspaces w on w.id = m.workspace_id where m.user_id = ${NEWBIE}`);
-    expect(mine).toEqual([{ name: "Sam's workspace", role: "owner", brand_ids: null }]);
+    expect(mine).toEqual([{ name: "Sam's organization", role: "organization_admin", brand_ids: null }]);
     expect(store[NEWBIE]).toMatchObject({ ce_status: "active" });
   });
 });
@@ -129,7 +129,7 @@ describe("retries", () => {
   });
 
   it("leaves someone who is already active exactly as they are", async () => {
-    store[NEWBIE] = { ce_role: "admin", ce_status: "active" };
+    store[NEWBIE] = { ce_role: "support", ce_status: "active" };
     expect(await approveUser(toWorkspace(null), admin)).toEqual({ changed: false });
     expect(writes).toEqual([]);
     expect(await memberships(NEWBIE)).toEqual([]);
@@ -148,7 +148,7 @@ describe("the request shape", () => {
   const id = NEWBIE;
   it("accepts a workspace placement with all brands (null) or a list, and an own placement", () => {
     expect(approveSchema.safeParse({ id, action: "approve", role: "user", placement: { kind: "workspace", workspaceId: owner?.workspaceId ?? id, brandIds: null } }).success).toBe(true);
-    expect(approveSchema.safeParse({ id, action: "approve", role: "admin", placement: { kind: "workspace", workspaceId: id, brandIds: [id] } }).success).toBe(true);
+    expect(approveSchema.safeParse({ id, action: "approve", role: "support", placement: { kind: "workspace", workspaceId: id, brandIds: [id] } }).success).toBe(true);
     expect(approveSchema.safeParse({ id, action: "approve", role: "user", placement: { kind: "own" } }).success).toBe(true);
   });
   it("rejects a missing role or placement, an unknown role, an empty brand list, and non-uuids", () => {

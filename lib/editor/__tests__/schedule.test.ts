@@ -26,7 +26,7 @@ const LATER = new Date(Date.now() + 3 * 60 * 60 * 1000);
 
 async function accessFor(s: Seeded): Promise<ConversationAccess> {
   const [conversation] = await db.select().from(schema.conversations).where(eq(schema.conversations.id, s.conversationId));
-  return { user: s.user, workspaceId: s.workspaceId, role: "owner", conversation };
+  return { user: s.user, workspaceId: s.workspaceId, role: "organization_admin", conversation };
 }
 const approve = () => db.update(schema.editorJobs).set({ status: "approved", approvedAt: new Date() }).where(eq(schema.editorJobs.id, jobId));
 

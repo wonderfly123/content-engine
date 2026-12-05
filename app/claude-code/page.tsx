@@ -5,7 +5,7 @@ import { createSkillToken, SKILL_PAGE_LINK_TTL_MS } from "@/lib/mcp/skill-token"
 
 export const dynamic = "force-dynamic";
 
-/** Set up Claude Code: the two setup cards, then the Claude app connector and what Claude may do. Signed-in workspace members only. */
+/** The Claude connector: the two setup cards, then the Claude app connector and what Claude may do. Signed-in organization members only. */
 export default async function ClaudeCodePage() {
   const workspace = await tryWorkspace().catch(() => null);
 
@@ -24,7 +24,7 @@ export default async function ClaudeCodePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Set up Claude Code</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Claude connector</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Videos are edited by Claude Code on your own computer. Set it up once; it takes about five minutes.
         </p>
@@ -32,7 +32,7 @@ export default async function ClaudeCodePage() {
       {workspace ? (
         <ClaudeSettings connectorUrl={`https://${SITE.appHost}/api/mcp`} appHost={SITE.appHost} skillUrl={skillUrl} />
       ) : (
-        <p className="text-sm text-muted-foreground">Sign in to set up Claude Code.</p>
+        <p className="text-sm text-muted-foreground">Sign in to set up the Claude connector.</p>
       )}
     </div>
   );

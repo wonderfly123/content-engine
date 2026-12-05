@@ -159,7 +159,7 @@ export async function startRender(scope: CutScope, ref: string, start: RenderSta
   const callbackUrl = renderCallbackUrl(origin);
   if (!target || !callbackUrl) throw new Error(RENDER_NOT_SET_UP);
   const room = await storageRoom(row.workspaceId);
-  if (room.full) throw new Error("This workspace is out of storage, so the edit cannot be rendered. Archive or delete files, then try again.");
+  if (room.full) throw new Error("This organization is out of storage, so the edit cannot be rendered. Archive or delete files, then try again.");
 
   const jobId = randomUUID();
   const key = buildReelCutKey({ workspaceId: row.workspaceId, rowId: row.id, version: row.version + 1 });

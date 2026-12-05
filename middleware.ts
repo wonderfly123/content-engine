@@ -24,7 +24,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 /**
  * Optional outer gate: shared browser login, enforced only while BASIC_AUTH_USER/PASSWORD are set.
- * Kept in front of sign-in until the first admin account exists; remove the two env vars to drop it.
+ * Kept in front of sign-in until the first Nekter Support account exists; remove the two env vars to drop it.
  */
 function basicAuthFailure(req: NextRequest): NextResponse | null {
   const user = process.env.BASIC_AUTH_USER;
@@ -102,7 +102,9 @@ export async function middleware(req: NextRequest) {
   url.pathname = decision.to;
   // The query is dropped, except where we want to come back after signing in (the consent page).
   url.search = decision.to === "/login" ? loginRedirectSearch(req.nextUrl.pathname, req.nextUrl.search) : "";
-  const redirect = NextResponse.redirect(url);
+  // A permanent move (the old /admin addresses) keeps the query; the others drop it.
+  if (decision.status) url.search = req.nextUrl.search;
+  const redirect = NextResponse.redirect(url, decision.status ?? 307);
   // Carry any refreshed session cookies onto the redirect.
   response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
   return redirect;

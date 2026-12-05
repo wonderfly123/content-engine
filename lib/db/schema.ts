@@ -78,6 +78,8 @@ export * from "./schema-reels";
 export * from "./schema-people";
 // Spend on the platform's own Anthropic key for workspaces without one (lib/credentials/platform.ts).
 export * from "./schema-usage";
+// Nekter Support looking at an organization, and the log of it (lib/auth/support-view.ts).
+export * from "./schema-support";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });
@@ -110,7 +112,7 @@ export const workspaceMembers = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     /** Supabase auth user id (auth.users.id; the foreign key lives in the database). */
     userId: uuid("user_id").notNull(),
-    role: workspaceRoleEnum().notNull().default("owner"),
+    role: workspaceRoleEnum().notNull().default("organization_admin"),
     /**
      * The brands of this workspace the member may reach; null means every brand. Owners are always
      * null. Enforced in lib/auth/workspace.ts (People in Settings sets it).
@@ -125,7 +127,7 @@ export const workspaceMembers = pgTable(
 );
 
 /**
- * An invitation to join a workspace as staff, for someone who has not signed in yet (lib/auth/invites.ts).
+ * An invitation to join a workspace with a role (default editor), for someone who has not signed in yet (lib/auth/invites.ts).
  * The email (lowercased) is the key: when that address signs in with a verified email, the invite is accepted.
  * At most one open invite (neither accepted nor revoked) per workspace and email.
  */
@@ -140,7 +142,9 @@ export const workspaceInvites = pgTable(
     email: text().notNull(),
     /** The brands the person will reach; null means every brand. */
     brandIds: uuid("brand_ids").array(),
-    /** Supabase auth user id of the owner who invited them. */
+    /** The role the person joins with when they accept. */
+    role: workspaceRoleEnum().notNull().default("editor"),
+    /** Supabase auth user id of the organization admin who invited them. */
     invitedBy: uuid("invited_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     /** When the invitation email was last sent (or attempted); resending waits a minute from here. */
@@ -179,7 +183,7 @@ export const connectorUsage = pgTable(
 
 /**
  * Problems a teammate's Claude Code reported through the connector's report_problem tool (setup, upload, ffmpeg,
- * a tool error it could not get past). Read by the platform admin on Admin > Problems (app/api/admin/errors).
+ * a tool error it could not get past). Read by Nekter Support on Support > Problems (app/api/support/errors).
  * Text is redacted for secrets and home folders before it is stored (lib/mcp/redact.ts). `brand_id` is null when the
  * report named no brand or one the reporter cannot reach. No foreign key on user_id, like connector_usage.
  */

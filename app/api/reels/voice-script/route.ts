@@ -39,7 +39,7 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   if (cut.voiceScript?.trim() && !force) return NextResponse.json({ script: cut.voiceScript, saved: true });
 
   const key = await getCredentialForBrand(access.brandId, "anthropic");
-  if (!key) return NextResponse.json({ error: "Claude is not connected for this workspace (Settings > Integrations)." }, { status: 400 });
+  if (!key) return NextResponse.json({ error: "Claude is not connected for this organization (Settings > Integrations)." }, { status: 400 });
 
   try {
     // Stills are a help, not a requirement: a cut whose file cannot be read still gets a script from the text.

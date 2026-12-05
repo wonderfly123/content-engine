@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { CalendarCheck, ChevronDown, ChevronRight, Clapperboard, Megaphone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
 
 type Status = "planned" | "editing" | "ready" | "approved" | "scheduled" | "posted";
@@ -67,6 +68,8 @@ export function CampaignPlan({ conversationId, closed, onChange }: { conversatio
   });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"approve_plan" | "next" | null>(null);
+  const canApprove = useCan("approve");
+  const canEdit = useCan("edit");
 
   const act = async (action: "approve_plan" | "next") => {
     setBusy(action);
@@ -108,13 +111,13 @@ export function CampaignPlan({ conversationId, closed, onChange }: { conversatio
             {data.active ? ` · #${data.active} in progress` : ""}
           </span>
         </button>
-        {!closed && !data.calendarApproved && (
+        {!closed && !data.calendarApproved && canApprove && (
           <Button size="sm" variant="outline" className="rounded-full" disabled={busy !== null} onClick={() => void act("approve_plan")}>
             <CalendarCheck className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {busy === "approve_plan" ? "Approving…" : "Approve plan & calendar"}
           </Button>
         )}
-        {!closed && data.canMakeNext && (
+        {!closed && data.canMakeNext && canEdit && (
           <Button size="sm" className="rounded-full" disabled={busy !== null} onClick={() => void act("next")}>
             <Clapperboard className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {busy === "next" ? "Starting…" : "Make next video"}
