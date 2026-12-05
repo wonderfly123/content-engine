@@ -38,8 +38,8 @@ describe("what is in the video", () => {
 
   it("a clip edit carries the burned text (timed to fit) and the voice-over", () => {
     const cut = base({ clips: { list: [], burned: { ...text, seconds: 8 }, voice } });
-    expect(carriedExtras(cut, [{ assetId: A, in: 0, dur: 5, speed: 1 }])).toEqual({ text: { ...text, seconds: 5 }, voice });
-    expect(carriedExtras(base(), [{ assetId: A, in: 0, dur: 5, speed: 1 }])).toEqual({ text: null, voice: null });
+    expect(carriedExtras(cut, [{ assetId: A, in: 0, dur: 5, speed: 1 }])).toEqual({ text: { ...text, seconds: 5 }, voice, captions: null });
+    expect(carriedExtras(base(), [{ assetId: A, in: 0, dur: 5, speed: 1 }])).toEqual({ text: null, voice: null, captions: null });
   });
 
   it("takes only the four recording types, without the codecs part", () => {

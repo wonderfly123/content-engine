@@ -18,11 +18,12 @@ import { db, schema } from "@/lib/db";
 import type { ReelCut, ReelStage } from "@/lib/reels/store";
 import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
 import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
+import { captionStyleOf, captionWindows, resolveCaptions, sameCaptions } from "@/lib/reels/captions";
 import { hasCloudClips, renderState } from "@/lib/reels/cloud-clips";
 import { presignGet } from "@/lib/storage/r2";
 import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
 import { NO_CLIP_LIST_EXTRAS } from "./refusals";
-import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
+import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CaptionsView, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
 
 const { posts, reelCuts } = schema;
 
@@ -75,11 +76,29 @@ function extrasNoteOf(cut: UploadedCut, cap: Capability, cloudExtras: boolean): 
 }
 
 /**
+ * The captions as the browser needs them: the stored lines (asset ids and source seconds are not secret: the clip
+ * editor already gets both), where each line shows in the current video, and whether the video already has exactly
+ * these burned in. Null for a cut without captions.
+ */
+export function captionsView(cut: UploadedCut): CaptionsView | null {
+  const c = cut.captions;
+  if (!c?.lines.length || !hasCloudClips(cut)) return null;
+  const list = cut.clips!.list;
+  return {
+    on: c.on,
+    style: captionStyleOf(c.style),
+    lines: c.lines,
+    windows: captionWindows(c.lines, list),
+    burned: Boolean(cut.clips?.burnedCaptions) && sameCaptions(resolveCaptions(c, list), cut.clips!.burnedCaptions),
+  };
+}
+
+/**
  * The view of a row for the browser: no storage keys, no paths, no internal fields. `copies` is the web copy status of
  * the assets a cloud-clips cut uses (missing means not ready).
  */
 export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>): ReelCutView {
-  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, ...rest } = row.cut;
+  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions, ...rest } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
   const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
   const render = cloudClips ? renderState(row.cut, new Date()) : { rendering: null, renderError: null };
@@ -110,6 +129,7 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     cloudExtras,
     extrasNote: extrasNoteOf(row.cut, cap, cloudExtras),
     textBurned,
+    captions: captionsView(row.cut),
     rendering: render.rendering,
     renderError: render.renderError,
     clipsReady: preparing === 0,

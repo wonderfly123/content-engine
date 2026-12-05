@@ -7,12 +7,14 @@
  *                   says `rendering`.
  *   startRender  -> the one place a render job is built: records `clips.render` under the row lock, then sends the job
  *                   (lib/media/render-worker.ts). Accept on Review and edit uses it too (lib/reels/cloud-accept.ts) to
- *                   burn in opening text and play a voice-over. A clip edit carries the text and voice-over already
- *                   in the video (`clips.burned`, `clips.voice`), so neither is lost.
+ *                   burn in opening text and captions and play a voice-over. A clip edit carries the text and voice-over
+ *                   already in the video (`clips.burned`, `clips.voice`), so neither is lost, and burns the cut's captions
+ *                   as they are now, worked out again for the new list. The job body is built here from stored settings
+ *                   only: the browser never sends a colour, a pixel position or a caption time the job uses.
  *   applyRenderResult -> the container's signed callback: only for the job the row still names. On success the new
  *                   file becomes the cut's next version (review state kept; an accepted render moves the cut to Final
- *                   review); on failure the old video stays. A render that asked for text or a voice-over and was not
- *                   confirmed to have applied them (an older container) counts as failed.
+ *                   review); on failure the old video stays. A render that asked for text, a voice-over, captions or a
+ *                   text size or colour and was not confirmed to have applied them (an older container) counts as failed.
  *   revertCloudClips -> back to the uploader's list and video (no render), when that file is still stored.
  *
  * A render in flight for more than 30 minutes counts as failed: views show it as failed straight away (renderState in
@@ -27,11 +29,13 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { ensureWebCopies } from "@/lib/assets/web-copy";
 import { storageRoom } from "@/lib/limits/storage";
-import { postRenderJob, renderCallbackUrl, renderTarget, RENDER_LINK_SECONDS, RENDER_NEEDS_NEW_VERSION, RENDER_NOT_SET_UP, type RenderCallback, type RenderJob } from "@/lib/media/render-worker";
+import { postRenderJob, renderCallbackUrl, renderTarget, RENDER_LINK_SECONDS, RENDER_NOT_SET_UP, type RenderCallback, type RenderJob } from "@/lib/media/render-worker";
 import { buildReelCutKey, VOICE_CONTENT_TYPES } from "@/lib/storage/keys";
 import { headObject, presignGet, presignPut } from "@/lib/storage/r2";
 import { clipAssets, cloudClipsProblem } from "./cloud-assets";
+import type { ResolvedCaptions } from "./captions";
 import { assetIdsOf, carriedExtras, failRender, fromClip, hasCloudClips, landRender, liveRender, renderAudioKey, renderTimedOut, revertToOriginal, sameClips, toClip, RENDER_TOO_LONG, RENDERING_NOW } from "./cloud-clips";
+import { jobCaptions, jobText, notConfirmed } from "./render-job";
 import type { Clip } from "./clips";
 import { getUploadedCut, getUploadedRow, inScope, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL, inFirstReview } from "./stores/refusals";
@@ -110,13 +114,14 @@ export async function saveCloudClips(scope: CutScope, ref: string, clips: Clip[]
   const problem = cloudClipsProblem(list, found, new Set(assetIdsOf(row.cut)));
   if (problem) throw new Error(problem);
   if (sameClips(list, current)) return (await getUploadedCut(scope, ref, admin))!;
-  const { text, voice } = carriedExtras(row.cut, list);
+  const { text, voice, captions } = carriedExtras(row.cut, list);
   return startRender(scope, ref, {
     row,
     list,
     originals: new Map([...found].map(([id, a]) => [id, a.originalKey])),
     text,
     voice,
+    captions,
     accept: false,
     by,
     change: (c, at) => {
@@ -134,6 +139,8 @@ export interface RenderStart {
   originals: Map<string, string>;
   text: CutText | null;
   voice: CutVoice | null;
+  /** The captions to burn in, already worked out for `list` (lib/reels/captions.ts resolveCaptions). */
+  captions: ResolvedCaptions | null;
   /** Started by Accept: when it lands the cut moves to Final review. */
   accept: boolean;
   by: string;
@@ -147,7 +154,7 @@ export interface RenderStart {
  * its plain sentence thrown; whatever `change` set besides stays.
  */
 export async function startRender(scope: CutScope, ref: string, start: RenderStart, admin: boolean, origin?: string | null): Promise<ReelCutView> {
-  const { row, list, text, voice } = start;
+  const { row, list, text, voice, captions } = start;
   const target = renderTarget();
   const callbackUrl = renderCallbackUrl(origin);
   if (!target || !callbackUrl) throw new Error(RENDER_NOT_SET_UP);
@@ -170,8 +177,9 @@ export async function startRender(scope: CutScope, ref: string, start: RenderSta
     audio: audioKey ? { url: presignGet(audioKey, RENDER_LINK_SECONDS) } : null,
     output: { url: presignPut(key, RENDER_LINK_SECONDS), contentType: "video/mp4" },
     callbackUrl,
-    ...(text ? { text: { value: text.value, seconds: text.seconds, x: text.x, y: text.y } } : {}),
+    ...(text ? { text: jobText(text) } : {}),
     ...(voice ? { voice: { url: presignGet(voice.key, RENDER_LINK_SECONDS) } } : {}),
+    ...(captions ? { captions: jobCaptions(captions) } : {}),
   };
   const render: CloudRender = {
     jobId,
@@ -181,6 +189,7 @@ export async function startRender(scope: CutScope, ref: string, start: RenderSta
     key,
     ...(text ? { text } : {}),
     ...(voice ? { voice: { key: voice.key, sizeBytes: voice.sizeBytes, contentType: voice.contentType } } : {}),
+    ...(captions ? { captions } : {}),
     ...(start.accept ? { accept: true as const } : {}),
   };
 
@@ -236,8 +245,9 @@ export async function applyRenderResult(r: RenderCallback): Promise<{ status: nu
   const what = render.accept ? "The new video" : "Your edit";
   let failure: string | null = r.ok ? null : r.error?.trim() ? `${what} could not be rendered (${r.error.trim().replace(/\.$/, "")}).` : `${what} could not be rendered.`;
   let size = 0;
-  // Text or a voice-over counts only when the container says it applied it: an older one drops both without a word.
-  if (r.ok && ((render.text && r.text !== true) || (render.voice && r.voice !== true))) failure = RENDER_NEEDS_NEW_VERSION;
+  // Text, a voice-over, captions or a text look count only when the container says it applied them: an older one drops them without a word.
+  const unconfirmed = r.ok ? notConfirmed(render, r) : null;
+  if (unconfirmed) failure = unconfirmed;
   else if (r.ok) {
     const head = await headObject(render.key);
     if (!head || head.size !== r.sizeBytes || head.size === 0) failure = `${what} could not be rendered: the new video did not arrive whole.`;

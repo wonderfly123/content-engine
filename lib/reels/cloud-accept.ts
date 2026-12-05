@@ -6,11 +6,13 @@
  *                       one replaces an older one) and gives the browser an hour-long link to PUT the recording straight
  *                       to R2 (a request to the app is capped near 4.5 MB). The key is built here from the row's own
  *                       workspace and id; the browser never names one.
- *   acceptCloudCut   -> Accept (lib/reels/stores/review.ts acceptCut): when the reviewer chose a voice-over, or the
- *                       opening text (or its placement) differs from what is in the video, the recording is checked
- *                       on R2 and the current clip list is rendered with them (lib/reels/cloud-render.ts startRender,
- *                       `accept`). The cut stays in Review and edit while it renders and moves to Final review when it
- *                       lands. Returns null when nothing needs rendering: accept then goes on as before.
+ *   acceptCloudCut   -> Accept (lib/reels/stores/review.ts acceptCut): when the reviewer chose a voice-over, the
+ *                       opening text (or its placement, size or colour) differs from what is in the video, or the
+ *                       cut's captions (worked out for the current clips, with their style and on/off) differ from the
+ *                       ones burned in, the recording is checked on R2 and the current clip list is rendered with all
+ *                       of them in one go (lib/reels/cloud-render.ts startRender, `accept`). The cut stays in Review
+ *                       and edit while it renders and moves to Final review when it lands. Returns null when nothing
+ *                       needs rendering: accept then goes on as before.
  *
  * If the render fails the old video stays, the reviewer's opening text and placement stay saved, and the recording is
  * not reused: the screen asks for a new take. Errors are plain sentences.
@@ -19,12 +21,14 @@ import { storageRoom } from "@/lib/limits/storage";
 import { buildReelVoiceKey, voiceContentType } from "@/lib/storage/keys";
 import { headObject, presignPut } from "@/lib/storage/r2";
 import { clipAssets } from "./cloud-assets";
-import { burnedTextOf, hasCloudClips, liveRender, sameClips, textDiffers, RENDERING_NOW } from "./cloud-clips";
+import { resolveCaptions, sameCaptions } from "./captions";
+import { burnedTextOf, cutText, hasCloudClips, liveRender, sameClips, textDiffers, RENDERING_NOW } from "./cloud-clips";
 import { startRender } from "./cloud-render";
 import { parseHookPlacement, placementOf } from "./hook-placement";
 import { getUploadedRow, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL, NO_CLIP_LIST_EXTRAS, inFirstReview } from "./stores/refusals";
 import { isPictureKind, type CutScope, type CutText, type CutVoice, type ReelCutView, type UploadedCut } from "./stores/types";
+import { hookStyleOf, parseHookStyle } from "./text-style";
 
 /** Largest voice-over recording accepted. */
 export const MAX_VOICE_BYTES = 50 * 1024 * 1024;
@@ -77,6 +81,8 @@ export interface CloudAcceptInput {
   voice: boolean;
   hook: string;
   placement: { seconds: number; x: number; y: number } | null;
+  /** The opening text's size and colour name as sent (checked here); null when not sent: the stored choice stays. */
+  style?: { size: number; color: string } | null;
   /** A recording sent in the accept form: never used for a cloud cut. */
   audio: unknown;
 }
@@ -88,11 +94,15 @@ export interface CloudAcceptInput {
 export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView | null> {
   if (input.audio) throw new Error(RECORDING_IN_FORM);
   const placement = parseHookPlacement(input.placement, row.cut.seconds) ?? placementOf(row.cut, row.cut.seconds);
-  const wanted: CutText | null = input.hook ? { value: input.hook, ...placement } : null;
+  const style = parseHookStyle(input.style) ?? hookStyleOf(row.cut);
+  const wanted: CutText | null = input.hook ? cutText(input.hook, placement, style) : null;
   const textChange = textDiffers(wanted, burnedTextOf(row.cut));
   // A voice-over already in the video is taken out by accepting with No voice-over.
   const voiceChange = input.voice || Boolean(row.cut.clips?.voice);
-  if (!textChange && !voiceChange) return null;
+  // The captions as they are saved now, on the current clips, against the ones in the video (none on an uploaded video).
+  const captions = resolveCaptions(row.cut.captions, row.cut.clips!.list);
+  const captionsChange = !sameCaptions(captions, row.cut.clips?.burnedCaptions);
+  if (!textChange && !voiceChange && !captionsChange) return null;
   if (input.keep) throw new Error(TRIM_WITH_EXTRAS);
 
   let voice: CutVoice | null = null;
@@ -116,16 +126,20 @@ export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutR
     originals: new Map([...found].map(([id, a]) => [id, a.originalKey])),
     text: wanted,
     voice,
+    captions,
     accept: true,
     by: ctx.by,
     change: (c, at) => {
       refuseExtras(c, at);
       if (!sameClips(c.clips!.list, list) || c.preview !== row.cut.preview) throw new Error("the clips changed; reload and try again");
+      if (!sameCaptions(resolveCaptions(c.captions, list), captions)) throw new Error("The captions changed meanwhile. Accept again.");
       if (voice && c.clips?.voiceUpload?.key !== voice.key) throw new Error("A newer recording was started. Accept again.");
       // The reviewer's choice is kept whatever happens to the render, so a failed one can be accepted again.
       c.hook = input.hook;
       c.hookSeconds = placement.seconds;
       c.hookPos = { x: placement.x, y: placement.y };
+      c.hookSize = style.size;
+      c.hookColor = style.color;
       c.changesRequested = false;
       c.note = "";
       delete c.clipNotes;

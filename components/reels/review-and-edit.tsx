@@ -10,11 +10,14 @@ import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { hookStyleOf, sameHookStyle, type HookStyle } from "@/lib/reels/text-style";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
+import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step";
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
 import { HookOverlay } from "./hook-overlay";
 import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
+import { TextStyleControls } from "./text-style-controls";
 import { TrimEditor } from "./trim-editor";
 import { useEditedPlayback } from "./use-edited-playback";
 import { useVoiceScript } from "./use-voice-script";
@@ -51,8 +54,12 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * voice-over into a new video; the cut moves to Final review when it is in. Otherwise `cut.extrasNote` says why the
  * two steps are missing. Any other cut gets watch, the simple trim, Caption, Send back, Delete cut and Accept.
  *
- * The opening text is drawn over the video only while it is not already burned into it (`cut.textBurned`), so it
- * never shows twice.
+ * A cloud cut's opening text also gets a size and a colour from the brand's palette, and a cut sent with caption lines
+ * gets a Captions step: on/off, the words of each line, one position, size and colour. Accept renders whatever differs
+ * from the video. The server builds that render from what is saved; the browser only sends names and numbers it clamps.
+ *
+ * The opening text and the captions are drawn over the video only while they are not already burned into it
+ * (`cut.textBurned`, `cut.captions.burned`), so they never show twice.
  */
 export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const local = cut.local;
@@ -73,7 +80,9 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
-  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned;
+  const [hookStyle, setHookStyle] = useState<HookStyle>(() => hookStyleOf(cut));
+  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned && sameHookStyle(hookStyle, hookStyleOf(cut));
+  const captions = useCaptionsDraft(cut);
   const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
   const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
@@ -87,6 +96,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const accept = useMutation({
     mutationFn: async (): Promise<ReelCutView | null> => {
       await caption.save();
+      await captions.save();
       // A cloud cut's take goes straight to storage first (a request to the app cannot carry a long recording).
       if (cloud && voice && take) await uploadTake(cut, take);
       const form = new FormData();
@@ -97,6 +107,11 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       form.set("hookSeconds", String(placement.seconds));
       form.set("hookX", String(placement.x));
       form.set("hookY", String(placement.y));
+      // A colour by name only; the server looks up its hex and clamps the size.
+      if (cloud) {
+        form.set("hookSize", String(hookStyle.size));
+        form.set("hookColor", hookStyle.color);
+      }
       if (isEdited(keep, duration)) form.set("edits", JSON.stringify(keep));
       if (local && voice && take) form.set("audio", take, "voiceover");
       const res = await fetch("/api/reels/accept", { method: "POST", body: form });
@@ -113,6 +128,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const sendBack = useMutation({
     mutationFn: async () => {
       await caption.save();
+      await captions.save();
       return patch(cut, { action: "request_changes", note, clipNotes });
     },
     onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); setNote(""); setClipNotes([]); onDone(); },
@@ -143,13 +159,27 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     );
   };
 
+  // Step numbers stay consecutive whichever steps this cut has.
+  let step = 1;
+  const steps = { voice: extras ? ++step : 0, hook: extras ? ++step : 0, captions: cut.captions ? ++step : 0, caption: ++step };
+  const seek = (t: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.pause();
+    v.currentTime = t + 0.05;
+  };
+
   return (
     <Split video={
       <>
         {/* The text is drawn here while the playhead is inside its window; drag it to move it. A preview that already has this text burned in (the editor's own render, not a clip edit) is left alone. */}
         <Player cut={cut} file={cut.preview} videoRef={videoRef}>
           {hook.trim() && !burnedIn && time < placement.seconds && (
-            <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} onMove={(x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) }))} />
+            <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} size={hookStyle.size} color={hookStyle.color} onMove={(x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) }))} />
+          )}
+          {/* Captions are drawn after the opening text, so over it, as the render burns them. */}
+          {cut.captions && !captions.inVideo && (
+            <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} onMoveY={(y) => captions.set({ style: { ...captions.style, y } })} onMoveDone={captions.saveQuietly} />
           )}
         </Player>
         {cut.clips ? (
@@ -169,7 +199,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
                 {takeLocksEdit ? "Your voice-over is timed to this cut. Redo the take to edit the clips." : "This is your edit of the cut."}
               </p>
             )}
-            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook.trim()} placement={placement} onPlacement={setPlacement} />
+            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook.trim()} placement={placement} onPlacement={setPlacement} hookStyle={hookStyle} captions={cut.captions ? { lines: cut.captions.lines, draft: captions } : undefined} />
           </>
         ) : (
           <TrimEditor videoRef={videoRef} time={time} duration={duration} keep={keep} trim={trim} onChange={setTrim} locked={takeLocksEdit} />
@@ -180,7 +210,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       <Step n={1} title="Watch and edit">
         <p className="text-xs text-muted-foreground">{cut.clips ? "Use Edit clips under the video to change any clip. Skip this if the cut is good as it is." : "Trim the start or end, or cut a section out, with the buttons under the video. Skip this if the cut is good as it is."}</p>
       </Step>
-      {extras && <Step n={2} title="Voice-over">
+      {extras && <Step n={steps.voice} title="Voice-over">
         <div className="flex gap-2" role="radiogroup" aria-label="Voice-over">
           {choice(true, "Record voice-over")}
           {choice(false, "No voice-over")}
@@ -189,15 +219,20 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
           <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={cloud ? "record" : method} cutRef={cut.ref} take={take} onTake={setTake} onRecordingChange={setRecording} captions={local} disabled={busy || duration <= 0 || keep.length === 0} />
         )}
       </Step>}
-      {extras && <Step n={3} title="Opening text">
+      {extras && <Step n={steps.hook} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{local && voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
         {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
+        {hook.trim() && cloud && <TextStyleControls what="opening text" size={hookStyle.size} color={hookStyle.color} brand={cut.brand} onChange={setHookStyle} disabled={busy} />}
         {hook.trim() && !burnedIn && <p className="text-xs text-muted-foreground">Shows for {placement.seconds.toFixed(1)}s. Drag the text on the video to move it; change how long it shows in Edit clips.</p>}
       </Step>}
+      {cut.captions && <Step n={steps.captions} title="Captions">
+        <p className="text-xs text-muted-foreground">The words people say, shown on the video while they say them.</p>
+        <CaptionsStep cut={cut} draft={captions} onSeek={seek} disabled={busy || recording} />
+      </Step>}
       {!extras && cut.extrasNote && <p className="text-xs text-muted-foreground">{cut.extrasNote}</p>}
-      {/* Without voice-over and opening text steps 2 and 3 are hidden, so Caption is 2 there and 4 otherwise: the visible numbers stay consecutive. */}
-      <Step n={extras ? 4 : 2} title="Caption">
+      {/* With captions on the video too, this one is named for what it is: the text under the post. */}
+      <Step n={steps.caption} title={cut.captions ? "Post caption" : "Caption"}>
         <CaptionField draft={caption} disabled={busy} />
       </Step>
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>

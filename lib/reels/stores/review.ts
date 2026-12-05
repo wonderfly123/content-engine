@@ -20,6 +20,7 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { CAPTION_CONTROL, CAPTION_MAX_CHARS, captionStyleOf } from "@/lib/reels/captions";
 import { addClipNotes, addOverallNote, overallNotes, pinClipNotes, type ClipNote, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { parseEdl } from "@/lib/reels/clips";
 import { clipAssets } from "@/lib/reels/cloud-assets";
@@ -28,10 +29,11 @@ import { hasCloudClips, liveRender, sameClips, toClip, RENDERING_NOW } from "@/l
 import { keptSeconds, type ReelRange } from "@/lib/reels/edits";
 import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
 import { resolveInCuts } from "@/lib/reels/store";
+import { isTextColor } from "@/lib/reels/text-style";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
 import { NEEDS_LOCAL, inFirstReview } from "./refusals";
-import { isPictureKind, type CloudClip, type CutScope, type ReelCutView } from "./types";
+import { isPictureKind, type CloudClip, type CutScope, type ReelCutView, type UploadedCut } from "./types";
 
 export { NEEDS_LOCAL, inFirstReview };
 
@@ -39,7 +41,34 @@ export type PatchInput =
   | { action: "request_changes"; note?: string; clipNotes?: ClipNoteDraft[] }
   | { action: "remove_note"; remove?: { kind: "overall" | "clip"; index: number; text: string } }
   | { action: "save_caption"; caption?: string }
-  | { action: "save_voice_script"; voiceScript?: string };
+  | { action: "save_voice_script"; voiceScript?: string }
+  | { action: "save_captions"; captions?: CaptionsEdit };
+
+/**
+ * The reviewer's captions: on or off, one style, and the words of every stored line in stored order (an empty one is
+ * not shown). The lines' timing is never sent: it stays as uploaded.
+ */
+export interface CaptionsEdit {
+  on: boolean;
+  style: { y: number; size: number; color: string };
+  texts: string[];
+}
+
+export const NO_CAPTIONS = "This cut has no captions.";
+
+/** Applies a captions edit to the stored cut, or throws a plain sentence. */
+export function applyCaptionsEdit(c: UploadedCut, edit: CaptionsEdit | undefined): void {
+  if (!edit) throw new Error("say what to change in the captions");
+  const stored = c.captions;
+  if (!stored?.lines.length) throw new Error(NO_CAPTIONS);
+  if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
+  if (edit.texts.length !== stored.lines.length) throw new Error("The captions changed. Reload and try again.");
+  const texts = edit.texts.map((t) => t.trim());
+  if (texts.some((t) => [...t].length > CAPTION_MAX_CHARS)) throw new Error(`Keep each caption line under ${CAPTION_MAX_CHARS} characters.`);
+  if (texts.some((t) => CAPTION_CONTROL.test(t))) throw new Error("A caption line cannot hold a line break.");
+  if (!isTextColor(edit.style.color)) throw new Error("Pick one of the colours shown.");
+  c.captions = { lines: stored.lines.map((l, i) => ({ ...l, text: texts[i] })), on: edit.on, style: captionStyleOf(edit.style) };
+}
 
 /**
  * Pins clip notes to a cloud-clips cut's current list: `file` is the asset id, and `label` its library title for the
@@ -107,6 +136,8 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       if (!c.note && !c.clipNotes?.length) c.changesRequested = false;
     } else if (input.action === "save_caption") {
       c.caption = (input.caption ?? "").trim();
+    } else if (input.action === "save_captions") {
+      applyCaptionsEdit(c, input.captions);
     } else {
       if (!cap.local) throw new Error(NEEDS_LOCAL.voice);
       if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
@@ -123,6 +154,8 @@ export interface AcceptInput {
   hook: string;
   /** Opening text timing and position as sent (clamped here); null when not sent. */
   placement: { seconds: number; x: number; y: number } | null;
+  /** Opening text size and colour name as sent (cloud cuts only; checked there); null when not sent. */
+  style?: { size: number; color: string } | null;
   /** The voice-over recording and its file extension, when `voice` (local files only; a cloud cut's recording is on R2). */
   audio: { bytes: Uint8Array; ext: string } | null;
 }

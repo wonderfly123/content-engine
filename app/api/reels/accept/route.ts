@@ -3,6 +3,7 @@ import { z } from "zod";
 import { guard, requireOwned } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
 import { isValidKeep } from "@/lib/reels/edits";
+import { isTextColor } from "@/lib/reels/text-style";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
 import { acceptCut } from "@/lib/reels/stores/review";
 import { StorageNotConfiguredError, StorageRequestError } from "@/lib/storage/r2";
@@ -25,6 +26,9 @@ const fieldsSchema = z.object({
   hookSeconds: z.coerce.number().finite().optional(),
   hookX: z.coerce.number().finite().optional(),
   hookY: z.coerce.number().finite().optional(),
+  /** Opening text size (percent of the frame width; clamped later) and colour by palette name (cloud cuts; checked later). */
+  hookSize: z.coerce.number().finite().optional(),
+  hookColor: z.string().max(32).optional(),
 });
 
 /**
@@ -38,9 +42,12 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const text = (name: string) => { const v = form?.get(name); return typeof v === "string" ? v : ""; };
   const num = (name: string) => (text(name).trim() === "" ? undefined : text(name));
   const access = await requireOwned(schema.reelCuts, text("ref"));
-  const fields = fieldsSchema.safeParse({ ref: text("ref"), voice: text("voice"), hook: text("hook").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY") });
+  const fields = fieldsSchema.safeParse({
+    ref: text("ref"), voice: text("voice"), hook: text("hook").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY"),
+    hookSize: num("hookSize"), hookColor: num("hookColor"),
+  });
   if (!fields.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
-  const { ref, hook, hookSeconds, hookX, hookY } = fields.data;
+  const { ref, hook, hookSeconds, hookX, hookY, hookSize, hookColor } = fields.data;
   const voice = fields.data.voice === "1";
 
   // Edits are only sent when the reviewer changed something.
@@ -65,8 +72,11 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   }
 
   const placement = hookSeconds === undefined || hookX === undefined || hookY === undefined ? null : { seconds: hookSeconds, x: hookX, y: hookY };
+  // Only a palette name: a colour the palette does not have is refused, never passed on.
+  if (hookColor !== undefined && !isTextColor(hookColor)) return NextResponse.json({ error: "Pick one of the colours shown." }, { status: 400 });
+  const style = hookSize === undefined || hookColor === undefined ? null : { size: hookSize, color: hookColor };
   try {
-    const cut = await acceptCut(access, ref, { keep, voice, hook, placement, audio: recording }, await readsLocalReels(), { by: access.user.userId, origin: req.nextUrl.origin });
+    const cut = await acceptCut(access, ref, { keep, voice, hook, placement, style, audio: recording }, await readsLocalReels(), { by: access.user.userId, origin: req.nextUrl.origin });
     return NextResponse.json({ cut });
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return NextResponse.json({ error: "File storage is not set up on this app yet." }, { status: 503 });

@@ -4,16 +4,21 @@
  *
  *   POST CF_RENDER_URL, Authorization: Bearer CF_RENDER_SECRET
  *     { kind: "render", jobId, clips: [{ url, in, dur, speed, cropX, sound }], audio: { url } | null, output: { url, contentType }, callbackUrl,
- *       text?: { value, seconds, x, y } | null, voice?: { url } | null }
+ *       text?: { value, seconds, x, y, sizePct?, color? } | null, voice?: { url } | null,
+ *       captions?: { lines: [{ from, to, text }], y, sizePct, color } | null }
  *       -> a 1080x1920 30 fps H.264 mp4 of the clips (a cut's new version, lib/reels/cloud-render.ts), with the opening
- *          text burned in from 0 for `seconds` (centre x, y in percent) and the voice-over played from 0 over the bed
+ *          text burned in from 0 for `seconds` (centre x, y in percent; size in percent of the width, #RRGGBB colour, both
+ *          sent only when not the house look), each caption line for its window (seconds of the cut), and the voice-over
+ *          played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
  *   answers 202 (accepted; a repeated jobId too), 400 (a plain sentence), 401 (wrong secret), 500 (its secret unset)
  *   later: POST callbackUrl, signed (renderSignatureValid below)
- *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice? } | { jobId, kind, ok: false, error }
- *     `text` / `voice` (booleans) say whether each was applied. A container older than those fields drops them and
- *     answers without the booleans, so a render that asked for either counts as failed unless it is confirmed.
+ *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor? }
+ *       | { jobId, kind, ok: false, error }
+ *     `text` / `voice` / `captions` (booleans) say whether each was applied, and `textSizePct` / `textColor` what the text
+ *     was burned with. A container older than those fields drops them and answers without them, so a render that asked
+ *     for any of them counts as failed unless it is confirmed (lib/reels/cloud-render.ts notConfirmed).
  *
  * Every link handed to the container is presigned here for LINK_SECONDS and never stored. Storage keys are derived
  * from the rows; the callback only names a job. With CF_RENDER_URL or CF_RENDER_SECRET unset, everything that needs
@@ -70,12 +75,25 @@ export interface RenderJobClip {
   sound: boolean;
 }
 
-/** Opening text to burn in: 1 to 120 characters (may hold line breaks), shown from 0 for 0.5 to 10 s, centred at x 10..90, y 5..95 percent. */
+/**
+ * Opening text to burn in: 1 to 120 characters (may hold line breaks), shown from 0 for 0.5 to 10 s, centred at x 10..90,
+ * y 5..95 percent. `sizePct` (3 to 14, percent of the width) and `color` (#RRGGBB) only when not the house look.
+ */
 export interface RenderJobText {
   value: string;
   seconds: number;
   x: number;
   y: number;
+  sizePct?: number;
+  color?: string;
+}
+
+/** Captions to burn in: each line's words and window in seconds of the cut, centred across the frame at y percent. */
+export interface RenderJobCaptions {
+  lines: Array<{ from: number; to: number; text: string }>;
+  y: number;
+  sizePct: number;
+  color: string;
 }
 
 export interface RenderJob {
@@ -89,10 +107,14 @@ export interface RenderJob {
   text?: RenderJobText | null;
   /** A presigned link to the voice-over recording, played from 0 over the bed. Absent or null: none. */
   voice?: { url: string } | null;
+  /** Absent or null: no captions. */
+  captions?: RenderJobCaptions | null;
 }
 
 /** What a render that asked for text or a voice-over says when the container did not confirm it applied them. */
 export const RENDER_NEEDS_NEW_VERSION = "The render service needs its new version before it can add opening text or a voice-over.";
+/** The same for captions, or the opening text's size and colour (a container from before those burns the text in the house look). */
+export const RENDER_NEEDS_NEWER_VERSION = "The render service needs its new version before it can add captions or change the opening text's size and colour.";
 
 export interface ProxyJob {
   kind: "proxy";
@@ -137,9 +159,13 @@ export const renderCallbackSchema = z.discriminatedUnion("ok", [
     width: z.number().int().positive().nullable().optional(),
     height: z.number().int().positive().nullable().optional(),
     computeSeconds: z.number().nonnegative().nullable().optional(),
-    /** Whether the opening text / the voice-over the job asked for were applied (absent from older containers). */
+    /** Whether the opening text / the voice-over / the captions the job asked for were applied (absent from older containers). */
     text: z.boolean().optional(),
     voice: z.boolean().optional(),
+    captions: z.boolean().optional(),
+    /** The size and colour the opening text was burned with (absent from older containers, null without text). */
+    textSizePct: z.number().finite().nullable().optional(),
+    textColor: z.string().max(16).nullable().optional(),
   }),
   z.object({
     jobId: z.string().uuid(),

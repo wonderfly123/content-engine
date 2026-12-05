@@ -14,12 +14,34 @@ import { finishExternalCut } from "@/lib/editor/external-cut";
 import { AccessError } from "@/lib/auth/workspace";
 import { listUploadedForConnector } from "@/lib/reels/uploaded-list";
 import { uploadClipSchema } from "@/lib/reels/upload-clips";
+import { uploadCaptionSchema, uploadCaptionsStyleSchema } from "@/lib/reels/upload-text";
+import { HOUSE_PALETTE } from "@/lib/reels/text-style";
 import { finishUpload, startUpload } from "@/lib/reels/uploads";
 import { defineTool } from "../registry";
 import type { ToolContext } from "../run-tool";
 
 const UUID = z.string().uuid("That id is not valid. Use the ids start_cut_upload returned.");
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+
+const COLORS = HOUSE_PALETTE.colors.map((c) => c.name) as [string, ...string[]];
+
+/**
+ * The suggested opening text, sent as settings instead of burned in (only with `clips`). Loose types here: the checks
+ * and their plain refusals are in lib/reels/upload-text.ts.
+ */
+const hookInput = {
+  hook: z.string().max(400).optional().describe(
+    "Only for a cut sent with `clips`: the suggested opening text, NOT burned into the video. The reviewer sees it pre-selected and can change it; Accept renders it in. " +
+      "1 to 120 characters, \n for a line break. Without clips, burn the opening text into the video and leave this out.",
+  ),
+  hook_seconds: z.number().optional().describe("How long the opening text shows from the start, 0.5 to 10 seconds (default 3)."),
+  hook_pos: z.object({ x: z.number(), y: z.number() }).optional().describe("The opening text's centre in percent of the frame: x 10 to 90, y 5 to 95 (default 50, 20)."),
+  hook_size: z.number().optional().describe("The opening text's font size in percent of the video's width, 3 to 14 (default 7)."),
+  hook_color: z.enum(COLORS).optional().describe(`The opening text's colour by name: ${COLORS.join(", ")} (default yellow).`),
+};
+const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: { x: number; y: number }; hook_size?: number; hook_color?: string }) => ({
+  hook: args.hook, hook_seconds: args.hook_seconds, hook_pos: args.hook_pos, hook_size: args.hook_size, hook_color: args.hook_color,
+});
 
 /** The caller and the brand their switch was checked against: the only brand these tools touch. */
 function access(ctx: ToolContext) {
@@ -51,7 +73,8 @@ export const startCutUpload = defineTool({
     cut_id: z.string().max(120).regex(NAME, "cut_id may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The cut's id in the job's manifest. Default: made from the title (a trailing \" v2\" is ignored)."),
     cover_at: z.number().min(0).max(600).optional().describe("Suggested cover frame, in seconds into the video. The reviewer confirms or changes it."),
     caption: z.string().max(5000).optional().describe("The post caption to start from."),
-    hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines. Kept with the cut for reference; the app cannot add opening text to an uploaded cut."),
+    hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines. The reviewer can pick one; for a cut sent with clips the app renders the pick in, otherwise they are kept for reference."),
+    ...hookInput,
     music: uploadedMusicSchema.optional().describe("The Epidemic Sound track the cut uses, exactly as get_music_download returned it (recording_id, title, artist, file); leave out for any other music."),
     bed: z
       .object({
@@ -78,6 +101,7 @@ export const startCutUpload = defineTool({
       hookOptions: args.hook_options,
       music: args.music,
       bed: args.bed ? { sizeBytes: args.bed.size_bytes, contentType: args.bed.content_type } : undefined,
+      hook: hookOf(args),
     });
     return {
       cut_ref: r.cutRef,
@@ -104,6 +128,9 @@ export const finishCutUpload = defineTool({
     "With it the reviewer can edit the clips and pin notes to them in the app, with no computer involved. The shots must add up to the video's length. " +
     "If any shot keeps its own sound (sound: true), the cut must have been started with `bed` (its music and voice-over without the clips' own sound) and the bed uploaded; otherwise clips is refused. " +
     "Leave clips out when any shot is not in the library (a re-upload without clips drops the earlier list). " +
+    "A cut sent with clips is uploaded with NO opening text and NO captions burned in: send the suggested opening text as `hook` (with hook_seconds, hook_pos, hook_size, hook_color) " +
+    "and the spoken words as `captions`, each line tied to the clip's library asset and its seconds in that asset's own source (not the cut's timeline), with one `captions_style`. " +
+    "The reviewer corrects them in the app and Accept renders them in. Without clips, burn both into the video and leave these out. " +
     "Safe to call again. (An upload started before cut_ref existed is finished with its conversation_id and job_id instead.)",
   feature: "reels",
   mode: "write",
@@ -119,12 +146,24 @@ export const finishCutUpload = defineTool({
         "The cut's shots in play order, when every shot is a library video of this brand: asset_id, in (seconds into the asset), dur (seconds of the asset used), " +
           "speed (1 = real time), crop_x (0-1 horizontal crop for landscape footage, or null) and sound (true when the shot keeps its own sound). Only with cut_ref.",
       ),
+    ...hookInput,
+    captions: z
+      .array(uploadCaptionSchema)
+      .max(200)
+      .optional()
+      .describe(
+        "Only with clips: the words spoken on camera, one line per short phrase (at most 200 lines, 200 characters each, no line breaks): asset_id (the clip's library asset), " +
+          "from and to (seconds into THAT asset's source, from the transcript of the talking shot, corrected against the audio), text. A line shows wherever a shot at speed 0.5 to 2 plays that part of the asset, so it follows clip edits.",
+      ),
+    captions_style: uploadCaptionsStyleSchema
+      .optional()
+      .describe(`Only with captions: y (centre in percent of the height, 5 to 95, default 70), size (percent of the width, 3 to 14, default 6), color (${COLORS.join(", ")}, default yellow).`),
     conversation_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
     job_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
   },
   handler: async (args, ctx) => {
     if (args.cut_ref) {
-      const r = await finishUpload(access(ctx), args.cut_ref, args.clips);
+      const r = await finishUpload(access(ctx), args.cut_ref, args.clips, { hook: hookOf(args), captions: args.captions, captionsStyle: args.captions_style });
       return {
         cut_ref: r.cutRef,
         version: r.version,
@@ -148,7 +187,9 @@ export const listCutsTool = defineTool({
     "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file, " +
     "or library asset id, and seconds), the trim they asked for " +
     "(`trim`: start, end and removed sections in seconds into the uploaded video, plus a one-line summary) and when it is scheduled. " +
-    "A cut uploaded with `clips` lists its current shots (`clips`, the finish_cut_upload shape), including any clip edit the reviewer made and rendered in the app. " +
+    "A cut uploaded with `clips` lists its current shots (`clips`, the finish_cut_upload shape), including any clip edit the reviewer made and rendered in the app, " +
+    "its opening text settings (`opening_text`: text, seconds, pos, size, color, and whether the current video has it burned in) and its captions " +
+    "(`captions`: on, style, and every line with asset_id, from, to in the asset's own seconds and the reviewer's current text). " +
     "A carousel or single picture post shows `slideCount` instead of `seconds` and has no trim or clips; for those make the change the note asks for and send the pictures again with start_carousel_upload, same job and cut_id. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +
     "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted.",

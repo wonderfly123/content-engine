@@ -12,7 +12,7 @@ after every job.
 - `container/server.ts`: the HTTP server inside the container (Node + Debian ffmpeg). `container/jobs.ts` runs the
   two jobs; `container/exec.ts` runs ffmpeg with time limits.
 - `src/contract.ts` (jobs, validation, signing, callback body), `src/plan.ts` (frame counts, crop, tonemap, audio plan,
-  every ffmpeg argument list) and `src/text.ts` (opening text: wrapping, line positions, drawtext filters): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
+  every ffmpeg argument list) and `src/text.ts` (opening text and captions: wrapping, line positions, drawtext filters): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
 - `test/local-e2e.ts`: the end-to-end check on this machine (below).
 
 This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wrangler, not `cf`.
@@ -27,8 +27,11 @@ This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wra
 { "kind":"render", "jobId":"<uuid>",
   "clips":[ { "url":"<https presigned GET of the ORIGINAL>", "in":<sec>, "dur":<source sec>, "speed":<number>, "cropX":<0..1|null>, "sound":<bool> } ... ],   // play order, 1..200
   "audio": { "url":"<https presigned GET of the cut's current video>" } | null,
-  "text": { "value":"<1..120 chars, \n = line break>", "seconds":<0.5..10>, "x":<10..90>, "y":<5..95> } | null,   // optional, absent = none
+  "text": { "value":"<1..120 chars, \n = line break>", "seconds":<0.5..10>, "x":<10..90>, "y":<5..95>,
+            "sizePct":<3..14, default 7>, "color":"<#RRGGBB, default #E3A838>" } | null,                             // optional, absent = none
   "voice": { "url":"<https presigned GET of an audio-only recording>" } | null,                                      // optional, absent = none
+  "captions": { "lines":[ { "from":<sec in the cut>, "to":<sec, after from>, "text":"<1..200 chars, no control chars>" } ... ],  // 1..400, any order
+                "y":<5..95, default 70>, "sizePct":<3..14, default 6>, "color":"<#RRGGBB, default #E3A838>" } | null,  // optional, absent = none
   "output": { "url":"<presigned PUT>", "contentType":"video/mp4" },
   "callbackUrl":"<https>" }
 ```
@@ -43,11 +46,23 @@ about 8 dB under them; with `audio` null and no sound shots, the file gets a sil
 
 Opening text (`text`): shown from 0 until `seconds` into the cut (capped to the cut's length), burned into the shot encodes (no second
 encode, so the frame counts stay exact). `x` and `y` are the centre of the text block as a percentage of the frame width and height.
-The look is fixed: `#E3A838`, bold, centred lines, no outline, shadow or box, Nimbus Sans Bold (a free Helvetica Bold clone; the
-house font cannot ship in a Linux image), 76 px (7% of the width), line height 95 px (1.25), at most 950 px wide (88%), hard breaks at
-`\n`. `src/text.ts` wraps the words with Helvetica Bold's advance widths and draws one `drawtext` per line, reading the line from a file
-in the job's scratch folder (`textfile=`, `expansion=none`), so the text never enters a filter string. Validation: value 1 to 120
-characters after trimming, no control character but `\n`; seconds, x and y in the ranges above.
+Bold, centred lines, no outline, shadow or box, Nimbus Sans Bold (a free Helvetica Bold clone; the house font cannot ship in a Linux
+image), line height 1.25, at most 950 px wide (88%), hard breaks at `\n`. `sizePct` is the font size as a percentage of the frame
+width, rounded to whole pixels (7 = 76 px, today's look), `color` any `#RRGGBB` (the app only sends its palette's colours). Both are
+optional and default to today's look, so a job from an app that does not know them renders exactly as before. `src/text.ts` wraps the
+words with Helvetica Bold's advance widths at the job's size and draws one `drawtext` per line, reading the line from a file in the
+job's scratch folder (`textfile=`, `expansion=none`), so the text never enters a filter string (quotes, `%`, `:`, `\`, commas and
+emoji are drawn as they are; the font has no emoji glyphs). Validation: value 1 to 120 characters after trimming, no control character
+but `\n`; seconds, x, y and sizePct in the ranges above; color exactly `#` and six hex digits.
+
+Captions (`captions`): each line is shown from `from` to `to` seconds into the cut (capped to the cut's length), centred across the
+frame with its block centred at `y` percent of the height, in the same bold font, wrapped to 88% of the width, no outline or shadow,
+all lines in one size and colour. They are burned in the same shot encodes, after the opening text, so where a caption and the
+opening text overlap in time and place the caption is drawn over it (the reviewer positions them; nothing is moved automatically).
+Each shot draws only the lines whose window overlaps it, with the window moved into the shot's own time. Validation: 1 to 400 lines,
+any order (overlapping lines are allowed and both drawn), text 1 to 200 characters after trimming with no control character at all,
+`from` 0 to 180, `to` after `from` and at most 180; y, sizePct and color as above. The app works out each line's window from
+captions tied to the library clips' own seconds (`lib/reels/captions.ts`).
 
 Voice-over (`voice`): an audio-only recording (webm/opus, m4a/aac, ogg or wav) that plays from 0 of the cut, padded with silence or
 trimmed to the video length. As in `workers/editor/skill/scripts/mix.sh`, it gets a 90 Hz highpass and is evened out (loudnorm
@@ -69,12 +84,14 @@ secret as the bearer token, as in the frames service). Body
 
 ```
 { "jobId","kind","ok":true,"seconds":<float>,"sizeBytes":<int>,"width":<int>,"height":<int>,"computeSeconds":<float wall time> }
-{ ...the same for kind "render", then "text":<bool>,"voice":<bool> }   // whether the opening text / the voice-over was really applied
+{ ...the same for kind "render", then "text":<bool>,"voice":<bool>,"captions":<bool>,"textSizePct":<number|null>,"textColor":"<#RRGGBB>"|null }
+// whether the opening text / the voice-over / the captions were really applied, and the size and colour the text was burned with
 { "jobId","kind","ok":false,"error":"<one plain sentence>" }
 ```
 
-A render callback always carries `text` and `voice` (false when the job had none), so the app can tell a worker that applied them from an
-old deployed one that ignored the fields. Proxy callbacks do not have them. A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
+A render callback always carries `text`, `voice` and `captions` (false when the job had none) and `textSizePct` / `textColor` (null without
+text), so the app can tell a worker that applied them from an old deployed one that ignored the fields: an app that sent captions, or a
+size or colour other than today's, counts a render whose callback does not confirm them as failed. Proxy callbacks do not have them. A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
 
 Answers: `202 { accepted: true, jobId }` once accepted, `400 { error: "<plain sentence>" }` for an invalid job (types, ranges, https-only
 links with no credentials, local names or bare IPs, 1 to 200 clips, total output at most 180 s, speed above 0 and at most 2000),
@@ -135,7 +152,9 @@ Logs: Workers & Pages > Containers in the dashboard, or `npx wrangler tail nekte
   render and proxy jobs against those links with a local PUT sink and callback sink, and checks the results with ffprobe and a tone
   analysis of the audio (about 30 seconds). It also renders a cut with opening text and a voice-over (a 700 Hz tone in webm/opus) and checks
   the exact frame count, yellow text pixels centred where asked inside the text window and none after it, the voice tone in the
-  output, and the callback's `text` and `voice` flags. It needs an ffmpeg with `drawtext` (Homebrew's has it) and, for the text,
+  output, and the callback's flags; that the same job spelling out size 7 and `#E3A838` gives the very same frames; and a cut over two
+  blue shots with a 12% white opening text (its ink box and centre) and a near-black caption across the shot boundary (only inside its
+  window, at its height, gone after it). It needs an ffmpeg with `drawtext` (Homebrew's has it) and, for the text,
   `RENDER_FONT_FILE` set to a bold font file, e.g. `RENDER_FONT_FILE="/System/Library/Fonts/Supplemental/Arial Bold.ttf" npm run e2e`
   (`E2E_FRAME_OUT=/path/frame.jpg` also saves a frame from inside the text window). Its source clips use ffmpeg 6 or newer options, so it does not run inside the Debian image.
 - `npm run typecheck` here (after `npm install`), and `docker build --platform linux/amd64 -t nekter-render .`.

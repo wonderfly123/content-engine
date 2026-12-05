@@ -126,10 +126,9 @@ For each finished cut in `out/manifest.json` (one at a time):
    Add `cover_at` if the manifest suggests a cover frame. If the cut uses an Epidemic Sound track, add `music`:
    `{source: "epidemic_sound", recording_id, title, artist, file}` as `get_music_download` gave it, and `start`
    (the manifest's `music.start`).
-3. Upload the file with the curl line it returns (`curl -X PUT --upload-file <path> -H "Content-Type: video/mp4" "<uploadUrl>"`).
-   Add any `uploadHeaders` it lists.
-4. Call `finish_cut_upload` with the `cut_ref` it returned, and `clips` whenever every shot of the cut is in the
-   brand's library (see below). Safe to call again if unsure.
+3. Upload the file with the curl line it returns, adding any `uploadHeaders` it lists.
+4. Call `finish_cut_upload` with the `cut_ref` it returned, and `clips` (with `hook` and `captions`) whenever every
+   shot of the cut is in the brand's library (see below). Safe to call again if unsure.
 5. Give the person the `review_url`. It opens Review and edit in Nekter, with the brand picked in the sidebar.
 
 `clips` lets the reviewer change the cut's clips in Nekter themselves, with no computer involved. Build it from the
@@ -137,24 +136,24 @@ cut's `edl` in `out/manifest.json`, one entry per shot in the same order: `asset
 `work/assets.json`), `in`, `dur`, `speed`, `crop_x` (the shot's `cropX`, or null) and `sound` (true only when the
 shot keeps its own sound). Send the exact list the video was rendered from: the shots must add up to its length.
 When any shot keeps its own sound, also send the cut's sound bed, or `clips` is refused: the music and voice-over
-mixed WITHOUT any shot's own sound, exactly as long as the video (mix it the same way as the preview, leaving the
-shots' sound out; an `.m4a` is best). Pass `bed: {size_bytes, content_type}` to `start_cut_upload` (`audio/mp4`,
-`audio/mpeg` or `audio/wav`, at most 50 MB) and upload the file to the `bedUploadUrl` it returns, with its
-`bedUploadHeaders`, before `finish_cut_upload`. Nekter re-renders an edited cut over this bed and adds those shots'
-own sound wherever they land.
-Footage that is only on this computer: before the first upload of a cut, put those files in the library with
-`start_asset_upload` (as in "Other things people ask") and record their asset ids, then send `clips`. If a file
-cannot go to the library (the person says no, or it fails), upload the cut without `clips`.
+mixed WITHOUT any shot's own sound, exactly as long as the video (mixed like the preview, shots' sound left out; an
+`.m4a` is best). Pass `bed: {size_bytes, content_type}` to `start_cut_upload` (`audio/mp4`, `audio/mpeg` or
+`audio/wav`, at most 50 MB) and upload it to the `bedUploadUrl` with its `bedUploadHeaders` before finishing.
+Words with `clips`: render and upload that video with NO opening text and NO captions burned in, and send them as
+settings on `finish_cut_upload`: `hook` (the cut's best hook option; optional `hook_seconds`, `hook_pos` {x, y} in
+percent, `hook_size` in percent of the width, 7 by default, `hook_color` yellow, white or black) and, for talking
+shots, `captions`: one `{asset_id, from, to, text}` per short phrase, `from`/`to` in seconds of THAT asset's own
+source (from your transcript of the shot, corrected against the audio; never the cut's timeline), plus optional
+`captions_style` {y, size, color}. The reviewer fixes them in Nekter and Accept burns them in. Without `clips`, burn
+the opening text and captions into the video yourself, as before.
+Footage only on this computer: before the first upload of a cut, put it in the library with `start_asset_upload` (as
+in "Other things people ask"), record the asset ids, then send `clips`; if a file cannot go there, send no `clips`.
 
-Limits: mp4 only, at most 500 MB and 600 seconds. Tell the person plainly that nothing is posted until they
-accept it, then approve and schedule it in Final review. If a step fails, say which, and retry once before
-reporting it (see "When something goes wrong").
-
-What the reviewer can do in Nekter: watch the cut, trim it (Start here, End here, Cut a section from here), write
-a note and press Send back, delete it, or press Accept. An accepted cut with no trim goes to Final review, where
-they confirm the cover and caption, pick a time and press Approve and schedule. A cut uploaded with `clips` also
-offers Edit clips (trim, reorder, split, delete shots), notes on single clips, a voice-over recorded in the app and
-opening text; Nekter renders each into a new version itself. Without `clips`, add text and voice before you upload.
+Limits: mp4 only, at most 500 MB and 600 seconds. Nothing is posted until the person accepts it, then approves and
+schedules it in Final review. If a step fails, say which, and retry once (see "When something goes wrong").
+What the reviewer can do in Nekter: watch, trim, Send back with a note, delete, or Accept; Final review confirms the
+cover and caption and schedules. With `clips` they also get Edit clips, notes on single clips, a voice-over, the
+opening text (its size and colour too) and the captions; Nekter renders each into a new version itself.
 
 ## Revisions
 
@@ -165,7 +164,8 @@ opening text; Nekter renders each into a new version itself. Without `clips`, ad
 - A cut uploaded with `clips` also shows `clips`: its shots as they are now, which includes any change the reviewer
   made with Edit clips in Nekter. Start the revision from that list (map each `asset_id` back to its file with
   `work/assets.json`), not from your last `edl`. Its notes on single clips name the `asset <id>` and the seconds of
-  that asset they are about.
+  that asset they are about. `opening_text` and `captions` hold the reviewer's text, look and corrected words: send
+  those again (not your old ones) with the next version.
 - Work from the cut's job folder. Copy the last `out/manifest.json` to `previous.json`, set `kind` to `revision`,
   put the note and trim in `request` and earlier requests in `history`, then follow the guide's Revisions section.
 - If the folder is gone, ask the person for the footage again and start a new job folder.
