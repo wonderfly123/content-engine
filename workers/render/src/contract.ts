@@ -248,8 +248,33 @@ export const safeMessage = (text: string): string => text.replace(/[a-z][a-z0-9+
 export const JOB_TIMEOUT_MS = 25 * 60_000;
 /** Times a job is submitted when the container itself fails or loses it (not when a clip is bad). */
 export const MAX_RUN_ATTEMPTS = 2;
+/** The whole start of a container (start, idle timeout, health check) must finish within 150 s, or the start counts as failed. */
+export const START_TIMEOUT_MS = 150_000;
+/** Failed starts a job rides out before giving up; they do not use up MAX_RUN_ATTEMPTS (a slow image rollout can take 15 to 20 minutes). */
+export const MAX_START_WAITS = 6;
+/** Wait between two start tries: 6 waits of 30 s plus 7 tries of at most 150 s stay inside the app's 30-minute render timeout. */
+export const START_WAIT_MS = 30_000;
+/** One alarm step may not run longer than this (a little above its own 3-minute budget); the runner logs it and moves on. */
+export const STEP_LIMIT_MS = 200_000;
 /** Times the callback is tried while the app answers 5xx or cannot be reached. */
 export const MAX_CALLBACK_ATTEMPTS = 6;
+
+/** Rejects with `onTimeout()` when `work` has not settled after `ms`. The timer is cleared either way, and a late result or rejection of `work` is ignored. */
+export function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => Error): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(onTimeout()), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 /** Wait before try number `attempt + 1`: 2 s, 4 s, 8 s ... capped at 5 minutes. */
 export const retryDelayMs = (attempt: number): number => Math.min(5 * 60_000, 2000 * 2 ** Math.max(0, attempt - 1));
