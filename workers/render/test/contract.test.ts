@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isValidWorkerSignature, signWorkerBody } from "@/lib/media/worker-signature";
 import { deliverCallback } from "../src/callback.ts";
 import {
-  bearerMatches, callbackBody, instanceType, poolSize, retryDelayMs, runnerName, safeMessage, signBody, SIGNATURE_HEADER, validateJob, validUrl, type ProxyJob, type RenderJob,
+  bearerMatches, callbackBody, instanceType, poolSize, retryDelayMs, runnerName, safeMessage, signBody, SIGNATURE_HEADER, validateJob, validUrl, withTimeout, type ProxyJob, type RenderJob,
 } from "../src/contract.ts";
 
 const URL1 = "https://acct.r2.cloudflarestorage.com/b/ws/library/a.mov?X-Amz-Signature=abc";
@@ -354,5 +354,45 @@ describe("pool, retries and instance", () => {
   it("backs off 2 s, 4 s, 8 s ... to 5 minutes", () => {
     expect([1, 2, 3, 4].map(retryDelayMs)).toEqual([2000, 4000, 8000, 16000]);
     expect(retryDelayMs(30)).toBe(300000);
+  });
+});
+
+describe("withTimeout", () => {
+  afterEach(() => vi.useRealTimers());
+  it("resolves with the work's value when it finishes in time, and clears its timer", async () => {
+    vi.useFakeTimers();
+    const p = withTimeout(new Promise<string>((r) => setTimeout(() => r("ok"), 100)), 1000, () => new Error("late"));
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(p).resolves.toBe("ok");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("rejects with the given error when the work takes too long", async () => {
+    vi.useFakeTimers();
+    const p = withTimeout(new Promise<string>(() => undefined), 1000, () => new Error("too slow"));
+    const seen = expect(p).rejects.toThrow("too slow");
+    await vi.advanceTimersByTimeAsync(1000);
+    await seen;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("passes the work's own rejection through and clears its timer", async () => {
+    vi.useFakeTimers();
+    const p = withTimeout(Promise.reject(new Error("boom")), 1000, () => new Error("late"));
+    await expect(p).rejects.toThrow("boom");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("swallows a rejection of the work that arrives after the timeout", async () => {
+    vi.useFakeTimers();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    let fail!: (e: Error) => void;
+    const work = new Promise<string>((_, rej) => (fail = rej));
+    const p = withTimeout(work, 1000, () => new Error("too slow"));
+    const seen = expect(p).rejects.toThrow("too slow");
+    await vi.advanceTimersByTimeAsync(1000);
+    await seen;
+    fail(new Error("late failure"));
+    await vi.advanceTimersByTimeAsync(10);
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });

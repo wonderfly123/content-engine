@@ -13,14 +13,17 @@
  * same scheme as the frames service. A callback is always sent: on success, on a bad clip, on timeout.
  *
  * Retries: a container that fails, restarts or cannot be reached is asked again (MAX_RUN_ATTEMPTS); a clip that cannot
- * be read is reported at once. A callback the app answers with 5xx, or that cannot be sent, is tried again with
+ * be read is reported at once. A container that does not start within START_TIMEOUT_MS is stopped and tried again
+ * after START_WAIT_MS, up to MAX_START_WAITS times, without using a run attempt. Every call to the container and every
+ * body read has its own time limit, and one alarm step is cut off at STEP_LIMIT_MS, so an alarm cannot hang. A callback the app answers with 5xx, or that cannot be sent, is tried again with
  * backoff (MAX_CALLBACK_ATTEMPTS). A repeated jobId while the first is still stored is ignored, so it never starts a
  * second run. Alarms run at least once, so a runner restarted mid-job picks the job up again from storage.
  */
 import { DurableObject } from "cloudflare:workers";
 import { deliverCallback } from "./callback.ts";
 import {
-  bearerMatches, callbackBody, instanceType, JOB_TIMEOUT_MS, MAX_BODY_CHARS, MAX_CALLBACK_ATTEMPTS, MAX_RUN_ATTEMPTS, poolSize, retryDelayMs, runnerName, safeMessage, validateJob,
+  bearerMatches, callbackBody, instanceType, JOB_TIMEOUT_MS, MAX_BODY_CHARS, MAX_CALLBACK_ATTEMPTS, MAX_RUN_ATTEMPTS, MAX_START_WAITS, poolSize, retryDelayMs, runnerName, safeMessage,
+  START_TIMEOUT_MS, START_WAIT_MS, STEP_LIMIT_MS, validateJob, withTimeout,
   type Job, type JobResult,
 } from "./contract.ts";
 
@@ -69,6 +72,13 @@ const PORT = 8080;
 const IDLE_MS = 90_000;
 const READY_TRIES = 150;
 const READY_WAIT_MS = 200;
+/** One health check, its body included. */
+const HEALTH_MS = 2_000;
+/** Setting the idle timeout, and stopping a half-started container. */
+const CONTAINER_CALL_MS = 10_000;
+/** A request to the container with its body: a submit, and a poll. */
+const SUBMIT_REQUEST_MS = 30_000;
+const POLL_REQUEST_MS = 20_000;
 const POLL_MS = 5_000;
 /** Polls that fail in a row before the container counts as lost. */
 const MAX_POLL_FAILS = 12;
@@ -85,6 +95,8 @@ interface Entry {
   callbackAttempts: number;
   pollFails: number;
   busyWaits: number;
+  /** Failed container starts so far (absent on entries stored before this field existed). They do not count as attempts. */
+  startWaits?: number;
   /** Not before this time (ms); a retry waits. */
   notBefore: number;
   /** When the container accepted the job (ms). */
@@ -94,6 +106,13 @@ interface Entry {
 
 /** A failure of the container itself (not of the clip): worth asking again. */
 class ContainerError extends Error {}
+/** The container did not come up in time: waited out separately, without using a run attempt. */
+class ContainerStartError extends ContainerError {
+  constructor() {
+    super("The render container did not start.");
+  }
+}
+class StepLimitError extends Error {}
 
 export class RenderRunner extends DurableObject<Env> {
   private starting: Promise<void> | undefined;
@@ -102,7 +121,7 @@ export class RenderRunner extends DurableObject<Env> {
     super(ctx, env);
     const container = ctx.container;
     // A runner restarted while its container runs: set the idle timeout again (it is not kept across restarts).
-    if (container?.running) void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(IDLE_MS));
+    if (container?.running) void ctx.blockConcurrencyWhile(() => this.setIdle(container));
   }
 
   /** Stores the job (once per job id while it is stored) and makes sure the alarm will run. */
@@ -110,7 +129,7 @@ export class RenderRunner extends DurableObject<Env> {
     const idKey = `id:${job.jobId}`;
     if (await this.ctx.storage.get(idKey)) return;
     const key = `job:${String(Date.now()).padStart(15, "0")}:${job.jobId}`;
-    const entry: Entry = { job, stage: "submit", attempts: 0, callbackAttempts: 0, pollFails: 0, busyWaits: 0, notBefore: 0 };
+    const entry: Entry = { job, stage: "submit", attempts: 0, callbackAttempts: 0, pollFails: 0, busyWaits: 0, startWaits: 0, notBefore: 0 };
     await this.ctx.storage.put({ [key]: entry, [idKey]: key });
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now());
   }
@@ -119,11 +138,30 @@ export class RenderRunner extends DurableObject<Env> {
   async alarm(): Promise<void> {
     try {
       const due = await this.nextDue();
-      if (due) await this.step(due.key, due.entry);
+      if (due) {
+        try {
+          await withTimeout(this.step(due.key, due.entry), STEP_LIMIT_MS, () => new StepLimitError("A render runner step ran past its time limit."));
+        } catch (err) {
+          if (err instanceof StepLimitError) await this.deferAfterLimit(due.key);
+          throw err;
+        }
+      }
     } catch (err) {
       console.error(`render runner step failed: ${safeMessage(String((err as Error)?.message ?? err))}`);
     } finally {
       await this.scheduleNext();
+    }
+  }
+
+  /** After a step was cut off: the stored job keeps what the step saved before its awaits; it only waits a poll interval before the next look. */
+  private async deferAfterLimit(key: string): Promise<void> {
+    try {
+      const entry = await this.ctx.storage.get<Entry>(key);
+      if (!entry) return;
+      entry.notBefore = Math.max(entry.notBefore, Date.now() + POLL_MS);
+      await this.save(key, entry);
+    } catch {
+      // the next alarm looks again
     }
   }
 
@@ -182,8 +220,10 @@ export class RenderRunner extends DurableObject<Env> {
   private async step(key: string, entry: Entry): Promise<void> {
     if (entry.stage === "submit") return this.submit(key, entry);
     if (entry.stage === "poll") return this.poll(key, entry);
-    const delivered = await this.callback(entry);
+    // Counted before the delivery, like a run attempt, so a step that is cut off still uses up a try.
     entry.callbackAttempts++;
+    await this.save(key, entry);
+    const delivered = await this.callback(entry);
     if (delivered || entry.callbackAttempts >= MAX_CALLBACK_ATTEMPTS) {
       if (!delivered) console.error(`callback for job ${entry.job.jobId} given up after ${entry.callbackAttempts} tries`);
       await this.finish(key, entry);
@@ -201,6 +241,7 @@ export class RenderRunner extends DurableObject<Env> {
     try {
       status = await this.containerFetch("/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(entry.job) });
     } catch (err) {
+      if (err instanceof ContainerStartError) return this.waitForStart(key, entry);
       return this.retryOrFail(key, entry, err instanceof ContainerError ? err.message : "The render service failed.");
     }
     if (status === 202) {
@@ -220,24 +261,34 @@ export class RenderRunner extends DurableObject<Env> {
     }
   }
 
+  /** The container did not start: give the attempt back and try again in START_WAIT_MS, or conclude once the waits are used. */
+  private async waitForStart(key: string, entry: Entry): Promise<void> {
+    entry.attempts = Math.max(0, entry.attempts - 1);
+    const waits = entry.startWaits ?? 0;
+    if (waits >= MAX_START_WAITS) return this.conclude(key, entry, { ok: false, error: "The render service could not start. Try again in a few minutes." });
+    entry.startWaits = waits + 1;
+    entry.stage = "submit";
+    entry.notBefore = Date.now() + START_WAIT_MS;
+    await this.save(key, entry);
+  }
+
   private async poll(key: string, entry: Entry): Promise<void> {
     if (Date.now() - (entry.startedAt ?? 0) > JOB_TIMEOUT_MS + POLL_GRACE_MS) return this.conclude(key, entry, { ok: false, error: "Rendering took too long." });
     // A container that is no longer running lost the job with it.
     if (!this.ctx.container?.running) return this.retryOrFail(key, entry, "The render service restarted while rendering.");
-    let res: Response | undefined;
+    let res: { status: number; body?: unknown } | undefined;
     try {
-      res = await this.ctx.container.getTcpPort(PORT).fetch(`http://container/jobs/${entry.job.jobId}`, { signal: AbortSignal.timeout(15_000) });
+      res = await this.request(`/jobs/${entry.job.jobId}`, {}, POLL_REQUEST_MS, true);
     } catch {
       res = undefined;
     }
-    if (res?.status === 200) {
-      const body = (await res.json()) as { state?: string; result?: JobResult };
+    if (res?.status === 200 && res.body && typeof res.body === "object") {
+      const body = res.body as { state?: string; result?: JobResult };
       if (body.state === "done" && body.result) return this.conclude(key, entry, cleanResult(body.result));
       entry.pollFails = 0;
       entry.notBefore = Date.now() + POLL_MS;
       return this.save(key, entry);
     }
-    await res?.body?.cancel();
     // 404: the container never saw the job (it restarted). No answer for a minute: it is gone.
     if (res?.status === 404 || ++entry.pollFails >= MAX_POLL_FAILS) return this.retryOrFail(key, entry, "The render service restarted while rendering.");
     entry.notBefore = Date.now() + POLL_MS;
@@ -250,6 +301,22 @@ export class RenderRunner extends DurableObject<Env> {
     return deliverCallback(entry.job.callbackUrl, this.env.CF_RENDER_SECRET?.trim() ?? "", body, (m) => console.error(m));
   }
 
+  /** One request to the container with its time limit; the body is read (as JSON) or dropped inside the same limit. Throws on any failure. */
+  private async request(path: string, init: RequestInit, ms: number, readJson: boolean): Promise<{ status: number; body?: unknown }> {
+    const abort = new AbortController();
+    const work = (async () => {
+      const res = await this.ctx.container!.getTcpPort(PORT).fetch(`http://container${path}`, { ...init, signal: abort.signal });
+      if (readJson && res.status === 200) return { status: res.status, body: (await res.json()) as unknown };
+      await res.body?.cancel();
+      return { status: res.status };
+    })();
+    try {
+      return await withTimeout(work, ms, () => new Error("TimeoutError"));
+    } finally {
+      abort.abort();
+    }
+  }
+
   /** Status of one request to the container, with the container started first. */
   private async containerFetch(path: string, init: RequestInit): Promise<number> {
     this.starting ??= this.startContainer().finally(() => {
@@ -257,17 +324,40 @@ export class RenderRunner extends DurableObject<Env> {
     });
     await this.starting;
     try {
-      const res = await this.ctx.container!.getTcpPort(PORT).fetch(`http://container${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
-      await res.body?.cancel();
-      return res.status;
+      return (await this.request(path, init, SUBMIT_REQUEST_MS, false)).status;
     } catch (err) {
       throw new ContainerError(`The render container could not be reached (${(err as Error).name}).`);
     }
   }
 
+  /** The idle timeout, bounded; a failure is logged and the container is used as it is. */
+  private async setIdle(container: Container): Promise<void> {
+    try {
+      await withTimeout(container.setInactivityTimeout(IDLE_MS), CONTAINER_CALL_MS, () => new Error("TimeoutError"));
+    } catch (err) {
+      console.error(`render container idle timeout not set: ${(err as Error)?.name ?? "error"}`);
+    }
+  }
+
+  /** Starts the container and waits for its health check, all within START_TIMEOUT_MS; a start that fails is stopped before the next try. */
   private async startContainer(): Promise<void> {
     const container = this.ctx.container;
     if (!container) throw new ContainerError("No container is configured for the render runner.");
+    const cancelled = { value: false };
+    try {
+      await withTimeout(this.bringUp(container, cancelled), START_TIMEOUT_MS, () => new ContainerStartError());
+    } catch (err) {
+      cancelled.value = true;
+      try {
+        await withTimeout(container.destroy(), CONTAINER_CALL_MS, () => new Error("TimeoutError"));
+      } catch {
+        // already gone, or it does not answer: the next start tries again
+      }
+      throw err instanceof ContainerStartError ? err : new ContainerStartError();
+    }
+  }
+
+  private async bringUp(container: Container, cancelled: { value: boolean }): Promise<void> {
     if (!container.running) {
       container.start({
         image: container.images.base,
@@ -277,19 +367,28 @@ export class RenderRunner extends DurableObject<Env> {
       });
       this.ctx.waitUntil(container.monitor().catch((err: unknown) => console.error(`render container stopped: ${(err as Error)?.message ?? err}`)));
     }
-    await container.setInactivityTimeout(IDLE_MS);
     const port = container.getTcpPort(PORT);
-    for (let i = 0; i < READY_TRIES; i++) {
+    for (let i = 0; i < READY_TRIES && !cancelled.value; i++) {
+      const abort = new AbortController();
       try {
-        const res = await port.fetch("http://container/health", { signal: AbortSignal.timeout(1000) });
-        await res.body?.cancel();
-        if (res.ok) return;
+        const check = (async () => {
+          const res = await port.fetch("http://container/health", { signal: abort.signal });
+          await res.body?.cancel();
+          return res.ok;
+        })();
+        if (await withTimeout(check, HEALTH_MS, () => new Error("TimeoutError"))) {
+          // Only now that it answers: the idle timeout is not allowed to hold up readiness.
+          await this.setIdle(container);
+          return;
+        }
       } catch {
         // not listening yet
+      } finally {
+        abort.abort();
       }
       await scheduler.wait(READY_WAIT_MS);
     }
-    throw new ContainerError("The render container did not start.");
+    throw new ContainerStartError();
   }
 }
 

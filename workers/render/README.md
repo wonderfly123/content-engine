@@ -106,6 +106,13 @@ cannot be sent, is retried with backoff up to 6 times. With speed 30 or more onl
 file decodes nothing that way, the shot is read frame by frame. A shot whose source ends early is padded with its last frame so
 the frame count stays exact, and the result's frame count and size are checked before upload.
 
+Start limit: a container has 150 seconds (`START_TIMEOUT_MS`) to start and answer its health check. If it does not, the runner stops
+it and tries again 30 seconds later (`START_WAIT_MS`), up to 6 times (`MAX_START_WAITS`), which rides out a slow image rollout of
+15 to 20 minutes inside the app's 30-minute render timeout. These start waits do not use up `MAX_RUN_ATTEMPTS`. When they are used
+up, the callback says "The render service could not start. Try again in a few minutes." Every call to the container and every
+body read has its own time limit, and one alarm step is cut off after 200 seconds (`STEP_LIMIT_MS`), so a stuck call cannot hold
+the runner.
+
 ## Deploy
 
 Needs the Workers Paid plan, Docker running locally with the buildx plugin (`docker buildx version`), and a Cloudflare login
