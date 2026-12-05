@@ -153,6 +153,9 @@ describe("coverage", () => {
       // Spend on the platform's Anthropic key, per workspace (lib/credentials/platform.ts): written by the server after a
       // covered AI call, summed for the workspace's own allowance, and listed only on Support > Platform key (Nekter Support only).
       "platform_key_usage",
+      // The log of Nekter Support opening an organization (lib/auth/support-view.ts): written and listed only by the
+      // Support routes (requireSupport), never by an organization's own routes; an organization never reads it.
+      "support_views",
     ];
     const missing = (Object.values(schema) as unknown[])
       .filter((t): t is PgTable => is(t, PgTable))

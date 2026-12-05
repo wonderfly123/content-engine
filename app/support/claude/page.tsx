@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ClaudeAccessSwitches } from "@/components/settings/claude-access-switches";
+import { ViewAsButton } from "@/components/support/view-as-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SupportWorkspace } from "@/app/api/support/workspaces/route";
 import type { McpAccess } from "@/lib/mcp/access";
@@ -41,7 +42,10 @@ export default function ClaudeConnectorPage() {
       {data?.map((w) => (
         <Card key={w.id}>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">{w.name}</CardTitle>
+            <div className="flex items-center justify-between gap-3">
+              <CardTitle className="text-base">{w.name}</CardTitle>
+              <ViewAsButton workspaceId={w.id} name={w.name} />
+            </div>
             <p className="text-xs text-muted-foreground">{w.members.map((m) => m.email).join(", ")}</p>
           </CardHeader>
           <CardContent>

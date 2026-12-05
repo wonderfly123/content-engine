@@ -10,6 +10,11 @@
  * before the rename say owner / staff and read as organization_admin / editor. A viewer may look and
  * download but not change anything: the rule is applied here, centrally (see `guard` and `refuseViewerWrite`).
  *
+ * Viewing as Nekter Support (lib/auth/support-view.ts): while a Support person has an open view, they act as a viewer of
+ * the viewed organization with every brand, and their own memberships are not used at all. `callerMemberships`, `findBrand`
+ * and `listBrandIds` (so every require* below) apply it; `listMemberships(userId)` and `visibleBrandIds(userId)` stay the
+ * plain answer for a person's own rows, for the places that ask about someone who is not the caller (a texter, a link's starter).
+ *
  * `visibleBrandIds` is the one answer to "which brands may this caller see"; every list that spans
  * brands goes through it (via `listBrandIds`). Organization-level settings use `requireOrganizationAdmin`.
  *
@@ -26,6 +31,7 @@ import { db, schema } from "@/lib/db";
 import { hasFlag, type Access } from "./access";
 import { atLeast, normalizeRole, VIEWER_READ_ONLY, type OrganizationRole } from "./roles";
 import { getAccess } from "./session";
+import { activeView } from "./support-view";
 
 export class AccessError extends Error {
   constructor(
@@ -107,7 +113,7 @@ export async function requireUser(): Promise<Access> {
   return access;
 }
 
-/** The caller's workspaces (active ones only), oldest membership first. */
+/** A person's own workspaces (active ones only), oldest membership first. For the signed-in caller use `callerMemberships`, which applies a Support view. */
 export async function listMemberships(userId: string): Promise<Membership[]> {
   const rows = await db
     .select({ workspaceId: schema.workspaceMembers.workspaceId, role: schema.workspaceMembers.role, brandIds: schema.workspaceMembers.brandIds })
@@ -118,6 +124,18 @@ export async function listMemberships(userId: string): Promise<Membership[]> {
   return rows.map((r) => ({ ...r, role: normalizeRole(r.role) }));
 }
 
+/** What a viewing Support person acts as: a viewer of the viewed organization, every brand. */
+const viewMembership = (workspaceId: string): Membership => ({ workspaceId, role: "viewer", brandIds: null });
+
+/**
+ * The signed-in caller's workspaces. While a Support view is open this is exactly the viewed organization (as a viewer,
+ * every brand) and nothing of their own; otherwise `listMemberships`. The viewed organization may be disabled.
+ */
+export async function callerMemberships(user: Access): Promise<Membership[]> {
+  const viewed = await activeView(user);
+  return viewed ? [viewMembership(viewed)] : listMemberships(user.userId);
+}
+
 /**
  * The caller's home workspace: their first one (oldest membership). Someone added to another
  * workspace after signing in keeps their own as home; they reach the other one's brands through
@@ -125,7 +143,7 @@ export async function listMemberships(userId: string): Promise<Membership[]> {
  */
 export async function requireWorkspace(): Promise<WorkspaceAccess> {
   const user = await requireUser();
-  const [first] = await listMemberships(user.userId);
+  const [first] = await callerMemberships(user);
   if (!first) throw new AccessError(403, "You are not a member of an organization.");
   refuseViewerWrite(first.role);
   return { user, ...first };
@@ -139,6 +157,19 @@ export async function requireOrganizationAdmin(): Promise<WorkspaceAccess> {
 }
 
 async function findBrand(user: Access, match: ReturnType<typeof eq>): Promise<BrandAccess> {
+  const viewed = await activeView(user);
+  if (viewed) {
+    // Viewing as Nekter Support: only a brand of the viewed organization (disabled or not), as a viewer. Their own memberships are not consulted.
+    const [brand] = await db
+      .select({ brandId: schema.brands.id, slug: schema.brands.slug, name: schema.brands.name, workspaceId: schema.brands.workspaceId })
+      .from(schema.brands)
+      .where(and(match, eq(schema.brands.workspaceId, viewed)))
+      .limit(1);
+    if (!brand) throw notFound();
+    const view = viewMembership(viewed);
+    refuseViewerWrite(view.role);
+    return { user, ...brand, role: view.role, brandIds: view.brandIds };
+  }
   const [row] = await db
     .select({
       brandId: schema.brands.id,
@@ -224,10 +255,13 @@ export async function visibleBrandIds(userId: string, workspaceId?: string): Pro
   return rows.map((r) => r.id);
 }
 
-/** Ids of every brand the caller can reach, for lists that span brands (`visibleBrandIds` for the caller). */
+/** Ids of every brand the caller can reach, for lists that span brands (`visibleBrandIds` for the caller; the viewed organization's brands during a Support view). */
 export async function listBrandIds(): Promise<string[]> {
   const user = await requireUser();
-  return visibleBrandIds(user.userId);
+  const viewed = await activeView(user);
+  if (!viewed) return visibleBrandIds(user.userId);
+  const rows = await db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.workspaceId, viewed));
+  return rows.map((r) => r.id);
 }
 
 /**

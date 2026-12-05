@@ -1,6 +1,7 @@
 import { SupportTabs } from "@/components/support/support-tabs";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { SupportViewBanner } from "@/components/support/view-banner";
 import { Toaster } from "@/components/ui/sonner";
 
 export default function SupportLayout({ children }: { children: React.ReactNode }) {
@@ -17,6 +18,7 @@ export default function SupportLayout({ children }: { children: React.ReactNode 
           </div>
         </main>
       </div>
+      <SupportViewBanner />
       <Toaster />
     </div>
   );

@@ -9,6 +9,7 @@ const TABS = [
   { href: "/support", label: "Social accounts" },
   { href: "/support/editor-steps", label: "Editor steps" },
   { href: "/support/claude", label: "Claude connector" },
+  { href: "/support/views", label: "Views" },
   { href: "/support/errors", label: "Problems" },
   { href: "/support/platform-key", label: "Platform key" },
 ] as const;

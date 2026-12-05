@@ -1,7 +1,7 @@
 /**
  * Access to one thread by id. Threads reach their workspace directly (not through a brand), so
  * this sits beside lib/auth/workspace.ts and is built from its parts: the signed-in caller
- * (`requireUser`) and their workspaces (`listMemberships`). A thread outside the caller's
+ * (`requireUser`) and their workspaces (`callerMemberships`). A thread outside the caller's
  * workspaces answers 404, the same as one that does not exist; so does a thread of a brand outside
  * the caller's brand list (`membershipReachesRecord`: a thread with no brand yet only if they started it).
  *
@@ -13,7 +13,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Access } from "@/lib/auth/access";
 import { requireChats } from "@/lib/auth/chats";
 import { atLeast, type OrganizationRole } from "@/lib/auth/roles";
-import { AccessError, BRAND_ADMIN_ONLY, listMemberships, membershipReachesRecord, refuseViewerWrite, requireUser } from "@/lib/auth/workspace";
+import { AccessError, BRAND_ADMIN_ONLY, callerMemberships, membershipReachesRecord, refuseViewerWrite, requireUser } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
 import type { ConversationRow } from "./store";
 
@@ -31,7 +31,7 @@ export interface ConversationAccess {
 export async function requireConversation(id: unknown): Promise<ConversationAccess> {
   const user = await requireUser();
   if (typeof id !== "string" || !UUID.test(id)) throw new AccessError(404, "Not found.");
-  const memberships = await listMemberships(user.userId);
+  const memberships = await callerMemberships(user);
   if (memberships.length === 0) throw new AccessError(404, "Not found.");
   const [conversation] = await db
     .select()

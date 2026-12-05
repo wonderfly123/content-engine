@@ -15,6 +15,8 @@ vi.mock("@/lib/auth/workspace", () => ({
   // The brands the caller may see; the db mock below returns their rows.
   visibleBrandIds: async () => (state.brands.length ? ["b1"] : []),
 }));
+// A Support view is tested in app/api/__tests__/support-view.test.ts; here nobody is viewing.
+vi.mock("@/lib/auth/support-view", () => ({ activeView: async () => null }));
 vi.mock("@/lib/db", () => {
   const chain = {
     from: () => chain,

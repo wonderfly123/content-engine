@@ -4,6 +4,7 @@
  */
 import { inArray } from "drizzle-orm";
 import { hasFlag } from "@/lib/auth/access";
+import { activeView } from "@/lib/auth/support-view";
 import { listMemberships, requireUser, visibleBrandIds } from "@/lib/auth/workspace";
 import { db, schema } from "@/lib/db";
 import { needsOnboarding } from "./flow";
@@ -12,6 +13,8 @@ export async function onboardingRedirect(): Promise<string | null> {
   try {
     const user = await requireUser();
     if (hasFlag(user, "skip_onboarding")) return null;
+    // Nekter Support looking at an organization is never sent to set up one of their own.
+    if (await activeView(user)) return null;
     const memberships = await listMemberships(user.userId);
     // Only the brands they may see (a member's brand list), across every organization they belong to.
     const ids = memberships.length ? await visibleBrandIds(user.userId) : [];

@@ -15,14 +15,14 @@ import { desc, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { brands, events } from "@/lib/db/schema";
 import { createBrandSchema } from "@/lib/onboarding/types";
-import { guard, listBrandIds, listMemberships, requireOrganizationAdmin, requireUser } from "@/lib/auth/workspace";
+import { callerMemberships, guard, listBrandIds, requireOrganizationAdmin, requireUser } from "@/lib/auth/workspace";
 import { chatsEnabled } from "@/lib/brands/chats";
 
 export const runtime = "nodejs";
 
 export const GET = guard(async () => {
   const user = await requireUser();
-  const memberships = await listMemberships(user.userId);
+  const memberships = await callerMemberships(user);
   const roleIn = new Map(memberships.map((m) => [m.workspaceId, m.role]));
   const role = memberships[0]?.role ?? null;
   const brandIds = await listBrandIds();

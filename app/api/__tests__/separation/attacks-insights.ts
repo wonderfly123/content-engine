@@ -111,6 +111,12 @@ export const routes: RouteAttack[] = [
     build: () => ({ body: { id: "00000000-0000-4000-8000-000000000001", resolved: true } }),
     skipOwnerControl: ADMIN_ONLY,
   },
+  // View as an organization: Nekter Support only (requireSupport). Each is refused for an organization admin; the
+  // view itself (what Support may then reach) is tested in app/api/__tests__/support-view.test.ts.
+  { route: "app/api/support/view/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/view/route.ts", method: "POST", build: (victim) => ({ body: { workspaceId: victim.workspaceId } }), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/view/route.ts", method: "DELETE", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  { route: "app/api/support/views/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   { route: "app/api/support/platform-usage/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   { route: "app/api/support/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 

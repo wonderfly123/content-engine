@@ -1,5 +1,6 @@
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { SupportViewBanner } from "@/components/support/view-banner";
 
 // The same app shell as Settings (sidebar and topbar, no onboarding redirect).
 export default function ClaudeCodeLayout({ children }: { children: React.ReactNode }) {
@@ -10,6 +11,7 @@ export default function ClaudeCodeLayout({ children }: { children: React.ReactNo
         <Topbar />
         <main className="flex-1 overflow-auto p-6">{children}</main>
       </div>
+      <SupportViewBanner />
     </div>
   );
 }
