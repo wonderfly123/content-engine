@@ -3,12 +3,14 @@
  * editor's `Clip` (whose `file` carries the asset id) to and from the stored shape, when a render in flight counts as
  * failed, and the row after a render lands or a revert. No database, no storage: lib/reels/cloud-render.ts does that.
  *
- * A render may also burn in opening text and play a voice-over (`render.text` / `render.voice`). Whatever it carried
- * becomes the cut's `clips.burned` / `clips.voice` when it lands; one started by Accept (`render.accept`) also sets the
- * cut's opening text and mode and moves it to Final review.
+ * A render may also burn in opening text, captions and play a voice-over (`render.text` / `render.captions` /
+ * `render.voice`). Whatever it carried becomes the cut's `clips.burned` / `clips.burnedCaptions` / `clips.voice` when it
+ * lands; one started by Accept (`render.accept`) also sets the cut's opening text and mode and moves it to Final review.
  */
+import { resolveCaptions, type ResolvedCaptions } from "./captions";
 import { totalSeconds, type Clip } from "./clips";
-import { clampHookSeconds, placementOf, samePlacement } from "./hook-placement";
+import { clampHookSeconds, placementOf, samePlacement, type HookPlacement } from "./hook-placement";
+import { DEFAULT_HOOK_STYLE, hookStyleOf, isDefaultHookStyle, sameHookStyle, type HookStyle } from "./text-style";
 import { inFirstReview } from "./stores/refusals";
 import type { CloudClip, CloudRender, CutText, CutVersion, CutVoice, UploadedCut } from "./stores/types";
 
@@ -66,9 +68,20 @@ export function liveRender(cut: Pick<UploadedCut, "clips">, now: Date): CloudRen
 /** A render was recorded but is older than 30 minutes: it counts as failed. */
 export const renderTimedOut = (cut: Pick<UploadedCut, "clips">, now: Date): boolean => Boolean(cut.clips?.render) && !liveRender(cut, now);
 
+/** The look of burned or wanted text: the defaults (7, yellow) for whatever it does not say. */
+export const textStyleOf = (t: Pick<CutText, "size" | "color">): HookStyle => hookStyleOf({ hookSize: t.size, hookColor: t.color });
+
+/** Opening text to burn: the words, placement and look, the look only stored where it is not the default. */
+export function cutText(value: string, placement: HookPlacement, style: HookStyle = DEFAULT_HOOK_STYLE): CutText {
+  const text: CutText = { value, seconds: placement.seconds, x: placement.x, y: placement.y };
+  if (style.size !== DEFAULT_HOOK_STYLE.size) text.size = style.size;
+  if (style.color !== DEFAULT_HOOK_STYLE.color) text.color = style.color;
+  return text;
+}
+
 /**
  * The opening text in the cut's current video, as far as the app knows: what a cloud render burned in (`clips.burned`),
- * else `hookBurned` at the stored placement, else none.
+ * else `hookBurned` at the stored placement in the house look (the only look the editor's own renders have), else none.
  */
 export function burnedTextOf(cut: Pick<UploadedCut, "clips" | "hookBurned" | "hookSeconds" | "hookPos" | "seconds">): CutText | null {
   if (cut.clips?.burned) return cut.clips.burned;
@@ -76,17 +89,23 @@ export function burnedTextOf(cut: Pick<UploadedCut, "clips" | "hookBurned" | "ho
   return { value: cut.hookBurned, ...placementOf(cut, cut.seconds) };
 }
 
-/** Whether the text wanted on the video (null for none) differs from what is in it: other words, or the same words moved or timed differently. */
+/** Whether the text wanted on the video (null for none) differs from what is in it: other words, or the same words moved, timed, sized or coloured differently. */
 export function textDiffers(wanted: CutText | null, burned: CutText | null): boolean {
   if ((wanted?.value ?? "") !== (burned?.value ?? "")) return true;
-  return Boolean(wanted && burned && !samePlacement(wanted, burned));
+  return Boolean(wanted && burned && (!samePlacement(wanted, burned) || !sameHookStyle(textStyleOf(wanted), textStyleOf(burned))));
 }
 
-/** What a clip edit must carry so nothing already in the video is lost: its burned text (timed to fit the new length) and its voice-over. */
-export function carriedExtras(cut: Pick<UploadedCut, "clips">, list: readonly CloudClip[]): { text: CutText | null; voice: CutVoice | null } {
+/** Whether burned text has a look other than the house one (an older render service would draw it wrong). */
+export const styledText = (t: CutText | null | undefined): boolean => Boolean(t) && !isDefaultHookStyle(textStyleOf(t!));
+
+/**
+ * What a clip edit renders besides the clips: the text burned in now (timed to fit the new length), the voice-over in the
+ * video, and the cut's captions worked out again for the new list (lines follow their shots; nothing to move by hand).
+ */
+export function carriedExtras(cut: Pick<UploadedCut, "clips" | "captions">, list: readonly CloudClip[]): { text: CutText | null; voice: CutVoice | null; captions: ResolvedCaptions | null } {
   const burned = cut.clips?.burned;
   const text = burned ? { ...burned, seconds: clampHookSeconds(burned.seconds, totalSeconds(list.map(toClip))) } : null;
-  return { text, voice: cut.clips?.voice ?? null };
+  return { text, voice: cut.clips?.voice ?? null, captions: resolveCaptions(cut.captions, list) };
 }
 
 /** What the view says about rendering: since when, and why the last one failed. */
@@ -137,7 +156,8 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
   const seconds = Math.round(done.seconds * 100) / 100;
   const text = render.text ?? null;
   const voice = render.voice ?? null;
-  const { burned: _burned, voice: _voice, ...kept } = clips;
+  const captions = render.captions ?? null;
+  const { burned: _burned, voice: _voice, burnedCaptions: _captions, ...kept } = clips;
   cut.clips = {
     ...kept,
     list: render.list,
@@ -146,6 +166,7 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
     lastRender: { at: done.now.toISOString(), jobId: render.jobId, ok: true, computeSeconds: done.computeSeconds },
     ...(text ? { burned: text } : {}),
     ...(voice ? { voice } : {}),
+    ...(captions ? { burnedCaptions: captions } : {}),
   };
   if (render.accept) {
     cut.hookBurned = text?.value ?? "";
@@ -153,6 +174,9 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
     if (text) {
       cut.hookSeconds = text.seconds;
       cut.hookPos = { x: text.x, y: text.y };
+      const style = textStyleOf(text);
+      cut.hookSize = style.size;
+      cut.hookColor = style.color;
     }
     if (voice) cut.mode = "voice";
     else if (clips.voice) cut.mode = "music";
@@ -180,7 +204,7 @@ export function failRender(cut: UploadedCut, error: string, computeSeconds: numb
 /**
  * Pure: the row after "Back to the original cut": the uploader's list and video come back (no render), the edited
  * video goes to history, version + 1. The original key's own history entry is taken out (it is current again). Text
- * and a voice-over a cloud render added are gone with the edited video (`hookBurned` back to none).
+ * captions and a voice-over a cloud render added are gone with the edited video (`hookBurned` back to none).
  */
 export function revertToOriginal(input: RowState, now: Date): RowState {
   const cut: UploadedCut = structuredClone(input.cut);
@@ -190,7 +214,7 @@ export function revertToOriginal(input: RowState, now: Date): RowState {
   const history = input.history.filter((h) => h.key !== original.key);
   retire(cut, history, input.version, now);
   // The uploader's video has none of the text or voice-over a cloud render added.
-  const { original: _o, burned, voice: _v, ...rest } = cut.clips;
+  const { original: _o, burned, voice: _v, burnedCaptions: _c, ...rest } = cut.clips;
   cut.clips = { ...rest, list: original.list, render: null };
   if (burned) cut.hookBurned = "";
   cut.preview = original.key;

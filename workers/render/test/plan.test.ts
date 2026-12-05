@@ -5,7 +5,7 @@ import {
   shotArgs, shotFrames, shotSoundArgs, sourceInfoOf, timeline, TONEMAP, type SourceInfo,
 } from "../src/plan.ts";
 import type { RenderClip } from "../src/contract.ts";
-import { layoutText, type ShotText } from "../src/text.ts";
+import { layoutCaption, layoutText, type ShotText } from "../src/text.ts";
 
 const clip = (over: Partial<RenderClip> = {}): RenderClip => ({ url: "https://r2.example.com/a.mov?sig=1", in: 1.5, dur: 3, speed: 1, cropX: null, sound: false, ...over });
 const landscape: SourceInfo = { width: 3840, height: 2160, duration: 20, fps: 29.97, hdr: false, hasAudio: true };
@@ -145,6 +145,33 @@ describe("shot arguments", () => {
 
     it("leaves the filter chain as it was with no text", () => {
       expect(vfOf(shotArgs({ clip: clip(), info: landscape, out: "o" }))).not.toContain("drawtext");
+      expect(shotArgs({ clip: clip(), info: landscape, out: "o", captions: [] })).toEqual(shotArgs({ clip: clip(), info: landscape, out: "o" }));
+    });
+  });
+
+  describe("captions", () => {
+    const style = { y: 70, sizePct: 6, color: "#FFFFFF" };
+    const cap = (from: number, to: number, name: string, shotStart: number, shotSeconds = 3): ShotText => ({
+      layout: layoutCaption({ from, to, text: "We poured it" }, style, 30), files: [`/w/${name}-0.txt`], fontFile: FONT_FILE, shotStart, shotSeconds,
+    });
+    const vfOf = (a: string[]) => a[a.indexOf("-vf") + 1];
+
+    it("draws only the lines whose window overlaps the shot, each for its part, after (over) the opening text", () => {
+      const text: ShotText = { layout: layoutText({ value: "Hi", seconds: 3, x: 50, y: 20 }, 30), files: ["/w/text-0.txt"], fontFile: FONT_FILE, shotStart: 3 };
+      // The shot runs 3 to 6 s of the cut: a line at 1-2 s is over, 4-5 s is inside, 5.5-7 s runs past its end, 7-8 s comes later.
+      const vf = vfOf(shotArgs({ clip: clip(), info: landscape, out: "o", text: { ...text, layout: { ...text.layout, until: 4 } }, captions: [cap(1, 2, "a", 3), cap(4, 5, "b", 3), cap(5.5, 7, "c", 3), cap(7, 8, "d", 3)] }));
+      expect(vf.match(/drawtext=/g)).toHaveLength(3);
+      expect(vf).not.toContain("/w/a-0.txt");
+      expect(vf).not.toContain("/w/d-0.txt");
+      expect(vf).toContain("textfile='/w/b-0.txt':expansion=none:fontsize=65:fontcolor=0xFFFFFF:x=540-text_w/2");
+      expect(vf).toContain("enable='gte(t,1.000)*lt(t,2.000)'");
+      expect(vf).toContain("enable='gte(t,2.500)*lt(t,4.000)'");
+      expect(vf.indexOf("/w/text-0.txt")).toBeLessThan(vf.indexOf("/w/b-0.txt"));
+      expect(vf).not.toContain("We poured it");
+    });
+
+    it("a line already showing when the shot starts uses the open window form", () => {
+      expect(vfOf(shotArgs({ clip: clip(), info: landscape, out: "o", captions: [cap(2, 4, "x", 3)] }))).toContain("enable='lt(t,1.000)'");
     });
   });
 

@@ -159,16 +159,18 @@ export interface ShotInput {
   keyframesOnly?: boolean;
   /** The opening text, when this shot overlaps its window (src/text.ts); drawn after the pad, so cloned frames carry it by time. */
   text?: ShotText;
+  /** Caption lines, each with its own window; drawn after (so over) the opening text. Lines off this shot draw nothing. */
+  captions?: ShotText[];
 }
 
 /**
  * One shot as an H.264 segment of exactly `shotFrames` frames at 30 fps. From speed 30 only keyframes are decoded.
  * Frames are cloned at the end if the source runs out early, so the timeline never drifts. No audio.
  */
-export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30, text }: ShotInput): string[] {
+export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30, text, captions = [] }: ShotInput): string[] {
   const frames = shotFrames(clip.dur, clip.speed);
   const skip = keyframesOnly ? ["-skip_frame", "nokey"] : [];
-  const burn = text ? drawtextFilters(text) : "";
+  const burn = [...(text ? [text] : []), ...captions].map(drawtextFilters).filter(Boolean).join(",");
   const vf = `setpts=PTS/${clip.speed},fps=${FPS},${geometryFilter(clip.cropX, info)},${info.hdr ? TONEMAP : ""}setsar=1,tpad=stop_mode=clone:stop=-1${burn ? `,${burn}` : ""}`;
   return [
     "-v", "error", "-y", ...skip, ...NET_ARGS, "-ss", clip.in.toFixed(3), "-t", readSeconds(clip).toFixed(3), "-i", clip.url,

@@ -11,6 +11,11 @@
  * cut can be edited in the app with no computer; without it the stored list is cleared, so the video and the list
  * always match. Web copies of those library videos are asked for right away (lib/assets/web-copy.ts).
  *
+ * `hook` (optional, on start or finish, finish's wins) suggests the opening text with its settings, and `captions`
+ * (optional, on finish) the caption lines tied to the clips' own seconds (lib/reels/upload-text.ts). Both only with
+ * `clips`: they are kept as settings (nothing is burned in), the reviewer sees them on Review and edit, and Accept
+ * renders them in. Without `clips` the editor burns them into the video as before.
+ *
  * `bed` (optional, on start) declares the cut's sound bed: its music and voice-over without any shot's own sound, as
  * long as the video, sent to a second link next to the video. Finish checks it arrived whole and keeps it with the clip
  * list (`clips.bed`, one more media row so it counts against storage); a clip list with a shot that keeps its own sound
@@ -39,6 +44,8 @@ import { headObject, presignPut } from "@/lib/storage/r2";
 import { postStates, type ReelCutRow, type Tx } from "./stores/cloud";
 import { isPictureKind, type CloudClip, type CutVersion, type PendingUpload, type UploadedCut } from "./stores/types";
 import { checkUploadClips } from "./upload-clips";
+import { checkUploadCaptions, checkUploadHook, type UploadHookInput } from "./upload-text";
+import { DEFAULT_HOOK_PLACEMENT, clampHookSeconds } from "./hook-placement";
 
 const { mediaObjects, reelCuts } = schema;
 
@@ -67,7 +74,21 @@ export const uploadSchema = startSchema.extend({
   /** The cut's music and voice-over without any shot's own sound, uploaded next to the video (needed with sound shots in `clips`). */
   bed: bedSchema.optional(),
 });
-export type StartUploadInput = z.input<typeof uploadSchema>;
+export type StartUploadInput = z.input<typeof uploadSchema> & {
+  /** A suggested opening text with its settings (lib/reels/upload-text.ts); kept until finish, used only with clips. */
+  hook?: Partial<Record<keyof UploadHookInput, unknown>>;
+};
+
+/** What finish_cut_upload may send besides the clip list. */
+export interface FinishExtras {
+  hook?: Partial<Record<keyof UploadHookInput, unknown>>;
+  captions?: unknown;
+  captionsStyle?: unknown;
+}
+
+export const TEXT_NEEDS_CLIPS =
+  "The opening text (hook) and captions are sent as settings only with clips, so the app can render them. Without clips, burn them into the video and leave them out " +
+  "(an upload started with hook is finished with clips, or started again without it).";
 
 export interface UploadStarted {
   cutRef: string;
@@ -115,6 +136,7 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
   const parsed = uploadSchema.safeParse(input);
   if (!parsed.success) throw refuse(parsed.error.issues[0]?.message ?? "Those cut details are not valid.");
   const d = parsed.data;
+  const hook = checkUploadHook(input.hook ?? {});
   const job = d.job ?? DEFAULT_JOB;
   const cutId = d.cutId ?? defaultCutId(d.title);
   if (d.coverAt !== undefined && d.coverAt > d.seconds) throw refuse("cover_at is past the end of the cut.");
@@ -158,6 +180,7 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
       music: d.music ? storedMusic(d.music) : null,
       ...(d.hookOptions.length ? { hookOptions: d.hookOptions } : {}),
       ...(bed ? { bed } : {}),
+      ...(hook ? { hook } : {}),
     };
     await tx.update(reelCuts).set({ pending, updatedAt: row.updatedAt }).where(eq(reelCuts.id, row.id));
     return { rowId: row.id, version: next, key: fileKey, bedKey: bed?.key ?? null };
@@ -175,6 +198,12 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
   };
 }
 
+/** The drafts, with a suggested opening text first when it is not one of them (so the picker shows it selected). */
+function hookOptionsWith(options: string[], hook: string | undefined): { hookOptions?: string[] } {
+  const all = hook && !options.includes(hook) ? [hook, ...options].slice(0, 20) : options;
+  return all.length ? { hookOptions: all } : {};
+}
+
 export const notFound = () => new AccessError(404, "No uploaded cut with that cut_ref belongs to this brand. Use the cut_ref start_cut_upload returned, with the same brand.");
 
 /**
@@ -182,7 +211,7 @@ export const notFound = () => new AccessError(404, "No uploaded cut with that cu
  * after it worked returns the same answer without changing anything. `clips` is the shot list by library asset
  * (checked against this brand's library); leaving it out clears any list the earlier version had.
  */
-export async function finishUpload(access: BrandAccess, cutRef: string, clips?: unknown): Promise<UploadFinished> {
+export async function finishUpload(access: BrandAccess, cutRef: string, clips?: unknown, extras: FinishExtras = {}): Promise<UploadFinished> {
   const scope = and(eq(reelCuts.id, cutRef.toLowerCase()), eq(reelCuts.brandId, access.brandId), eq(reelCuts.workspaceId, access.workspaceId));
   const [row] = await db.select().from(reelCuts).where(scope).limit(1);
   if (!row) throw notFound();
@@ -193,7 +222,11 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
   }
   if (pending.kind) throw refuse("That upload is a carousel or picture post. Finish it with finish_carousel_upload.");
   if (Date.now() - Date.parse(pending.startedAt) > FINISH_WITHIN_MS) throw refuse("That upload was started more than a day ago. Start a new one with start_cut_upload.");
+  const hook = checkUploadHook(extras.hook ?? {}) ?? pending.hook ?? null;
+  const hasCaptions = extras.captions !== undefined && extras.captions !== null;
+  if (!clips && (hook || hasCaptions || (extras.captionsStyle !== undefined && extras.captionsStyle !== null))) throw refuse(TEXT_NEEDS_CLIPS);
   const list: CloudClip[] | null = clips === undefined || clips === null ? null : await checkUploadClips(access, clips, pending.seconds, Boolean(pending.bed));
+  const captions = list && hasCaptions ? checkUploadCaptions(extras.captions, extras.captionsStyle, list) : null;
 
   const head = await withStorage(() => headObject(pending.key));
   const again = "Upload it with the curl command from start_cut_upload (the link lasts an hour; start again if it ran out), then call finish_cut_upload again.";
@@ -260,14 +293,22 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
       stage: "cut_review",
       preview: pending.key,
       final: pending.key,
-      hook: "",
+      // A suggested opening text is the reviewer's starting choice; nothing is burned in.
+      hook: hook?.value ?? "",
       hookBurned: "",
+      ...(hook ? {
+        hookSeconds: clampHookSeconds(hook.seconds ?? DEFAULT_HOOK_PLACEMENT.seconds, pending.seconds),
+        ...(hook.pos ? { hookPos: hook.pos } : {}),
+        ...(hook.size !== undefined ? { hookSize: hook.size } : {}),
+        ...(hook.color !== undefined ? { hookColor: hook.color } : {}),
+      } : {}),
       caption: pending.caption.trim() || old.caption || "",
       coverAt: pending.coverAt ?? (locked.version > 0 ? old.coverAt : undefined) ?? 0,
       mediaId: media.id,
       music: pending.music,
-      ...(pending.hookOptions?.length ? { hookOptions: pending.hookOptions } : {}),
+      ...(hookOptionsWith(pending.hookOptions ?? [], hook?.value)),
       ...(list ? { clips: { list, ...(bed ? { bed } : {}) } } : {}),
+      ...(captions ? { captions } : {}),
       updatedAt: now.toISOString(),
     };
     await tx
