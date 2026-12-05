@@ -7,6 +7,7 @@
  */
 import type { Access } from "@/lib/auth/access";
 import { allows, refusalMessage, type McpAccess, type McpFeature, type McpLevel } from "./access";
+import type { OrganizationRole } from "@/lib/auth/roles";
 
 export interface ResolvedBrand {
   id: string;
@@ -14,12 +15,12 @@ export interface ResolvedBrand {
   name: string;
   workspaceId: string;
   /** The caller's role in the brand's workspace. */
-  role: "owner" | "staff";
+  role: OrganizationRole;
 }
 
 export interface ResolvedWorkspace {
   workspaceId: string;
-  role: "owner" | "staff";
+  role: OrganizationRole;
 }
 
 /** The access checks a tool call needs. `lib/mcp/deps.ts` wires the real ones. */
@@ -37,7 +38,7 @@ export interface McpDeps {
 export interface ToolContext {
   user: Access;
   workspaceId: string;
-  role: "owner" | "staff";
+  role: OrganizationRole;
   /** Set for brand-scoped tools. */
   brand?: ResolvedBrand;
   /** The level the workspace has set for the tool's feature (write for tools with no feature). */
@@ -79,7 +80,7 @@ export async function runTool(
     const user = await deps.requireUser();
     let brand: ResolvedBrand | undefined;
     let workspaceId: string;
-    let role: "owner" | "staff";
+    let role: OrganizationRole;
     if (policy.brandScoped) {
       const ref = args.brand;
       if (typeof ref !== "string" || !ref.trim()) return text("Say which brand: pass its slug or id as `brand`. list_brands shows them.", true);

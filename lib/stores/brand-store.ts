@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { OrganizationRole } from "@/lib/auth/roles";
 
 export interface Brand {
   id: string;
@@ -10,7 +11,7 @@ export interface Brand {
   /** Chats on for this brand. Missing (an older saved brand) counts as on; the server enforces it either way. */
   chatsEnabled?: boolean;
   /** The caller's role in this brand's workspace. Only hides controls; the server enforces it either way. */
-  role?: "owner" | "staff";
+  role?: OrganizationRole;
 }
 
 /** Whether Chats is on for a brand (null while none is chosen: on, so nothing flickers away). */
@@ -25,20 +26,20 @@ export const useChatsEnabledFor = (brandId: string | null | undefined): boolean 
 
 /** Whether the caller owns this brand's workspace (owner-only controls are hidden otherwise; the server enforces them). */
 export const useIsBrandOwner = (brandId: string | null | undefined): boolean =>
-  useBrandStore((s) => (s.brands.find((b) => b.id === brandId) ?? (s.active?.id === brandId ? s.active : null))?.role === "owner");
+  useBrandStore((s) => (s.brands.find((b) => b.id === brandId) ?? (s.active?.id === brandId ? s.active : null))?.role === "organization_admin");
 
 /** Whether the caller owns their own workspace: adding brands and People are theirs. */
-export const useIsWorkspaceOwner = (): boolean => useBrandStore((s) => s.workspaceRole === "owner");
+export const useIsWorkspaceOwner = (): boolean => useBrandStore((s) => s.workspaceRole === "organization_admin");
 
 interface BrandState {
   active: Brand | null;
   brands: Brand[];
   /** The caller's role in their own (home) workspace; null until the list loads. Not saved. */
-  workspaceRole: "owner" | "staff" | null;
+  workspaceRole: OrganizationRole | null;
   /** True once the brand list has come back (or failed), so pages can tell "still loading" from "no brand". Not saved. */
   loaded: boolean;
   setActive: (brand: Brand | null) => void;
-  setBrands: (brands: Brand[], workspaceRole?: "owner" | "staff" | null) => void;
+  setBrands: (brands: Brand[], workspaceRole?: OrganizationRole | null) => void;
   markLoaded: () => void;
 }
 

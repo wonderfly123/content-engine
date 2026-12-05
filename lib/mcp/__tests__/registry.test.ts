@@ -18,13 +18,13 @@ class AccessError extends Error {
 }
 
 const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active" };
-const brandA: ResolvedBrand = { id: "b1", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "owner" };
-const brandB: ResolvedBrand = { id: "b2", slug: "beta", name: "Beta", workspaceId: "w2", role: "staff" };
+const brandA: ResolvedBrand = { id: "b1", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "organization_admin" };
+const brandB: ResolvedBrand = { id: "b2", slug: "beta", name: "Beta", workspaceId: "w2", role: "editor" };
 
 function fakeDeps(switches: Record<string, Partial<McpAccess>>): McpDeps {
   return {
     requireUser: async () => caller,
-    requireWorkspace: async () => ({ workspaceId: "w1", role: "owner" }),
+    requireWorkspace: async () => ({ workspaceId: "w1", role: "organization_admin" }),
     requireBrand: async (ref) => {
       const found = [brandA, brandB].find((b) => b.slug === ref || b.id === ref);
       if (!found) throw new AccessError(404, "Not found.");

@@ -135,7 +135,7 @@ describe("what the partner can and cannot do (staff only)", () => {
     as(partner);
     const { requireBrand } = await import("@/lib/auth/workspace");
     await expect(requireBrand(victim.brandId)).rejects.toMatchObject({ status: 404 });
-    await expect(requireBrand(allowedBrandId)).resolves.toMatchObject({ brandId: allowedBrandId, role: "staff", brandIds: [allowedBrandId] });
+    await expect(requireBrand(allowedBrandId)).resolves.toMatchObject({ brandId: allowedBrandId, role: "editor", brandIds: [allowedBrandId] });
   });
 
   it("the brand list is only their brand, with their role", async () => {
@@ -143,8 +143,8 @@ describe("what the partner can and cannot do (staff only)", () => {
     expect(status).toBe(200);
     const body = JSON.parse(text) as { brands: Array<{ id: string; role: string }>; role: string };
     expect(body.brands.map((b) => b.id)).toEqual([allowedBrandId]);
-    expect(body.brands[0].role).toBe("staff");
-    expect(body.role).toBe("staff");
+    expect(body.brands[0].role).toBe("editor");
+    expect(body.role).toBe("editor");
     expect(leaks(text)).toEqual([]);
   });
 

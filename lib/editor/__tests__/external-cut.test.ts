@@ -47,9 +47,9 @@ const details = (over: Record<string, unknown> = {}) => ({ title: "Cider stand o
 const ctxOf = (s: Seeded): ToolContext => ({
   user: s.user,
   workspaceId: s.workspaceId,
-  role: "owner",
+  role: "organization_admin",
   level: "write",
-  brand: { id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "owner" },
+  brand: { id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "organization_admin" },
 });
 const rowsOf = async (conversationId: string) => ({
   thread: (await db.select().from(schema.conversations).where(eq(schema.conversations.id, conversationId)))[0],

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /** What Claude may do in the caller's home workspace. Any member can see it. */
 export const GET = guard(async (): Promise<NextResponse> => {
   const { workspaceId, role } = await requireWorkspace();
-  return NextResponse.json({ access: await getMcpAccess(workspaceId), canEdit: role === "owner" });
+  return NextResponse.json({ access: await getMcpAccess(workspaceId), canEdit: role === "organization_admin" });
 });
 
 /** Change some of the switches. Owner only. */

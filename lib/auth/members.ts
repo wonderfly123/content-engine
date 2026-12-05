@@ -13,6 +13,7 @@
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { WorkspaceRole } from "@/lib/db/enums";
+import { normalizeRole, type OrganizationRole } from "./roles";
 import { AccessError } from "./workspace";
 
 const { brands, memberPhoneBrands, workspaceMembers } = schema;
@@ -30,11 +31,15 @@ export class MemberError extends Error {
 
 export interface MemberRow {
   userId: string;
-  role: WorkspaceRole;
+  /** Old owner / staff rows are already translated to the four roles. */
+  role: OrganizationRole;
   /** null means every brand. */
   brandIds: string[] | null;
   createdAt: Date;
 }
+
+/** Stored values that mean organization admin: the new one and the old "owner". */
+const ADMIN_ROW_VALUES: WorkspaceRole[] = ["organization_admin", "owner"];
 
 export const LAST_OWNER = "A workspace needs at least one owner.";
 export const OWNER_SEES_ALL = "An owner always sees every brand.";
@@ -48,11 +53,12 @@ export async function lockWorkspace(tx: Tx, workspaceId: string): Promise<void> 
 }
 
 export async function listMembers(workspaceId: string): Promise<MemberRow[]> {
-  return db
+  const rows = await db
     .select({ userId: workspaceMembers.userId, role: workspaceMembers.role, brandIds: workspaceMembers.brandIds, createdAt: workspaceMembers.createdAt })
     .from(workspaceMembers)
     .where(eq(workspaceMembers.workspaceId, workspaceId))
     .orderBy(asc(workspaceMembers.createdAt));
+  return rows.map((r) => ({ ...r, role: normalizeRole(r.role) }));
 }
 
 /** The workspace's brands that can be handed out (not archived), for the brand picker. */
@@ -95,7 +101,7 @@ async function memberOf(tx: Tx, workspaceId: string, userId: string): Promise<Me
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
     .limit(1);
   if (!row) throw new AccessError(404, "Not found.");
-  return row;
+  return { ...row, role: normalizeRole(row.role) };
 }
 
 /**
@@ -112,9 +118,9 @@ export async function insertStaff(tx: Tx, workspaceId: string, userId: string, i
   if (existing) throw new MemberError(409, ALREADY_MEMBER);
   const [row] = await tx
     .insert(workspaceMembers)
-    .values({ workspaceId, userId, role: "staff", brandIds: ids })
+    .values({ workspaceId, userId, role: "editor", brandIds: ids })
     .returning({ userId: workspaceMembers.userId, role: workspaceMembers.role, brandIds: workspaceMembers.brandIds, createdAt: workspaceMembers.createdAt });
-  return row;
+  return { ...row, role: normalizeRole(row.role) };
 }
 
 /** Adds someone who has signed in before as staff, limited to `brandIds` (null: every brand). */
@@ -132,14 +138,14 @@ export async function setMemberBrands(workspaceId: string, userId: string, brand
     await lockWorkspace(tx, workspaceId);
     const member = await memberOf(tx, workspaceId, userId);
     const ids = await checkBrandIds(workspaceId, brandIds, tx);
-    if (member.role === "owner" && ids !== null) throw new MemberError(400, OWNER_SEES_ALL);
+    if (member.role === "organization_admin" && ids !== null) throw new MemberError(400, OWNER_SEES_ALL);
     const [row] = await tx
       .update(workspaceMembers)
       .set({ brandIds: ids })
       .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
       .returning({ userId: workspaceMembers.userId, role: workspaceMembers.role, brandIds: workspaceMembers.brandIds, createdAt: workspaceMembers.createdAt });
     if (ids !== null) await dropPhoneLinks(tx, workspaceId, userId, ids);
-    return row;
+    return { ...row, role: normalizeRole(row.role) };
   });
 }
 
@@ -148,11 +154,11 @@ export async function removeMember(workspaceId: string, userId: string): Promise
   await db.transaction(async (tx) => {
     await lockWorkspace(tx, workspaceId);
     const member = await memberOf(tx, workspaceId, userId);
-    if (member.role === "owner") {
+    if (member.role === "organization_admin") {
       const [{ owners }] = await tx
         .select({ owners: sql<number>`count(*)::int` })
         .from(workspaceMembers)
-        .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.role, "owner")));
+        .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(workspaceMembers.role, ADMIN_ROW_VALUES)));
       if (owners <= 1) throw new MemberError(409, LAST_OWNER);
     }
     await dropPhoneLinks(tx, workspaceId, userId, null);

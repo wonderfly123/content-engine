@@ -22,7 +22,7 @@ const removeSchema = z.object({ provider: z.enum(credentialProviderValues) });
 async function ownerWorkspace(): Promise<{ workspaceId: string } | { error: string }> {
   const access = await tryWorkspace();
   if (!access) return { error: "Sign in to manage connections." };
-  if (access.role !== "owner") return { error: "Only the workspace owner can change connections." };
+  if (access.role !== "organization_admin") return { error: "Only the workspace owner can change connections." };
   return { workspaceId: access.workspaceId };
 }
 

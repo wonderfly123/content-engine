@@ -54,8 +54,8 @@ const [searchMusic, getMusicDownload] = createMusicTools(
 
 const mcpDeps = (s: Seeded): McpDeps => ({
   requireUser: async () => s.user,
-  requireWorkspace: async () => ({ workspaceId: s.workspaceId, role: "owner" }),
-  requireBrand: async () => ({ id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "owner" }),
+  requireWorkspace: async () => ({ workspaceId: s.workspaceId, role: "organization_admin" }),
+  requireBrand: async () => ({ id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "organization_admin" }),
   getMcpAccess: async () => defaultMcpAccess(),
 });
 const call = (tool: typeof searchMusic, s: Seeded, args: Record<string, unknown>) =>

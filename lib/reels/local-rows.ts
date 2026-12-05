@@ -31,7 +31,7 @@ export async function ownerScopeBySlug(slug: string): Promise<OwnerScope> {
   const [owner] = await db
     .select({ userId: workspaceMembers.userId })
     .from(workspaceMembers)
-    .where(and(eq(workspaceMembers.workspaceId, brand.workspaceId), eq(workspaceMembers.role, "owner")))
+    .where(and(eq(workspaceMembers.workspaceId, brand.workspaceId), inArray(workspaceMembers.role, ["organization_admin", "owner"])))
     .orderBy(workspaceMembers.createdAt)
     .limit(1);
   if (!owner) throw new Error(`the workspace of brand "${slug}" has no owner in workspace_members`);

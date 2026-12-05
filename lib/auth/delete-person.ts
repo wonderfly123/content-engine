@@ -21,6 +21,7 @@ import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { storedStatus } from "./access";
 import { lockWorkspace, MemberError } from "./members";
+import { normalizeRole } from "./roles";
 import type { SignedInUser } from "./provision";
 
 const { brands, conversations, editorJobs, campaigns, mediaObjects, memberPhoneBrands, memberPhones, workspaceInvites, workspaceMembers, workspaces } = schema;
@@ -77,12 +78,12 @@ async function removeFromDatabase(userId: string, name: string, now: Date): Prom
 
     const toDelete: string[] = [];
     for (const m of mine) {
-      if (m.role !== "owner") continue;
+      if (normalizeRole(m.role) !== "organization_admin") continue;
       const others = await tx
         .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
         .from(workspaceMembers)
         .where(and(eq(workspaceMembers.workspaceId, m.workspaceId), sql`${workspaceMembers.userId} <> ${userId}`));
-      if (others.some((o) => o.role === "owner")) continue; // someone else still owns it: they just leave
+      if (others.some((o) => normalizeRole(o.role) === "organization_admin")) continue; // someone else still owns it: they just leave
       if (others.length > 0) {
         throw new MemberError(409, `${name} is the only owner of ${m.workspaceName}, which other people still use. Make someone else an owner or remove them first, or keep this account disabled.`);
       }

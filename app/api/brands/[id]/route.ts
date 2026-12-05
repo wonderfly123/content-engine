@@ -86,7 +86,7 @@ export const PATCH = guard(async (
   }
   const access = await requireBrand(idParse.data);
   const ownerOnly = parsed.data.name !== undefined || parsed.data.slug !== undefined || parsed.data.status !== undefined;
-  if (ownerOnly && access.role !== "owner") throw new AccessError(403, OWNER_ONLY);
+  if (ownerOnly && access.role !== "organization_admin") throw new AccessError(403, OWNER_ONLY);
 
   try {
     const [prev] = await db

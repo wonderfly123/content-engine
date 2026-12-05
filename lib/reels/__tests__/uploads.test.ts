@@ -41,7 +41,7 @@ let b: Seeded;
 const accessOf = (s: Seeded): BrandAccess => ({ workspaceId: s.workspaceId, brandId: s.brandId, userId: s.user.userId });
 const scopeOf = (s: Seeded) => ({ workspaceId: s.workspaceId, brandId: s.brandId, slug: s.slug });
 const details = (over: Partial<StartUploadInput> = {}): StartUploadInput => ({ title: "Beach setup", seconds: 24, sizeBytes: 5000, mode: "music", caption: "Sunny", job: "alpha-2026-12-01-beach", cutId: "cut-a", ...over });
-const ctxOf = (s: Seeded): ToolContext => ({ user: s.user, workspaceId: s.workspaceId, role: "owner", level: "write", brand: { id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "owner" } });
+const ctxOf = (s: Seeded): ToolContext => ({ user: s.user, workspaceId: s.workspaceId, role: "organization_admin", level: "write", brand: { id: s.brandId, slug: s.slug, name: "x", workspaceId: s.workspaceId, role: "organization_admin" } });
 const rowOf = async (id: string) => (await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, id)))[0];
 const upload = async (s: Seeded, over: Partial<StartUploadInput> = {}) => {
   const started = await startUpload(accessOf(s), details(over));

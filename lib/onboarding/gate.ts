@@ -18,7 +18,7 @@ export async function onboardingRedirect(): Promise<string | null> {
       ? await db.select({ status: schema.brands.status, settingsJson: schema.brands.settingsJson }).from(schema.brands).where(inArray(schema.brands.id, ids))
       : [];
     // Only someone who owns a workspace can add a brand; staff are never sent to onboarding.
-    return needsOnboarding({ isPlatformAdmin: false, hasWorkspace: memberships.some((m) => m.role === "owner"), brands: rows }) ? "/onboarding" : null;
+    return needsOnboarding({ isPlatformAdmin: false, hasWorkspace: memberships.some((m) => m.role === "organization_admin"), brands: rows }) ? "/onboarding" : null;
   } catch {
     return null;
   }

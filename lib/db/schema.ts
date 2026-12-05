@@ -110,7 +110,7 @@ export const workspaceMembers = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     /** Supabase auth user id (auth.users.id; the foreign key lives in the database). */
     userId: uuid("user_id").notNull(),
-    role: workspaceRoleEnum().notNull().default("owner"),
+    role: workspaceRoleEnum().notNull().default("organization_admin"),
     /**
      * The brands of this workspace the member may reach; null means every brand. Owners are always
      * null. Enforced in lib/auth/workspace.ts (People in Settings sets it).
@@ -125,7 +125,7 @@ export const workspaceMembers = pgTable(
 );
 
 /**
- * An invitation to join a workspace as staff, for someone who has not signed in yet (lib/auth/invites.ts).
+ * An invitation to join a workspace with a role (default editor), for someone who has not signed in yet (lib/auth/invites.ts).
  * The email (lowercased) is the key: when that address signs in with a verified email, the invite is accepted.
  * At most one open invite (neither accepted nor revoked) per workspace and email.
  */
@@ -140,7 +140,9 @@ export const workspaceInvites = pgTable(
     email: text().notNull(),
     /** The brands the person will reach; null means every brand. */
     brandIds: uuid("brand_ids").array(),
-    /** Supabase auth user id of the owner who invited them. */
+    /** The role the person joins with when they accept. */
+    role: workspaceRoleEnum().notNull().default("editor"),
+    /** Supabase auth user id of the organization admin who invited them. */
     invitedBy: uuid("invited_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     /** When the invitation email was last sent (or attempted); resending waits a minute from here. */

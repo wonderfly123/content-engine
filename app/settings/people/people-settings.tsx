@@ -9,11 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BrandAccessDialog, type BrandChoice } from "./brand-access-dialog";
 import { InvitedList, type Invite, type SendOutcome, type Unsent } from "./invited-list";
+import type { OrganizationRole } from "@/lib/auth/roles";
 
 interface Member {
   userId: string;
   email: string | null;
-  role: "owner" | "staff";
+  role: OrganizationRole;
   brandIds: string[] | null;
   createdAt: string;
   you: boolean;
@@ -134,10 +135,10 @@ export function PeopleSettings() {
                     {m.you && <span className="font-normal text-muted-foreground"> (you)</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {m.role === "owner" ? "Owner" : "Staff"} · {brandsOf(m)} · Added {added(m.createdAt)}
+                    {m.role === "organization_admin" ? "Owner" : "Staff"} · {brandsOf(m)} · Added {added(m.createdAt)}
                   </p>
                 </div>
-                {m.role === "staff" && (
+                {m.role !== "organization_admin" && (
                   <div className="flex gap-2">
                     <Button size="sm" variant="outline" onClick={() => setOpen({ kind: "edit", member: m })}>
                       Brands

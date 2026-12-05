@@ -1,0 +1,21 @@
+/** The four roles a person can hold in an organization, lowest to highest rank. */
+export const ORGANIZATION_ROLES = ["organization_admin", "brand_admin", "editor", "viewer"] as const;
+export type OrganizationRole = (typeof ORGANIZATION_ROLES)[number];
+
+const RANK: Record<OrganizationRole, number> = { viewer: 0, editor: 1, brand_admin: 2, organization_admin: 3 };
+
+export const ROLE_LABEL: Record<OrganizationRole, string> = {
+  organization_admin: "Organization admin",
+  brand_admin: "Brand admin",
+  editor: "Editor",
+  viewer: "Viewer",
+};
+
+/** Rows written before the rename still say owner / staff. */
+export function normalizeRole(stored: string): OrganizationRole {
+  if (stored === "owner") return "organization_admin";
+  if (stored === "staff") return "editor";
+  return (ORGANIZATION_ROLES as readonly string[]).includes(stored) ? (stored as OrganizationRole) : "viewer";
+}
+
+export const atLeast = (role: OrganizationRole, min: OrganizationRole): boolean => RANK[role] >= RANK[min];

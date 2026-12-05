@@ -88,12 +88,12 @@ describe("approve", () => {
     const res = await call("PATCH", { id: WAITING, action: "approve", role: "user", placement: { kind: "workspace", workspaceId, brandIds: null } });
     expect(res.status).toBe(200);
     expect(state.users.get(WAITING)!.app_metadata).toMatchObject({ ce_role: "user", ce_status: "active" });
-    expect((await db.execute(sql`select role from workspace_members where user_id = ${WAITING}`)).rows).toEqual([{ role: "staff" }]);
+    expect((await db.execute(sql`select role from workspace_members where user_id = ${WAITING}`)).rows).toEqual([{ role: "editor" }]);
     expect(res.body.users!.find((u) => u.id === WAITING)!.status).toBe("active");
   });
   it("gives a new customer their own workspace", async () => {
     expect((await call("PATCH", { id: WAITING, action: "approve", role: "user", placement: { kind: "own" } })).status).toBe(200);
-    expect((await db.execute(sql`select role from workspace_members where user_id = ${WAITING}`)).rows).toEqual([{ role: "owner" }]);
+    expect((await db.execute(sql`select role from workspace_members where user_id = ${WAITING}`)).rows).toEqual([{ role: "organization_admin" }]);
   });
   it("answers 400 to an approve without a role or placement, and changes nothing", async () => {
     expect((await call("PATCH", { id: WAITING, action: "approve" })).status).toBe(400);

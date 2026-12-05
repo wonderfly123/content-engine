@@ -92,7 +92,7 @@ describe("adding someone", () => {
     const res = await call(MEMBERS, "POST", { body: { email: "Partner@Example.test", role: "staff", brandIds: [secondBrandId] } });
     expect(res.status).toBe(201);
     expect(res.body.result).toBe("added");
-    expect(await membership(PARTNER)).toMatchObject({ role: "staff", brandIds: [secondBrandId] });
+    expect(await membership(PARTNER)).toMatchObject({ role: "editor", brandIds: [secondBrandId] });
     // Someone with an account gets no invitation and no email.
     expect(state.mails).toEqual([]);
     expect(await db.select().from(schema.workspaceInvites)).toEqual([]);
@@ -108,7 +108,7 @@ describe("adding someone", () => {
   it("can give every brand", async () => {
     as(owner.user);
     expect((await call(MEMBERS, "POST", { body: { email: "partner@example.test", role: "staff", brandIds: null } })).status).toBe(201);
-    expect(await membership(PARTNER)).toMatchObject({ role: "staff", brandIds: null });
+    expect(await membership(PARTNER)).toMatchObject({ role: "editor", brandIds: null });
   });
 
   it("refuses: no brand picked, another workspace's brand, someone already in, an owner role", async () => {
@@ -228,7 +228,7 @@ describe("inviting someone who has never signed in", () => {
     const { acceptInvitesFor } = await import("@/lib/auth/invites");
     const joined = await acceptInvitesFor({ id: PARTNER, email: "Newcomer@example.test", identities: [{ provider: "google" }] });
     expect(joined).toEqual([{ workspaceId: owner.workspaceId }]);
-    expect(await membership(PARTNER)).toMatchObject({ role: "staff", brandIds: [secondBrandId] });
+    expect(await membership(PARTNER)).toMatchObject({ role: "editor", brandIds: [secondBrandId] });
     as(partner);
     expect((await call("app/api/assets/route.ts", "GET", { query: { brandId: secondBrandId } })).status).toBe(200);
     expect((await call("app/api/assets/route.ts", "GET", { query: { brandId: owner.brandId } })).status).toBe(404);
@@ -249,8 +249,8 @@ describe("changing and removing", () => {
     expect(res.status).toBe(200);
     const members = res.body.members as Array<{ userId: string; role: string; brandIds: string[] | null; email: string | null; you: boolean }>;
     expect(members.map((m) => [m.userId, m.role, m.you])).toEqual([
-      [OWNER, "owner", true],
-      [PARTNER, "staff", false],
+      [OWNER, "organization_admin", true],
+      [PARTNER, "editor", false],
     ]);
     expect(members[1].brandIds).toHaveLength(1);
     expect(members[1].email).toBe("partner@example.test");

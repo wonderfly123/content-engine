@@ -3,23 +3,28 @@
  *
  * Rule: a signed-in, active user reaches a brand only through a `workspace_members` row for the
  * workspace that owns it, and, when that row carries a brand list (`brand_ids`), only the brands on
- * it. A brand outside the list answers 404, the same as a brand of another workspace. Owners always
- * reach every brand. Being platform admin grants nothing here; it only opens Admin.
+ * it. A brand outside the list answers 404, the same as a brand of another workspace. Organization
+ * admins always reach every brand. Being platform admin grants nothing here; it only opens Admin.
+ *
+ * Roles (lib/auth/roles.ts), lowest first: viewer, editor, brand_admin, organization_admin. Rows written
+ * before the rename say owner / staff and read as organization_admin / editor. A viewer may look and
+ * download but not change anything: the rule is applied here, centrally (see `guard` and `refuseViewerWrite`).
  *
  * `visibleBrandIds` is the one answer to "which brands may this caller see"; every list that spans
- * brands goes through it (via `listBrandIds`). Workspace-level settings use `requireOwner`.
+ * brands goes through it (via `listBrandIds`). Organization-level settings use `requireOrganizationAdmin`.
  *
  * Every API route is wrapped in `guard(...)` and calls one of the `require*` functions before it
  * reads or writes anything; server actions and pages use the `try*` forms. A brand or record the
  * caller cannot reach answers 404, the same as one that does not exist.
  * `lib/auth/__tests__/route-coverage.test.ts` fails when a route or action skips this.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { and, asc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/lib/db";
-import type { WorkspaceRole } from "@/lib/db/enums";
 import type { Access } from "./access";
+import { atLeast, normalizeRole, type OrganizationRole } from "./roles";
 import { getAccess } from "./session";
 
 export class AccessError extends Error {
@@ -37,13 +42,33 @@ const notFound = () => new AccessError(404, "Not found.");
 
 export interface Membership {
   workspaceId: string;
-  role: WorkspaceRole;
-  /** The brands of the workspace this member may reach; null means every brand (owners are always null). */
+  /** Always one of the four roles: old owner / staff rows are already translated. */
+  role: OrganizationRole;
+  /** The brands of the workspace this member may reach; null means every brand (organization admins are always null). */
   brandIds: string[] | null;
 }
 
-/** The answer to a staff member who tries a workspace owner's action. */
-export const OWNER_ONLY = "Only the workspace owner can change this.";
+export const ORGANIZATION_ADMIN_ONLY = "Only an organization admin can change this.";
+export const BRAND_ADMIN_ONLY = "Only a brand admin can change this.";
+export const VIEWER_READ_ONLY = "Viewers can look and download, not change things.";
+/** @deprecated Use ORGANIZATION_ADMIN_ONLY. Removed in the next task, once nothing imports it. */
+export const OWNER_ONLY = ORGANIZATION_ADMIN_ONLY;
+
+/** What the running request is, for the Viewer write rule. Set by `guard`; absent in pages and server actions. */
+const requestContext = new AsyncLocalStorage<{ method: string; viewerMayPost: boolean }>();
+
+/**
+ * A viewer's request may not change anything. Inside `guard` the request method decides: GET and HEAD
+ * pass, everything else is refused unless the route opted out with `viewerMayPost`. Outside `guard` there
+ * is no method (pages read); server actions use the `try*Write` helpers instead.
+ */
+function refuseViewerWrite(role: OrganizationRole): void {
+  if (role !== "viewer") return;
+  const ctx = requestContext.getStore();
+  if (!ctx || ctx.viewerMayPost) return;
+  if (ctx.method === "GET" || ctx.method === "HEAD") return;
+  throw new AccessError(403, VIEWER_READ_ONLY);
+}
 
 /** Whether a membership reaches this brand of its workspace. */
 export function membershipReaches(m: Pick<Membership, "brandIds">, brandId: string | null | undefined): boolean {
@@ -86,12 +111,13 @@ export async function requireUser(): Promise<Access> {
 
 /** The caller's workspaces (active ones only), oldest membership first. */
 export async function listMemberships(userId: string): Promise<Membership[]> {
-  return db
+  const rows = await db
     .select({ workspaceId: schema.workspaceMembers.workspaceId, role: schema.workspaceMembers.role, brandIds: schema.workspaceMembers.brandIds })
     .from(schema.workspaceMembers)
     .innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.workspaceMembers.workspaceId))
     .where(and(eq(schema.workspaceMembers.userId, userId), eq(schema.workspaces.status, "active")))
     .orderBy(asc(schema.workspaceMembers.createdAt));
+  return rows.map((r) => ({ ...r, role: normalizeRole(r.role) }));
 }
 
 /**
@@ -103,15 +129,19 @@ export async function requireWorkspace(): Promise<WorkspaceAccess> {
   const user = await requireUser();
   const [first] = await listMemberships(user.userId);
   if (!first) throw new AccessError(403, "You are not a member of a workspace.");
+  refuseViewerWrite(first.role);
   return { user, ...first };
 }
 
-/** The caller's home workspace, where they must be the owner (403 for staff): workspace-level settings, people, new brands. */
-export async function requireOwner(): Promise<WorkspaceAccess> {
+/** The caller's home workspace, where they must be an organization admin (403 otherwise): organization settings, people, new brands. */
+export async function requireOrganizationAdmin(): Promise<WorkspaceAccess> {
   const access = await requireWorkspace();
-  if (access.role !== "owner") throw new AccessError(403, OWNER_ONLY);
+  if (!atLeast(access.role, "organization_admin")) throw new AccessError(403, ORGANIZATION_ADMIN_ONLY);
   return access;
 }
+
+/** @deprecated Use requireOrganizationAdmin. */
+export const requireOwner = requireOrganizationAdmin;
 
 async function findBrand(user: Access, match: ReturnType<typeof eq>): Promise<BrandAccess> {
   const [row] = await db
@@ -130,7 +160,9 @@ async function findBrand(user: Access, match: ReturnType<typeof eq>): Promise<Br
     .orderBy(asc(schema.workspaceMembers.createdAt))
     .limit(1);
   if (!row) throw notFound();
-  return { user, ...row };
+  const role = normalizeRole(row.role);
+  refuseViewerWrite(role);
+  return { user, ...row, role };
 }
 
 /** The caller's access to one brand, by id. Throws 404 when it is not theirs. */
@@ -140,10 +172,17 @@ export async function requireBrand(brandId: unknown): Promise<BrandAccess> {
   return findBrand(user, eq(schema.brands.id, brandId));
 }
 
-/** `requireBrand`, and the caller must be the owner of the brand's workspace (403 for staff). */
+/** `requireBrand`, and the caller must be a brand admin or above for this brand (403 for editors and viewers). */
+export async function requireBrandAdmin(brandId: unknown): Promise<BrandAccess> {
+  const access = await requireBrand(brandId);
+  if (!atLeast(access.role, "brand_admin")) throw new AccessError(403, BRAND_ADMIN_ONLY);
+  return access;
+}
+
+/** @deprecated Use requireBrandAdmin or requireOrganizationAdmin. Kept as the organization-admin check it always was. */
 export async function requireBrandOwner(brandId: unknown): Promise<BrandAccess> {
   const access = await requireBrand(brandId);
-  if (access.role !== "owner") throw new AccessError(403, OWNER_ONLY);
+  if (!atLeast(access.role, "organization_admin")) throw new AccessError(403, ORGANIZATION_ADMIN_ONLY);
   return access;
 }
 
@@ -224,13 +263,41 @@ export const tryOwned = (table: BrandOwnedTable, id: unknown): Promise<BrandAcce
 /** `requireWorkspace` for server actions and pages: null instead of throwing. */
 export const tryWorkspace = (): Promise<WorkspaceAccess | null> => orNull(() => requireWorkspace());
 
-/** `requireOwner` for server actions and pages: null instead of throwing (not signed in, or not the owner). */
-export const tryOwner = (): Promise<WorkspaceAccess | null> => orNull(() => requireOwner());
+/** `requireOrganizationAdmin` for server actions and pages: null instead of throwing (not signed in, or not an organization admin). */
+export const tryOrganizationAdmin = (): Promise<WorkspaceAccess | null> => orNull(() => requireOrganizationAdmin());
 
-/** Wraps a route handler so a failed access check becomes its 401 / 403 / 404 response. */
-export function guard<A extends unknown[]>(handler: (...args: A) => Promise<Response> | Response): (...args: A) => Promise<Response> {
+/** @deprecated Use tryOrganizationAdmin. */
+export const tryOwner = tryOrganizationAdmin;
+
+/**
+ * Server actions have no request method, so a write goes through one of these: the same access as
+ * `tryBrand` / `tryOwned` / `tryWorkspace`, and null for a viewer.
+ */
+async function writable<T extends { role: OrganizationRole }>(access: Promise<T>): Promise<T> {
+  const found = await access;
+  if (found.role === "viewer") throw new AccessError(403, VIEWER_READ_ONLY);
+  return found;
+}
+export const tryBrandWrite = (brandId: unknown): Promise<BrandAccess | null> => orNull(() => writable(requireBrand(brandId)));
+export const tryOwnedWrite = (table: BrandOwnedTable, id: unknown): Promise<BrandAccess | null> => orNull(() => writable(requireOwned(table, id)));
+export const tryWorkspaceWrite = (): Promise<WorkspaceAccess | null> => orNull(() => writable(requireWorkspace()));
+
+export interface GuardOptions {
+  /** A POST that only reads (a search, a signed download link): a viewer may call it. */
+  viewerMayPost?: boolean;
+}
+
+/**
+ * Wraps a route handler so a failed access check becomes its 401 / 403 / 404 response. When the
+ * handler's first argument is a `Request`, its method is what the Viewer write rule looks at.
+ */
+export function guard<A extends unknown[]>(handler: (...args: A) => Promise<Response> | Response, options: GuardOptions = {}): (...args: A) => Promise<Response> {
   return async (...args: A) => {
     try {
+      const first = args[0];
+      if (first instanceof Request) {
+        return await requestContext.run({ method: first.method.toUpperCase(), viewerMayPost: options.viewerMayPost === true }, async () => handler(...args));
+      }
       return await handler(...args);
     } catch (err) {
       if (err instanceof AccessError) return NextResponse.json({ error: err.message }, { status: err.status });

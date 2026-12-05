@@ -19,7 +19,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const answer = async (brandId: string, role: string) => {
   const [row] = await db.select({ settings: schema.brands.settingsJson }).from(schema.brands).where(eq(schema.brands.id, brandId)).limit(1);
-  return NextResponse.json({ enabled: chatsEnabled(row?.settings), canEdit: role === "owner" });
+  return NextResponse.json({ enabled: chatsEnabled(row?.settings), canEdit: role === "organization_admin" });
 };
 
 export const GET = guard(async (_req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
@@ -31,7 +31,7 @@ const bodySchema = z.object({ enabled: z.boolean() });
 
 export const PATCH = guard(async (req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
   const access = await requireBrand((await params).id);
-  if (access.role !== "owner") throw new AccessError(403, "Only the workspace owner can change this.");
+  if (access.role !== "organization_admin") throw new AccessError(403, "Only the workspace owner can change this.");
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Say whether Chats is on or off." }, { status: 400 });
   await db

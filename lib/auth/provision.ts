@@ -50,7 +50,7 @@ export async function ensureWorkspace(user: SignedInUser): Promise<boolean> {
       .limit(1);
     if (existing) return false;
     const [workspace] = await tx.insert(schema.workspaces).values({ name: workspaceName(user) }).returning({ id: schema.workspaces.id });
-    await tx.insert(schema.workspaceMembers).values({ workspaceId: workspace.id, userId: user.id, role: "owner" });
+    await tx.insert(schema.workspaceMembers).values({ workspaceId: workspace.id, userId: user.id, role: "organization_admin" });
     return true;
   });
 }

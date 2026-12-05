@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   user: { userId: "u1", email: "a@example.com", role: "user", status: "active" } as Record<string, unknown> | null,
-  memberships: [{ workspaceId: "w1", role: "owner" }] as unknown[],
+  memberships: [{ workspaceId: "w1", role: "organization_admin" }] as unknown[],
   brands: [] as unknown[],
 }));
 
@@ -29,7 +29,7 @@ import { onboardingRedirect } from "../gate";
 
 beforeEach(() => {
   state.user = { userId: "u1", email: "a@example.com", role: "user", status: "active" };
-  state.memberships = [{ workspaceId: "w1", role: "owner" }];
+  state.memberships = [{ workspaceId: "w1", role: "organization_admin" }];
   state.brands = [];
 });
 

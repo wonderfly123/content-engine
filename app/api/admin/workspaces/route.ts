@@ -7,6 +7,7 @@ import { db, schema } from "@/lib/db";
 import { workspaceStatusValues } from "@/lib/db/enums";
 import { mcpAccessPatchSchema, parseMcpAccess, type McpAccess } from "@/lib/mcp/access";
 import { setMcpAccess } from "@/lib/mcp/access-store";
+import { normalizeRole, type OrganizationRole } from "@/lib/auth/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export interface AdminWorkspace {
   name: string;
   status: "active" | "disabled";
   createdAt: string;
-  members: Array<{ email: string; role: "owner" | "staff" }>;
+  members: Array<{ email: string; role: OrganizationRole }>;
   brands: number;
   /** The brands that can be handed out (not archived), for the brand picker when approving someone into this workspace. */
   brandList: Array<{ id: string; name: string }>;
@@ -93,7 +94,7 @@ async function listAll(youId: string): Promise<AdminWorkspace[]> {
         name: w.name,
         status: w.status,
         createdAt: w.createdAt.toISOString(),
-        members: mine.map((m) => ({ email: emails.get(m.userId) ?? "(unknown)", role: m.role })),
+        members: mine.map((m) => ({ email: emails.get(m.userId) ?? "(unknown)", role: normalizeRole(m.role) })),
         brands: brandCounts.find((b) => b.workspaceId === w.id)?.n ?? 0,
         brandList: brandNames.filter((b) => b.workspaceId === w.id).map((b) => ({ id: b.id, name: b.name })),
         storageBytes: Number(storage.find((s) => s.workspaceId === w.id)?.bytes ?? 0) + Number(media.find((m) => m.workspaceId === w.id)?.bytes ?? 0),

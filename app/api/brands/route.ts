@@ -44,7 +44,7 @@ export const GET = guard(async () => {
       .orderBy(desc(brands.updatedAt));
     // Only the Chats switch leaves with the list, never the rest of the settings.
     return NextResponse.json({
-      brands: rows.map(({ settings, workspaceId, ...row }) => ({ ...row, chatsEnabled: chatsEnabled(settings), role: roleIn.get(workspaceId) ?? "staff" })),
+      brands: rows.map(({ settings, workspaceId, ...row }) => ({ ...row, chatsEnabled: chatsEnabled(settings), role: roleIn.get(workspaceId) ?? "editor" })),
       role,
     });
   } catch (err) {

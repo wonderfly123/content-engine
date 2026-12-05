@@ -119,7 +119,7 @@ export async function saveReview(brandId: string, input: ReviewInput): Promise<F
     .from(brands)
     .where(eq(brands.id, access.brandId));
   if (!brand) return fail("Brand not found");
-  if (access.role !== "owner" && parsed.data.name !== brand.name) return fail("Only the workspace owner can rename a brand.");
+  if (access.role !== "organization_admin" && parsed.data.name !== brand.name) return fail("Only the workspace owner can rename a brand.");
 
   const d = parsed.data;
   const persona: Persona = { ...brand.personaJson, mission: d.whatTheyDo, audienceSummary: d.whoItsFor };
@@ -159,7 +159,7 @@ export async function finishSetup(brandId: string): Promise<FlowResult> {
   const access = await tryBrand(brandId);
   if (!access) return fail("Brand not found");
   // Putting a brand live is the workspace owner's.
-  if (access.role !== "owner") return fail("Only the workspace owner can change this.");
+  if (access.role !== "organization_admin") return fail("Only the workspace owner can change this.");
   const [brand] = await db.select({ status: brands.status, description: brands.description }).from(brands).where(eq(brands.id, access.brandId));
   if (!brand) return fail("Brand not found");
   if (!brand.description.trim()) return fail("Finish the earlier steps first.");

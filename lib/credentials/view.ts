@@ -50,5 +50,5 @@ export async function connectionsForCaller(): Promise<ConnectionView | null> {
     if (i.connected && i.status === "failing") needsAttention.push({ provider: i.provider, name: i.name, reason: "failing" });
     else if (!i.connected && i.required && !(coveredByPlatform && i.provider === "anthropic")) needsAttention.push({ provider: i.provider, name: i.name, reason: "missing" });
   }
-  return { canEdit: access.role === "owner", items, needsAttention, coveredByPlatform };
+  return { canEdit: access.role === "organization_admin", items, needsAttention, coveredByPlatform };
 }

@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import type { OrganizationRole } from "@/lib/auth/roles";
 
 interface BrandSwitcherProps {
   collapsed?: boolean;
@@ -30,13 +31,13 @@ interface ApiBrandRow {
   slug: string;
   status: "draft" | "active" | "archived";
   chatsEnabled?: boolean;
-  role?: "owner" | "staff";
+  role?: OrganizationRole;
 }
 
 interface ApiBrands {
   brands: ApiBrandRow[];
   /** The caller's role in their own workspace. */
-  role: "owner" | "staff" | null;
+  role: OrganizationRole | null;
 }
 
 async function fetchBrands(): Promise<ApiBrands> {
@@ -129,7 +130,7 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
             )}
           </DropdownMenuItem>
         ))}
-        {workspaceRole === "owner" && (
+        {workspaceRole === "organization_admin" && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={handleAddBrand}>

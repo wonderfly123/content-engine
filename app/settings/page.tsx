@@ -74,7 +74,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
   // Owner-only settings are hidden from staff (the server refuses them either way): the brand's
   // workspace decides for brand settings, the caller's own workspace for People.
-  const brandOwner = activeBrand ? (await tryBrand(activeBrand.id).catch(() => null))?.role === "owner" : false;
+  const brandOwner = activeBrand ? (await tryBrand(activeBrand.id).catch(() => null))?.role === "organization_admin" : false;
   const homeOwner = Boolean(await tryOwner().catch(() => null));
   const workspace = await tryWorkspace().catch(() => null);
   const signedIn = Boolean(workspace);
