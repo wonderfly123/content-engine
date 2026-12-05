@@ -16,7 +16,7 @@ import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
 import { callRoute, ROOT } from "./separation/call";
 import { ACTION_ATTACKS, ROUTE_ATTACKS } from "./separation/index";
-import { seedCloudReelCut, seedEditorJob, seedReelCut, seedRestrictedStaff, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
+import { seedCloudReelCut, seedEditorJob, seedReelCut, seedRestrictedStaff, seedStyleVersion, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
 
 const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
@@ -58,7 +58,7 @@ const as = (who: Access | null) => {
 
 /** The victim brand's strings. The workspace id is shared with the partner's allowed brand, so it is not one. */
 const needles = () => victimStrings(victim).filter((n) => n !== victim.workspaceId);
-const leaks = (text: string) => needles().filter((n) => text.includes(n));
+const leaks = (text: string, sent = "") => needles().filter((n) => text.includes(n) && !sent.includes(n));
 
 async function victimRows(): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
@@ -84,6 +84,8 @@ async function setUp(home: "own workspace" | "staff only"): Promise<void> {
   await seedReelCut(db, victim, "VICTIMDATA");
   await seedCloudReelCut(db, partnerOwn, "Partner");
   await seedCloudReelCut(db, victim, "VICTIMDATA");
+  await seedStyleVersion(db, partnerOwn, "Partner");
+  await seedStyleVersion(db, victim, "VICTIMDATA");
   if (home === "staff only") {
     await db.delete(schema.workspaceMembers).where(eq(schema.workspaceMembers.workspaceId, partnerOwn.workspaceId));
   }
@@ -102,7 +104,7 @@ describe.each(["own workspace", "staff only"] as const)("a partner limited to on
     const res = await callRoute(attack.route, attack.method, request);
     const text = await res.text();
     if (!attack.attackerMayPass) expect(REFUSED, `partner got ${res.status}: ${text.slice(0, 300)}`).toContain(res.status);
-    expect(leaks(text)).toEqual([]);
+    expect(leaks(text, attack.echoesRequestIds ? JSON.stringify(request) : "")).toEqual([]);
     expect(await victimRows()).toEqual(before);
   });
 

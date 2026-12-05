@@ -17,7 +17,7 @@ import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
 import { callRoute } from "./separation/call";
 import { ACTION_ATTACKS, ROUTE_ATTACKS } from "./separation/index";
-import { seedCloudReelCut, seedEditorJob, seedInvite, seedReelCut, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
+import { seedCloudReelCut, seedEditorJob, seedInvite, seedReelCut, seedStyleVersion, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
 
 const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
@@ -84,8 +84,8 @@ async function victimRows(): Promise<Record<string, string[]>> {
   return out;
 }
 
-function leaks(text: string): string[] {
-  return victimStrings(victim).filter((needle) => text.includes(needle));
+function leaks(text: string, sent = ""): string[] {
+  return victimStrings(victim).filter((needle) => text.includes(needle) && !sent.includes(needle));
 }
 
 beforeEach(async () => {
@@ -105,6 +105,8 @@ beforeEach(async () => {
   await seedReelCut(db, victim, "VICTIMDATA");
   await seedCloudReelCut(db, attacker, "Attacker");
   await seedCloudReelCut(db, victim, "VICTIMDATA");
+  await seedStyleVersion(db, attacker, "Attacker");
+  await seedStyleVersion(db, victim, "VICTIMDATA");
 });
 
 describe("coverage", () => {
@@ -170,7 +172,7 @@ describe("one workspace against another: routes", () => {
     const refused = await callRoute(attack.route, attack.method, request);
     const text = await refused.text();
     if (!attack.attackerMayPass) expect(REFUSED, `attacker got ${refused.status}: ${text.slice(0, 300)}`).toContain(refused.status);
-    expect(leaks(text)).toEqual([]);
+    expect(leaks(text, attack.echoesRequestIds ? JSON.stringify(request) : "")).toEqual([]);
     expect(await victimRows()).toEqual(before);
 
     as(null);
