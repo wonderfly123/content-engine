@@ -1,5 +1,5 @@
 /**
- * Deleting a person for good (Admin > People). Two steps on purpose: they must be Disabled first.
+ * Deleting a person for good (Support > All people). Two steps on purpose: they must be Disabled first.
  *
  * What goes, in this order:
  *  1. Workspaces they alone own. An empty one (no brands, no uploads, conversations or edits) is

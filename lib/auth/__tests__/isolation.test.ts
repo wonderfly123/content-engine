@@ -14,7 +14,7 @@
  *
  * Routes the suite attacks only with a forged or missing key (upload links under /api/u, watch links under
  * /api/w, worker callbacks under /api/media and /api/editor, the connector /api/mcp, the Salesmsg webhook) and
- * the Nekter Support routes under /api/admin count as attacked: their attacks must be refused for a signed-in
+ * the Nekter Support routes under /api/support count as attacked: their attacks must be refused for a signed-in
  * member, and they are listed with their reason in those files.
  */
 import { readdirSync, readFileSync } from "node:fs";

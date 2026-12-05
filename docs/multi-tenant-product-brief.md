@@ -31,7 +31,7 @@ Checked on 2026-11-14 by reading the code and querying the database read-only. V
 - There is no table linking a signed-in user to a brand. Nothing records who owns what.
 
 **Access**
-- `lib/auth/access.ts`: role (`admin` or `user`) and status (`pending`, `active`, `disabled`) live in each user's Supabase `app_metadata` under `ce_role` and `ce_status`.
+- `lib/auth/access.ts`: role (`support` or `user`; stored `admin` still reads as `support`) and status (`pending`, `active`, `disabled`) live in each user's Supabase `app_metadata` under `ce_role` and `ce_status`.
 - `app/auth/callback/route.ts`: the first account to sign in becomes the active admin. Everyone after that is `pending` until approved in Admin.
 - `middleware.ts` applies `decideAccess` to every request. It decides whether you may use the app, not which brand you may see.
 - API routes take `brandId` from the request and filter by it (for example `app/api/assets/route.ts`). A search for `getAccess` found it used only in `lib/auth/session.ts`, `lib/publishing/meta.ts`, `lib/publishing/meta-graph.ts` and `app/pending/page.tsx`, so the routes appear not to check that the caller owns the brand they ask for. Confirm this route by route; it is the heart of the separation work.

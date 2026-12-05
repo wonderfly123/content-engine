@@ -181,7 +181,7 @@ export const connectorUsage = pgTable(
 
 /**
  * Problems a teammate's Claude Code reported through the connector's report_problem tool (setup, upload, ffmpeg,
- * a tool error it could not get past). Read by the platform admin on Admin > Problems (app/api/admin/errors).
+ * a tool error it could not get past). Read by Nekter Support on Support > Problems (app/api/support/errors).
  * Text is redacted for secrets and home folders before it is stored (lib/mcp/redact.ts). `brand_id` is null when the
  * report named no brand or one the reporter cannot reach. No foreign key on user_id, like connector_usage.
  */

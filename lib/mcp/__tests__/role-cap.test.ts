@@ -15,7 +15,7 @@ import { defineTool, registerTools, type ToolDefinition } from "../registry";
 import type { McpDeps } from "../run-tool";
 import { allTools } from "../tools";
 
-const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active" };
+const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active", flags: [] };
 
 function depsFor(role: OrganizationRole, switches: Partial<McpAccess> = {}): McpDeps {
   const brand = { id: "b1", slug: "alpha", name: "Alpha", workspaceId: "w1", role };

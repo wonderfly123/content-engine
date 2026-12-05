@@ -192,7 +192,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   return {
     styleSuggestionId: styleSuggestion.id,
     musicTrackId: track.id,
-    user: { userId, email: `${slug}@example.test`, role: "user", status: "active" },
+    user: { userId, email: `${slug}@example.test`, role: "user", status: "active", flags: [] },
     workspaceId: ws.id,
     brandId,
     slug,
@@ -321,7 +321,7 @@ export async function seedRestrictedStaff(db: TestDb, owner: Seeded, userId: str
     .values({ workspaceId: owner.workspaceId, name: "Partner allowed brand", slug: "partner-allowed", status: "active", description: "Partner allowed description" })
     .returning();
   await db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId, role: "staff", brandIds: [allowed.id] });
-  return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active" } };
+  return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active", flags: [] } };
 }
 
 /**

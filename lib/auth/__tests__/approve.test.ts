@@ -18,7 +18,7 @@ vi.mock("@/lib/db", async () => {
   return { ...actual, db: await makeTestDb() };
 });
 
-vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null, requireAdmin: async () => null }));
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null, requireSupport: async () => null }));
 
 import { approveSchema, approveUser, type ApproveAdmin } from "../approve";
 
@@ -70,9 +70,9 @@ describe("approving into an existing workspace", () => {
   });
 
   it("limits staff to the brands chosen, and can make the person an admin", async () => {
-    await approveUser({ ...toWorkspace([secondBrandId]), role: "admin" }, admin);
+    await approveUser({ ...toWorkspace([secondBrandId]), role: "support" }, admin);
     expect(await memberships(NEWBIE)).toEqual([{ workspace_id: owner.workspaceId, role: "editor", brand_ids: [secondBrandId] }]);
-    expect(store[NEWBIE]).toMatchObject({ ce_role: "admin", ce_status: "active" });
+    expect(store[NEWBIE]).toMatchObject({ ce_role: "support", ce_status: "active" });
   });
 
   it("refuses a brand that belongs to another workspace, leaving the person waiting and unplaced", async () => {
@@ -129,7 +129,7 @@ describe("retries", () => {
   });
 
   it("leaves someone who is already active exactly as they are", async () => {
-    store[NEWBIE] = { ce_role: "admin", ce_status: "active" };
+    store[NEWBIE] = { ce_role: "support", ce_status: "active" };
     expect(await approveUser(toWorkspace(null), admin)).toEqual({ changed: false });
     expect(writes).toEqual([]);
     expect(await memberships(NEWBIE)).toEqual([]);
@@ -148,7 +148,7 @@ describe("the request shape", () => {
   const id = NEWBIE;
   it("accepts a workspace placement with all brands (null) or a list, and an own placement", () => {
     expect(approveSchema.safeParse({ id, action: "approve", role: "user", placement: { kind: "workspace", workspaceId: owner?.workspaceId ?? id, brandIds: null } }).success).toBe(true);
-    expect(approveSchema.safeParse({ id, action: "approve", role: "admin", placement: { kind: "workspace", workspaceId: id, brandIds: [id] } }).success).toBe(true);
+    expect(approveSchema.safeParse({ id, action: "approve", role: "support", placement: { kind: "workspace", workspaceId: id, brandIds: [id] } }).success).toBe(true);
     expect(approveSchema.safeParse({ id, action: "approve", role: "user", placement: { kind: "own" } }).success).toBe(true);
   });
   it("rejects a missing role or placement, an unknown role, an empty brand list, and non-uuids", () => {

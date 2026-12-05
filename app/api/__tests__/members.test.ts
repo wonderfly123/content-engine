@@ -22,7 +22,7 @@ vi.mock("@/lib/db", async () => {
   const { makeTestDb } = await import("./separation/world");
   return { ...actual, db: await makeTestDb() };
 });
-vi.mock("@/lib/auth/session", () => ({ getAccess: async () => state.current, requireAdmin: async () => state.current }));
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => state.current, requireSupport: async () => state.current }));
 // Supabase auth stands in as a map of email -> user id; nothing is ever created or sent.
 vi.mock("@/lib/auth/user-lookup", () => ({
   findUserIdByEmail: async (email: string) => state.users.get(email.toLowerCase()) ?? null,
@@ -47,7 +47,7 @@ let db: TestDb;
 let owner: Seeded;
 let other: Seeded;
 let secondBrandId: string;
-const partner: Access = { userId: PARTNER, email: "partner@example.test", role: "user", status: "active" };
+const partner: Access = { userId: PARTNER, email: "partner@example.test", role: "user", status: "active", flags: [] };
 
 const as = (who: Access | null) => {
   state.current = who;

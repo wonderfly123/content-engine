@@ -1,6 +1,6 @@
 /**
  * Versions of the editor skill's markdown files (table editor_skill_versions). Platform-wide: only
- * the platform admin edits them (app/api/admin/skill), and every editor job carries the current set
+ * Nekter Support edits them (app/api/support/skill), and every editor job carries the current set
  * (lib/editor/submit.ts -> skillFiles). Saves only ever add rows; restore and reset add one too.
  */
 import { and, desc, eq } from "drizzle-orm";

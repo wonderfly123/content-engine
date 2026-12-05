@@ -133,7 +133,7 @@ async function afterApproval(input: InboundInput, thread: ConversationRow, body:
   const membership = memberships.find((m) => m.workspaceId === thread.workspaceId);
   if (!membership) return null;
   const access: ConversationAccess = {
-    user: { userId: input.userId, email: "", role: "user", status: "active" },
+    user: { userId: input.userId, email: "", role: "user", status: "active", flags: [] },
     workspaceId: thread.workspaceId,
     role: membership.role,
     conversation: thread,

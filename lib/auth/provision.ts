@@ -22,7 +22,7 @@ export interface SignedInUser {
 
 /** The slice of Supabase's admin API this needs (injected so tests need no Supabase). */
 export interface UserAdmin {
-  countActiveAdmins(): Promise<number>;
+  countActiveSupport(): Promise<number>;
   /** The person's app_metadata as stored right now (the token's copy can be older). */
   getAppMetadata(userId: string): Promise<Record<string, unknown>>;
   setAppMetadata(userId: string, appMetadata: Record<string, unknown>): Promise<void>;
@@ -71,7 +71,7 @@ async function hasMembership(userId: string): Promise<boolean> {
 
 /**
  * Gives a first-time user their role and status; anyone who already has one is left exactly as they are.
- *  - the very first account ever: admin, active;
+ *  - the very first account ever: Nekter Support, active;
  *  - everyone else (including someone with no status who already belongs to a workspace): ordinary
  *    user, active;
  *  - someone marked "waiting" (an account from the short time sign-ups waited for approval) is let in
@@ -87,11 +87,12 @@ export async function ensureAccess(user: SignedInUser, admin: UserAdmin, already
     const fresh = await admin.getAppMetadata(user.id);
     const now = storedStatus(fresh);
     if (now && now !== "waiting") return { status: now, changed: false };
-    const first = alreadyMember ? { role: "user" as const, status: "active" as const } : initialAccess(await admin.countActiveAdmins());
+    const first = alreadyMember ? { role: "user" as const, status: "active" as const } : initialAccess(await admin.countActiveSupport());
     const { [WAITING_SINCE_KEY]: _since, ce_admins_emailed_at: _emailed, ...rest } = fresh;
     void _since;
     void _emailed;
-    const role = now === "waiting" && (fresh[ROLE_KEY] === "admin" || fresh[ROLE_KEY] === "user") ? fresh[ROLE_KEY] : first.role;
+    const keptRole = fresh[ROLE_KEY] === "user" ? "user" : fresh[ROLE_KEY] === "admin" || fresh[ROLE_KEY] === "support" ? "support" : null;
+    const role = now === "waiting" && keptRole ? keptRole : first.role;
     await admin.setAppMetadata(user.id, { ...rest, [ROLE_KEY]: role, [STATUS_KEY]: first.status });
     return { status: first.status, changed: true };
   });

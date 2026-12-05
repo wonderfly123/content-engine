@@ -1,12 +1,12 @@
 /**
  * Approving someone who signed up: their platform role, and where they go. Either into an existing
- * workspace as staff, limited to some brands or all of them (a teammate), or into a workspace of
- * their own as its owner (a new customer).
+ * organization as an editor, limited to some brands or all of them (a teammate), or into a organization of
+ * their own as its Organization admin (a new customer).
  *
- * Retry-safe, and never leaves anyone active without a workspace: the placement goes first and the
+ * Retry-safe, and never leaves anyone active without an organization: the placement goes first and the
  * status flip to "active" goes last. If the first part fails the person is still waiting and the
- * admin simply presses Approve again; every step is a no-op the second time (already a member of
- * that workspace, already has one), so a retry never makes a second membership or workspace.
+ * person approving simply presses Approve again; every step is a no-op the second time (already a member of
+ * that organization, already has one), so a retry never makes a second membership or workspace.
  */
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -30,7 +30,7 @@ export type Placement = z.infer<typeof placementSchema>;
 export const approveSchema = z.object({
   id: z.string().uuid(),
   action: z.literal("approve"),
-  role: z.enum(["user", "admin"]),
+  role: z.enum(["user", "support"]),
   placement: placementSchema,
 });
 export type ApproveRequest = z.infer<typeof approveSchema>;

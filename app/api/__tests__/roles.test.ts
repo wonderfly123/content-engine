@@ -45,7 +45,7 @@ let org: Seeded;
 async function actAs(role: Role): Promise<void> {
   await db.delete(schema.workspaceMembers).where(and(eq(schema.workspaceMembers.workspaceId, org.workspaceId), eq(schema.workspaceMembers.userId, MEMBER)));
   await db.insert(schema.workspaceMembers).values({ workspaceId: org.workspaceId, userId: MEMBER, role, brandIds: null });
-  state.current = { userId: MEMBER, email: "member@example.test", role: "user", status: "active" } satisfies Access;
+  state.current = { userId: MEMBER, email: "member@example.test", role: "user", status: "active", flags: [] } satisfies Access;
 }
 
 const status = async (route: string, method: string, request: Parameters<typeof callRoute>[2] = {}) => (await callRoute(route, method, request)).status;

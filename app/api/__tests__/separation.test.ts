@@ -36,9 +36,9 @@ vi.mock("@/lib/db", async () => {
 });
 vi.mock("@/lib/auth/session", () => ({
   getAccess: async () => state.current,
-  requireAdmin: async () => {
+  requireSupport: async () => {
     const access = state.current as Access | null;
-    if (!access || access.status !== "active" || access.role !== "admin") throw new Error("Admins only.");
+    if (!access || access.status !== "active" || access.role !== "support") throw new Error("Nekter Support only.");
     return access;
   },
 }));
@@ -139,7 +139,7 @@ describe("coverage", () => {
       // requireConversation plus requireConversationMedia; their keys start with the workspace.
       "media_objects",
       // The editor skill's versions belong to the platform, not to any workspace: platform admin only
-      // (app/api/admin/skill), and every workspace's jobs run on the current set.
+      // (app/api/support/skill), and every workspace's jobs run on the current set.
       "editor_skill_versions",
       // A person's tag on an asset: it joins an asset and a person of the same brand (lib/assets/people.ts only ever makes
       // one when both belong to the brand the caller was checked against), and is reached through either of them.
@@ -151,7 +151,7 @@ describe("coverage", () => {
       // brand's own choice lives on brands.settings_json (app/api/brands/[id]/storage).
       "platform_settings",
       // Spend on the platform's Anthropic key, per workspace (lib/credentials/platform.ts): written by the server after a
-      // covered AI call, summed for the workspace's own allowance, and listed only on Admin > Platform key (admin only).
+      // covered AI call, summed for the workspace's own allowance, and listed only on Support > Platform key (Nekter Support only).
       "platform_key_usage",
     ];
     const missing = (Object.values(schema) as unknown[])

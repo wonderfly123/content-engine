@@ -2,7 +2,7 @@
  * report_problem: how a teammate's Claude Code tells Nekter that something broke (setup, an upload, ffmpeg, a tool
  * error it could not get past). It sits behind no workspace switch: a person who can do nothing else must still be
  * able to say why. It needs only a signed-in connector user with a home workspace, like whoami. The report is
- * redacted and stored in `editor_errors` for the platform admin (Admin > Problems).
+ * redacted and stored in `editor_errors` for Nekter Support (Support > Problems).
  */
 import { z } from "zod";
 import { DETAIL_MAX, PROBLEM_STAGES, SUMMARY_MAX, submitProblem } from "../problems";

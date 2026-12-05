@@ -1,5 +1,5 @@
 /**
- * Admin > Editor skill: the bundled defaults match workers/editor/skill, the editable list matches
+ * Support > Editor steps: the bundled defaults match workers/editor/skill, the editable list matches
  * the worker's, and the admin API (guard, path checks, versions that only ever add rows).
  * In-memory database; Supabase is mocked (names fall back to ids).
  */
@@ -27,8 +27,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createAdminClient: () => ({ auth: { admin: { getUserById: async (id: string) => ({ data: { user: { id, email: `${id.slice(-1)}@example.test` } } }) } } }),
 }));
 
-import { GET as filesRoute, POST as changeRoute } from "@/app/api/admin/skill/route";
-import { GET as historyRoute } from "@/app/api/admin/skill/history/route";
+import { GET as filesRoute, POST as changeRoute } from "@/app/api/support/skill/route";
+import { GET as historyRoute } from "@/app/api/support/skill/history/route";
 import { SKILL_DEFAULTS } from "@/lib/editor/skill-defaults.generated";
 import { EDITABLE_SKILL_PATHS, MAX_SKILL_FILE_BYTES } from "@/lib/editor/skill-files";
 import { currentSkillFiles } from "@/lib/editor/skill-store";
@@ -64,12 +64,12 @@ describe("bundled skill defaults", () => {
 
 let db: TestDb;
 let a: Seeded;
-const admin = (): Access => ({ ...a.user, role: "admin" });
+const admin = (): Access => ({ ...a.user, role: "support" });
 
 const post = (body: unknown) =>
-  changeRoute(new NextRequest("http://localhost/api/admin/skill", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }));
+  changeRoute(new NextRequest("http://localhost/api/support/skill", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }));
 const history = async (p: string) => {
-  const res = await historyRoute(new NextRequest(`http://localhost/api/admin/skill/history?path=${encodeURIComponent(p)}`));
+  const res = await historyRoute(new NextRequest(`http://localhost/api/support/skill/history?path=${encodeURIComponent(p)}`));
   return { status: res.status, json: (await res.json()) as { versions?: Array<{ id: string; content: string; note: string | null; createdBy: string; isDefault: boolean }> } };
 };
 const rows = () => db.select().from(schema.editorSkillVersions);

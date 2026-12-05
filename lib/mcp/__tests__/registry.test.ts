@@ -17,7 +17,7 @@ class AccessError extends Error {
   }
 }
 
-const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active" };
+const caller: Access = { userId: "u1", email: "a@b.co", role: "user", status: "active", flags: [] };
 const brandA: ResolvedBrand = { id: "b1", slug: "alpha", name: "Alpha", workspaceId: "w1", role: "organization_admin" };
 const brandB: ResolvedBrand = { id: "b2", slug: "beta", name: "Beta", workspaceId: "w2", role: "editor" };
 

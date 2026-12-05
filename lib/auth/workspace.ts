@@ -23,7 +23,7 @@ import { and, asc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/lib/db";
-import type { Access } from "./access";
+import { hasFlag, type Access } from "./access";
 import { atLeast, normalizeRole, VIEWER_READ_ONLY, type OrganizationRole } from "./roles";
 import { getAccess } from "./session";
 
@@ -232,11 +232,11 @@ export async function listBrandIds(): Promise<string[]> {
 
 /**
  * Reel jobs on this machine's disk (the local video workflow) belong to whoever runs the machine,
- * so only the platform admin may read them. Cloud jobs will carry a workspace of their own.
+ * so only a person with the `local_reels` flag may read them (see `hasFlag`). Cloud jobs carry an organization of their own.
  */
 export async function requireLocalReels(): Promise<Access> {
   const user = await requireUser();
-  if (user.role !== "admin") throw notFound();
+  if (!hasFlag(user, "local_reels")) throw notFound();
   return user;
 }
 

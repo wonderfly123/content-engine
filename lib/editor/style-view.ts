@@ -4,7 +4,7 @@
  * already checked the brand (requireBrand).
  */
 import { eq } from "drizzle-orm";
-import type { Access } from "@/lib/auth/access";
+import { hasFlag, type Access } from "@/lib/auth/access";
 import { db, schema } from "@/lib/db";
 import type { Voice } from "@/lib/db/types";
 import { namesFor } from "./skill-people";
@@ -49,6 +49,6 @@ export async function editorStyleResponse(brandId: string, me: Access): Promise<
   return {
     sections: first.map((s) => ({ ...s, updatedBy: s.updatedAt ? (s.updatedBy ? names(s.updatedBy) : SUGGESTION_AUTHOR) : null })),
     suggestions: await pendingSuggestions(brandId),
-    canEditAdvanced: me.role === "admin" && me.status === "active",
+    canEditAdvanced: hasFlag(me, "advanced_style") && me.status === "active",
   };
 }

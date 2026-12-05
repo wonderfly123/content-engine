@@ -34,8 +34,8 @@ vi.mock("@/lib/db", async () => {
 });
 vi.mock("@/lib/auth/session", () => ({
   getAccess: async () => state.current,
-  requireAdmin: async () => {
-    throw new Error("Admins only.");
+  requireSupport: async () => {
+    throw new Error("Nekter Support only.");
   },
 }));
 vi.mock("@/lib/auth/user-lookup", () => ({ findUserIdByEmail: async () => null, emailsFor: async () => new Map() }));

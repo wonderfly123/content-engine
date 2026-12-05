@@ -24,7 +24,7 @@ const count = async (table: string) => Number(((await db.execute(sql.raw(`select
 function fakeAdmin(existingAdmins: number, stored: Record<string, Record<string, unknown>> = {}) {
   const writes: Array<{ userId: string; meta: Record<string, unknown> }> = [];
   const admin: UserAdmin = {
-    countActiveAdmins: async () => existingAdmins,
+    countActiveSupport: async () => existingAdmins,
     getAppMetadata: async (userId) => ({ ...(stored[userId] ?? {}) }),
     setAppMetadata: async (userId, meta) => {
       writes.push({ userId, meta });
@@ -108,7 +108,7 @@ describe("first sign-in", () => {
   it("makes the very first account the platform admin, active, with a workspace", async () => {
     const { admin, writes } = fakeAdmin(0);
     const result = await provisionUser({ id: USER, email: "first@example.test" }, admin);
-    expect(writes[0].meta).toEqual({ ce_role: "admin", ce_status: "active" });
+    expect(writes[0].meta).toEqual({ ce_role: "support", ce_status: "active" });
     expect(result).toEqual({ refreshSession: true, isNew: true, invited: false });
     expect(await count("workspaces")).toBe(1);
   });

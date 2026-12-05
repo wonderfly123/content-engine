@@ -18,7 +18,7 @@ vi.mock("@/lib/db", async () => {
   return { ...actual, db: await makeTestDb() };
 });
 
-vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null, requireAdmin: async () => null }));
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null, requireSupport: async () => null }));
 
 import { deletePerson, deleteSchema, DISABLE_FIRST, DELETE_SELF, type DeleteAdmin } from "../delete-person";
 

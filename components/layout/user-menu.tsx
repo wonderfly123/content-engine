@@ -104,9 +104,9 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         <DropdownMenuItem asChild>
           <Link href="/settings"><Settings aria-hidden="true" />Settings</Link>
         </DropdownMenuItem>
-        {user.role === "admin" && (
+        {user.role === "support" && (
           <DropdownMenuItem asChild>
-            <Link href="/admin"><ShieldCheck aria-hidden="true" />Admin</Link>
+            <Link href="/support"><ShieldCheck aria-hidden="true" />Nekter Support</Link>
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
