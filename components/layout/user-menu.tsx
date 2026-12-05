@@ -15,7 +15,7 @@ import { accessFromClaims, type Access } from "@/lib/auth/access";
 import { createClient } from "@/lib/supabase/browser";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
-import { useIsWorkspaceOwner } from "@/lib/stores/brand-store";
+import { useIsOrganizationAdmin } from "@/lib/stores/brand-store";
 
 /** The signed-in user, for display only. Authorization happens on the server. */
 export interface CurrentUser extends Access {
@@ -59,7 +59,7 @@ const initials = (user: CurrentUser) => {
 
 /** Your name at the bottom of the sidebar; click it for the Claude connector, settings, adding a brand, admin and signing out. */
 export function UserMenu({ collapsed, user }: { collapsed: boolean; user: CurrentUser | null }) {
-  const canAddBrands = useIsWorkspaceOwner();
+  const canAddBrands = useIsOrganizationAdmin();
   if (!user) return null;
   const label = user.name ?? user.email;
   return (

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { AccessError, guard, requireOwned } from "@/lib/auth/workspace";
+import { AccessError, guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
 import { REEL_MODES } from "@/lib/reels/schedule";
 import { unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
@@ -23,12 +23,12 @@ const bodySchema = z.object({
 });
 
 /**
- * Final approval: puts the finished video on the calendar, from the local file when the cut's files are on this
+ * Final approval (a brand admin's, 403 for editors): puts the finished video on the calendar, from the local file when the cut's files are on this
  * server, otherwise from the cloud file (lib/reels/schedule-row.ts).
  */
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const body: unknown = await req.json().catch(() => null);
-  const access = await requireOwned(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
+  const access = await requireOwnedBrandAdmin(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { ref, caption, when, mode, coverAt, hook } = parsed.data;
@@ -49,7 +49,7 @@ const unscheduleSchema = z.object({ ref: z.string().uuid() });
  */
 export const DELETE = guard(async (req: NextRequest): Promise<NextResponse> => {
   const body: unknown = await req.json().catch(() => null);
-  const access = await requireOwned(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
+  const access = await requireOwnedBrandAdmin(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
   const parsed = unscheduleSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   try {

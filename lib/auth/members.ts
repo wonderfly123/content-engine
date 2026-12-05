@@ -1,7 +1,7 @@
 /**
  * People in a workspace (Settings > People): their role and which brands they reach.
  *
- * Built beside lib/auth/workspace.ts: the routes (app/api/workspace/members) call `requireOwner`
+ * Built beside lib/auth/workspace.ts: the routes (app/api/workspace/members) call `requireOrganizationAdmin`
  * first and pass its workspace here, so everything below acts inside the owner's own workspace.
  *
  * Rules, enforced here so no route can skip them:

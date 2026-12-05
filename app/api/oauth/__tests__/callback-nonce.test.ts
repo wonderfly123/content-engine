@@ -10,7 +10,7 @@ vi.hoisted(() => {
 
 vi.mock("@/lib/auth/workspace", () => ({
   guard: <A extends unknown[]>(handler: (...args: A) => unknown) => handler,
-  requireBrandOwner: async (brandId: string) => ({ brandId, role: "owner" }),
+  requireBrandAdmin: async (brandId: string) => ({ brandId, role: "brand_admin" }),
 }));
 
 const { GET } = await import("../meta/callback/route");

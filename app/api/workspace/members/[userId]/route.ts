@@ -1,6 +1,6 @@
 /**
  * /api/workspace/members/[userId]: one person in the caller's workspace (Settings > People).
- * Owner only (requireOwner: 403 for staff); someone outside the caller's workspace answers 404.
+ * Organization admin only (requireOrganizationAdmin: 403 for everyone else); someone outside the caller's workspace answers 404.
  *   PATCH  { brandIds: uuid[] | null } -> { member }   which brands they reach (null: every brand).
  *          An owner always has every brand (400).
  *   DELETE -> { ok: true }                             takes them out; never the last owner (409).
@@ -9,7 +9,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { MemberError, removeMember, setMemberBrands } from "@/lib/auth/members";
-import { AccessError, guard, requireOwner } from "@/lib/auth/workspace";
+import { AccessError, guard, requireOrganizationAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ async function target(params: Ctx["params"]): Promise<string> {
 const refused = (err: MemberError) => NextResponse.json({ error: err.message }, { status: err.status });
 
 export const PATCH = guard(async (req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
-  const owner = await requireOwner();
+  const owner = await requireOrganizationAdmin();
   const userId = await target(params);
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the form." }, { status: 400 });
@@ -44,7 +44,7 @@ export const PATCH = guard(async (req: NextRequest, { params }: Ctx): Promise<Ne
 });
 
 export const DELETE = guard(async (_req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
-  const owner = await requireOwner();
+  const owner = await requireOrganizationAdmin();
   const userId = await target(params);
   try {
     await removeMember(owner.workspaceId, userId);

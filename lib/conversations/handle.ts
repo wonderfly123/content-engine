@@ -13,7 +13,8 @@
  */
 import { createHash } from "node:crypto";
 import { CHATS_DISABLED, chatsOffBrandIds } from "@/lib/auth/chats";
-import { AccessError, listMemberships, membershipReachesRecord } from "@/lib/auth/workspace";
+import { atLeast, CANNOT_APPROVE } from "@/lib/auth/roles";
+import { AccessError, listMemberships, membershipReachesRecord, VIEWER_READ_ONLY } from "@/lib/auth/workspace";
 import { CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -139,7 +140,10 @@ async function afterApproval(input: InboundInput, thread: ConversationRow, body:
   };
   await addMessage({ conversationId: thread.id, direction: "in", channel: input.channel, body, authorUserId: input.userId, providerMessageId: input.providerMessageId });
   let reply: string;
-  if (undo) {
+  if (!atLeast(membership.role, "brand_admin")) {
+    // Scheduling and unscheduling are a brand admin's, by text and in the app alike.
+    reply = CANNOT_APPROVE;
+  } else if (undo) {
     reply = (await unscheduleCurrentCut(access)) ? `Unscheduled. ${ASK_WHEN}` : "It's already posting, so it can't be stopped now.";
   } else {
     try {
@@ -161,6 +165,8 @@ export async function handleInbound(input: InboundInput): Promise<InboundResult>
   // Only brands the sender's membership reaches (a staff member's brand list) are ever offered or reached.
   const membership = (await listMemberships(input.userId)).find((m) => m.workspaceId === input.workspaceId);
   if (!membership) throw new AccessError(404, "Not found.");
+  // A viewer looks and downloads; a message to the editor would make or change content.
+  if (membership.role === "viewer") return { conversationId: null, reply: VIEWER_READ_ONLY };
   const allowed = membership.brandIds === null ? input.allowedBrandIds : (input.allowedBrandIds ?? membership.brandIds).filter((id) => membership.brandIds!.includes(id));
   const candidates = (await activeBrands(input.workspaceId)).filter((b) => !allowed || allowed.includes(b.id));
   // Brands with Chats off are never offered, never reached and never written to (their threads are kept as they are).
@@ -260,8 +266,9 @@ export async function handleInbound(input: InboundInput): Promise<InboundResult>
   if (noteForExternal) {
     reply = EXTERNAL_NOTE_REPLY;
   } else if (decision.type === "approve") {
-    const approval = await approvePendingPreview(thread.id);
-    reply = approval.approved ? (input.channel === "sms" ? `Approved. ${ASK_WHEN}` : "Approved. Pick when it posts below the cut.") : NOTHING_TO_APPROVE;
+    // "Yes" approves the cut: a brand admin's. Anyone else is told so and nothing changes.
+    const approval = atLeast(membership.role, "brand_admin") ? await approvePendingPreview(thread.id) : null;
+    reply = !approval ? CANNOT_APPROVE : approval.approved ? (input.channel === "sms" ? `Approved. ${ASK_WHEN}` : "Approved. Pick when it posts below the cut.") : NOTHING_TO_APPROVE;
   } else {
     reply = replyFor(
       decision,

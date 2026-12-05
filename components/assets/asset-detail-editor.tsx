@@ -20,7 +20,7 @@ import { PurgeDialog } from "./purge-dialog";
 import { AssetShotFields, type ShotValues } from "./asset-shot-fields";
 import { AssetTagFields } from "./asset-tag-fields";
 import { useVocabulary } from "./use-vocabulary";
-import { useIsBrandOwner } from "@/lib/stores/brand-store";
+import { useIsBrandAdmin } from "@/lib/stores/brand-store";
 
 interface Props {
   asset: AssetRow;
@@ -39,8 +39,8 @@ export function AssetDetailEditor({ asset, onSaved }: Props) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
-  // Deleting files for good is the workspace owner's (the server refuses staff either way).
-  const canDelete = useIsBrandOwner(asset.brandId);
+  // Deleting files for good is a brand admin's (the server refuses editors either way).
+  const canDelete = useIsBrandAdmin(asset.brandId);
   const [label, setLabel] = useState(asset.label ?? "");
   const [description, setDescription] = useState(asset.description ?? "");
   const vocabulary = useVocabulary(asset.brandId);

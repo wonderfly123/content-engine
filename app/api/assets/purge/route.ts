@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { purgeAssets } from "@/lib/assets/purge";
-import { guard, requireBrandOwner } from "@/lib/auth/workspace";
+import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -21,8 +21,8 @@ const bodySchema = z.object({
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_body", details: parsed.error.flatten() }, { status: 400 });
-  // Deleting files for good is the workspace owner's (403 for staff); staff can archive.
-  const { brandId, workspaceId } = await requireBrandOwner(parsed.data.brandId);
+  // Deleting files for good is a brand admin's (403 for editors); editors can archive.
+  const { brandId, workspaceId } = await requireBrandAdmin(parsed.data.brandId);
   const result = await purgeAssets({ brandId, workspaceId, assetIds: parsed.data.assetIds });
   return NextResponse.json(result);
 });

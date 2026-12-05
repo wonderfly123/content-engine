@@ -13,7 +13,7 @@ import type { Access } from "@/lib/auth/access";
 import { AccessError, listMemberships, membershipReachesRecord, requireUser, type Membership } from "@/lib/auth/workspace";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
-import type { WorkspaceRole } from "@/lib/db/enums";
+import type { OrganizationRole } from "@/lib/auth/roles";
 import { isWorkspaceKey } from "@/lib/storage/keys";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,7 +24,7 @@ export type MediaRow = typeof schema.mediaObjects.$inferSelect;
 export interface MediaAccess {
   user: Access;
   workspaceId: string;
-  role: WorkspaceRole;
+  role: OrganizationRole;
   media: MediaRow;
 }
 

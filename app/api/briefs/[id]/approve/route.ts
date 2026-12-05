@@ -9,7 +9,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { briefs } from "@/lib/db/schema";
 import { approveBriefAndGenerateDraft } from "@/lib/pipelines/drafts";
-import { guard, requireOwned } from "@/lib/auth/workspace";
+import { guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 
@@ -23,7 +23,8 @@ export const POST = guard(async (
   if (!idSchema.safeParse(id).success) {
     return NextResponse.json({ error: "invalid_id" }, { status: 400 });
   }
-  await requireOwned(briefs, id);
+  // Approving a brief starts a draft: a brand admin's (403 for editors).
+  await requireOwnedBrandAdmin(briefs, id);
   try {
     const result = await approveBriefAndGenerateDraft(id, { actor: "user" });
     return NextResponse.json({ ok: true, ...result });

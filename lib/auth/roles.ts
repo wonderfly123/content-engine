@@ -18,4 +18,7 @@ export function normalizeRole(stored: string): OrganizationRole {
   return (ORGANIZATION_ROLES as readonly string[]).includes(stored) ? (stored as OrganizationRole) : "viewer";
 }
 
+/** What the chat answers when an editor (or viewer) says "yes" or picks a time: approving and scheduling are a brand admin's. */
+export const CANNOT_APPROVE = "Only a brand admin can approve or schedule a video. Ask one to approve it.";
+
 export const atLeast = (role: OrganizationRole, min: OrganizationRole): boolean => RANK[role] >= RANK[min];

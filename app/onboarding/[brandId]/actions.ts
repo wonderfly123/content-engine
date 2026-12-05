@@ -6,7 +6,7 @@
  *
  * Every action:
  *  - Validates input with Zod (rejects with typed error)
- *  - Checks the caller owns the brand (`tryBrand`) before any read or write;
+ *  - Checks the caller reaches the brand and may write (`tryBrandWrite`: not a viewer) before any read or write;
  *    someone else's brand answers "Brand not found", like a missing one
  *  - Filters DB writes by the checked brand id
  *  - Writes an `events` row to record the transition
@@ -17,7 +17,8 @@
 import { redirect } from "next/navigation";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
-import { tryBrand } from "@/lib/auth/workspace";
+import { atLeast } from "@/lib/auth/roles";
+import { tryBrandWrite } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
 import {
   brands,
@@ -59,12 +60,12 @@ export async function saveProfile(
     return { ok: false, error: "Validation failed", issues: flatten(parsed.error) };
   }
 
-  const access = await tryBrand(idParse.data);
+  const access = await tryBrandWrite(idParse.data);
   if (!access) return { ok: false, error: "Brand not found" };
-  if (access.role !== "organization_admin") {
-    // Renaming a brand (or changing its link) is the workspace owner's.
+  if (!atLeast(access.role, "brand_admin")) {
+    // Renaming a brand (or changing its link) is a brand admin's.
     const [current] = await db.select({ name: brands.name, slug: brands.slug }).from(brands).where(eq(brands.id, access.brandId));
-    if (!current || current.name !== parsed.data.name || current.slug !== parsed.data.slug) return { ok: false, error: "Only the workspace owner can rename a brand." };
+    if (!current || current.name !== parsed.data.name || current.slug !== parsed.data.slug) return { ok: false, error: "Only a brand admin can rename a brand." };
   }
 
   // Slug must remain unique inside the workspace. Surface a friendly error
@@ -169,7 +170,7 @@ export async function saveICPs(
     return { ok: false, error: "Validation failed", issues: flatten(parsed.error) };
   }
 
-  const access = await tryBrand(idParse.data);
+  const access = await tryBrandWrite(idParse.data);
   if (!access) return { ok: false, error: "Brand not found" };
 
   // Enforce single default; if none flagged, mark the first.

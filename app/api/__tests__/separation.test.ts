@@ -127,7 +127,7 @@ describe("coverage", () => {
       // through requireConversation (lib/conversations/access.ts); messages reach it through their
       // conversation; a member's phone belongs to the user, not to any workspace.
       "conversations", "conversation_messages", "member_phones",
-      // An invitation belongs to the workspace that sent it (Settings > People, requireOwner), and names no brand until accepted.
+      // An invitation belongs to the workspace that sent it (Settings > People, requireOrganizationAdmin), and names no brand until accepted.
       "workspace_invites",
       // What one person's connector has used of the workspace's shared Epidemic Sound account: counted per workspace and
       // user (lib/mcp/usage.ts), only ever read and written with the caller's own ids by the connector's music tools.

@@ -9,7 +9,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { guard } from "@/lib/auth/workspace";
 import { approveItem } from "@/lib/campaigns/run";
-import { requireConversation } from "@/lib/conversations/access";
+import { requireConversationBrandAdmin } from "@/lib/conversations/access";
 import { approvePendingPreview } from "@/lib/conversations/editor";
 import { NOTHING_TO_APPROVE } from "@/lib/conversations/router";
 import { addMessage } from "@/lib/conversations/store";
@@ -21,7 +21,8 @@ const bodySchema = z.object({ jobId: z.string().uuid().optional() }).nullable();
 
 export const POST = guard(async (req: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<NextResponse> => {
   const { id } = await ctx.params;
-  const access = await requireConversation(id);
+  // Approving is a brand admin's (403 for editors).
+  const access = await requireConversationBrandAdmin(id);
   const { conversation } = access;
   if (conversation.status !== "open") return NextResponse.json({ error: "This conversation is closed." }, { status: 409 });
 

@@ -51,8 +51,6 @@ export interface Membership {
 export const ORGANIZATION_ADMIN_ONLY = "Only an organization admin can change this.";
 export const BRAND_ADMIN_ONLY = "Only a brand admin can change this.";
 export const VIEWER_READ_ONLY = "Viewers can look and download, not change things.";
-/** @deprecated Use ORGANIZATION_ADMIN_ONLY. Removed in the next task, once nothing imports it. */
-export const OWNER_ONLY = ORGANIZATION_ADMIN_ONLY;
 
 /** What the running request is, for the Viewer write rule. Set by `guard`; absent in pages and server actions. */
 const requestContext = new AsyncLocalStorage<{ method: string; viewerMayPost: boolean }>();
@@ -62,7 +60,7 @@ const requestContext = new AsyncLocalStorage<{ method: string; viewerMayPost: bo
  * pass, everything else is refused unless the route opted out with `viewerMayPost`. Outside `guard` there
  * is no method (pages read); server actions use the `try*Write` helpers instead.
  */
-function refuseViewerWrite(role: OrganizationRole): void {
+export function refuseViewerWrite(role: OrganizationRole): void {
   if (role !== "viewer") return;
   const ctx = requestContext.getStore();
   if (!ctx || ctx.viewerMayPost) return;
@@ -140,9 +138,6 @@ export async function requireOrganizationAdmin(): Promise<WorkspaceAccess> {
   return access;
 }
 
-/** @deprecated Use requireOrganizationAdmin. */
-export const requireOwner = requireOrganizationAdmin;
-
 async function findBrand(user: Access, match: ReturnType<typeof eq>): Promise<BrandAccess> {
   const [row] = await db
     .select({
@@ -179,13 +174,6 @@ export async function requireBrandAdmin(brandId: unknown): Promise<BrandAccess> 
   return access;
 }
 
-/** @deprecated Use requireBrandAdmin or requireOrganizationAdmin. Kept as the organization-admin check it always was. */
-export async function requireBrandOwner(brandId: unknown): Promise<BrandAccess> {
-  const access = await requireBrand(brandId);
-  if (!atLeast(access.role, "organization_admin")) throw new AccessError(403, ORGANIZATION_ADMIN_ONLY);
-  return access;
-}
-
 /** The caller's access to one brand, by slug (slugs are only unique inside a workspace). */
 export async function requireBrandBySlug(slug: unknown): Promise<BrandAccess> {
   const user = await requireUser();
@@ -206,6 +194,13 @@ export async function requireOwned(table: BrandOwnedTable, id: unknown): Promise
   const [row] = await db.select({ brandId: table.brandId }).from(table).where(eq(table.id, id)).limit(1);
   if (!row || typeof row.brandId !== "string") throw notFound();
   return findBrand(user, eq(schema.brands.id, row.brandId));
+}
+
+/** `requireOwned`, and the caller must be a brand admin or above for the record's brand (403 for editors and viewers). */
+export async function requireOwnedBrandAdmin(table: BrandOwnedTable, id: unknown): Promise<BrandAccess> {
+  const access = await requireOwned(table, id);
+  if (!atLeast(access.role, "brand_admin")) throw new AccessError(403, BRAND_ADMIN_ONLY);
+  return access;
 }
 
 /**
@@ -265,9 +260,6 @@ export const tryWorkspace = (): Promise<WorkspaceAccess | null> => orNull(() => 
 
 /** `requireOrganizationAdmin` for server actions and pages: null instead of throwing (not signed in, or not an organization admin). */
 export const tryOrganizationAdmin = (): Promise<WorkspaceAccess | null> => orNull(() => requireOrganizationAdmin());
-
-/** @deprecated Use tryOrganizationAdmin. */
-export const tryOwner = tryOrganizationAdmin;
 
 /**
  * Server actions have no request method, so a write goes through one of these: the same access as

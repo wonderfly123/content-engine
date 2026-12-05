@@ -1,12 +1,12 @@
 /**
  * /api/workspace/members/invites/[id]: one open invitation of the caller's workspace (Settings > People).
- * Owner only (requireOwner: 403 for staff); an id that is not an open invite of this workspace answers 404.
+ * Organization admin only (requireOrganizationAdmin: 403 for everyone else); an id that is not an open invite of this workspace answers 404.
  *   DELETE -> { ok: true }   cancels it: that address no longer joins the workspace when it signs in.
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { revokeInvite } from "@/lib/auth/invites";
-import { AccessError, guard, requireOwner } from "@/lib/auth/workspace";
+import { AccessError, guard, requireOrganizationAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 export const DELETE = guard(async (_req: Request, { params }: Ctx): Promise<NextResponse> => {
-  const owner = await requireOwner();
+  const owner = await requireOrganizationAdmin();
   const id = z.string().uuid().safeParse((await params).id);
   if (!id.success) throw new AccessError(404, "Not found.");
   await revokeInvite(owner.workspaceId, id.data.toLowerCase());

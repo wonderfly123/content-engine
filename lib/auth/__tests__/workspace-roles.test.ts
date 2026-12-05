@@ -29,10 +29,6 @@ import {
   tryOwnedWrite,
   tryWorkspaceWrite,
   listMemberships,
-  OWNER_ONLY,
-  tryOwner,
-  requireOwner,
-  requireBrandOwner,
 } from "../workspace";
 
 let db: TestDb;
@@ -205,18 +201,4 @@ describe("an organization admin with no brand list reaches every brand", () => {
       expect((await requireBrand(secondBrandId)).brandId).toBe(secondBrandId);
     });
   }
-});
-
-describe("deprecated aliases keep working until Task 2", () => {
-  it("requireOwner / tryOwner / requireBrandOwner behave as the organization admin guards", async () => {
-    await actAs("owner");
-    expect(await outcome(() => requireOwner())).toBe(200);
-    expect(await tryOwner()).not.toBeNull();
-    expect(await outcome(() => requireBrandOwner(org.brandId))).toBe(200);
-    await actAs("staff");
-    expect(await outcome(() => requireOwner())).toBe(403);
-    expect(await tryOwner()).toBeNull();
-    expect(await outcome(() => requireBrandOwner(org.brandId))).toBe(403);
-    expect(typeof OWNER_ONLY).toBe("string");
-  });
 });

@@ -9,7 +9,7 @@
  * The verified email is the only key: the link in the email carries no token.
  *
  * Rules, enforced here:
- *  - an invite belongs to the owner's own workspace (callers pass the workspace from `requireOwner`);
+ *  - an invite belongs to the owner's own workspace (callers pass the workspace from `requireOrganizationAdmin`);
  *  - brand ids are checked with `checkBrandIds`; inviting an open email again updates its brands;
  *  - at most 50 open invites per workspace; no inviting yourself or someone already in;
  *  - an email goes out at most once a minute per invite;

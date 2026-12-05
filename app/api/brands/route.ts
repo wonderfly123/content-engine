@@ -15,7 +15,7 @@ import { desc, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { brands, events } from "@/lib/db/schema";
 import { createBrandSchema } from "@/lib/onboarding/types";
-import { guard, listBrandIds, listMemberships, requireOwner, requireUser } from "@/lib/auth/workspace";
+import { guard, listBrandIds, listMemberships, requireOrganizationAdmin, requireUser } from "@/lib/auth/workspace";
 import { chatsEnabled } from "@/lib/brands/chats";
 
 export const runtime = "nodejs";
@@ -56,7 +56,7 @@ export const GET = guard(async () => {
 });
 
 export const POST = guard(async (req: Request) => {
-  const { workspaceId } = await requireOwner();
+  const { workspaceId } = await requireOrganizationAdmin();
 
   let body: unknown;
   try {

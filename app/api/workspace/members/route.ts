@@ -1,6 +1,6 @@
 /**
- * /api/workspace/members: the people in the caller's workspace (Settings > People). Owner only
- * (requireOwner: 403 for staff), and only ever the caller's own workspace.
+ * /api/workspace/members: the people in the caller's workspace (Settings > People). Organization admin only
+ * (requireOrganizationAdmin: 403 for everyone else), and only ever the caller's own workspace.
  *   GET  -> { members: [{ userId, email, role, brandIds, createdAt, you }], invites: [{ id, email, brandIds, createdAt, lastSentAt }], brands: [{ id, name }] }
  *   POST { email, role: "staff", brandIds: uuid[] | null }
  *        Someone who has signed in before is added at once: 201 { result: "added", member }.
@@ -16,7 +16,7 @@ import { createInvite, listOpenInvites } from "@/lib/auth/invites";
 import { sendWorkspaceInvite, workspaceNameOf } from "@/lib/auth/invite-send";
 import { addMember, checkBrandIds, listMembers, MemberError, workspaceBrands } from "@/lib/auth/members";
 import { displayNameFor, emailsFor, findUserIdByEmail } from "@/lib/auth/user-lookup";
-import { guard, requireOwner } from "@/lib/auth/workspace";
+import { guard, requireOrganizationAdmin } from "@/lib/auth/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ const addSchema = z.object({
 const refused = (err: MemberError) => NextResponse.json({ error: err.message }, { status: err.status });
 
 export const GET = guard(async (): Promise<NextResponse> => {
-  const owner = await requireOwner();
+  const owner = await requireOrganizationAdmin();
   const [members, brands, invites] = await Promise.all([listMembers(owner.workspaceId), workspaceBrands(owner.workspaceId), listOpenInvites(owner.workspaceId)]);
   const emails = await emailsFor(members.map((m) => m.userId));
   return NextResponse.json({
@@ -41,7 +41,7 @@ export const GET = guard(async (): Promise<NextResponse> => {
 });
 
 export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
-  const owner = await requireOwner();
+  const owner = await requireOrganizationAdmin();
   const parsed = addSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the form." }, { status: 400 });
   try {

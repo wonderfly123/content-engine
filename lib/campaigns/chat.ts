@@ -7,6 +7,7 @@
  *  - Everything else is the brainstorm: the editor (lib/campaigns/brainstorm.ts) answers, and writes,
  *    changes or approves the plan, or starts the next video, when the person asks.
  */
+import { atLeast, CANNOT_APPROVE } from "@/lib/auth/roles";
 import { addMessage, createThread, type ConversationRow } from "@/lib/conversations/store";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { isApproval, normalize } from "@/lib/conversations/router";
@@ -76,6 +77,7 @@ async function decideReply(access: ConversationAccess, body: string, messageId: 
     return said || "Here's the plan. Approve it and its calendar when it looks right.";
   }
   if (out.action === "approve_plan" && states.length > 0) {
+    if (!atLeast(access.role, "brand_admin")) return CANNOT_APPROVE;
     await approveCalendar(campaign);
     return said || "Plan and calendar approved. Say go when you want the first video.";
   }

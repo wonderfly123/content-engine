@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { listBrandIds, OWNER_ONLY, tryBrand, tryOwner, tryWorkspace } from "@/lib/auth/workspace";
+import { atLeast } from "@/lib/auth/roles";
+import { BRAND_ADMIN_ONLY, listBrandIds, ORGANIZATION_ADMIN_ONLY, tryBrand, tryOrganizationAdmin, tryWorkspace } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -72,13 +73,14 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     // DB not reachable (e.g. build-time without env) or not signed in. Render Integrations only.
   }
 
-  // Owner-only settings are hidden from staff (the server refuses them either way): the brand's
-  // workspace decides for brand settings, the caller's own workspace for People.
-  const brandOwner = activeBrand ? (await tryBrand(activeBrand.id).catch(() => null))?.role === "organization_admin" : false;
-  const homeOwner = Boolean(await tryOwner().catch(() => null));
+  // Settings above the caller's role are hidden (the server refuses them either way): the role in the brand's
+  // organization decides brand settings, the caller's own organization decides People.
+  const brandAdmin = activeBrand ? atLeast((await tryBrand(activeBrand.id).catch(() => null))?.role ?? "viewer", "brand_admin") : false;
+  const homeOwner = Boolean(await tryOrganizationAdmin().catch(() => null));
   const workspace = await tryWorkspace().catch(() => null);
   const signedIn = Boolean(workspace);
-  const ownerOnly = <p className="text-sm text-muted-foreground">{OWNER_ONLY}</p>;
+  const organizationAdminOnly = <p className="text-sm text-muted-foreground">{ORGANIZATION_ADMIN_ONLY}</p>;
+  const brandAdminOnly = <p className="text-sm text-muted-foreground">{BRAND_ADMIN_ONLY}</p>;
 
   // The workspace's own keys (statuses only), and whether the caller runs the platform.
   const connections = await connectionsForCaller().catch(() => null);
@@ -126,15 +128,15 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           </TabsTrigger>
           <TabsTrigger value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
           <TabsTrigger value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
-          {brandOwner && <TabsTrigger value="music">Music</TabsTrigger>}
-          {brandOwner && <TabsTrigger value="storage">Storage</TabsTrigger>}
+          {brandAdmin && <TabsTrigger value="music">Music</TabsTrigger>}
+          {brandAdmin && <TabsTrigger value="storage">Storage</TabsTrigger>}
           <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
           {homeOwner && <TabsTrigger value="people">People</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="people" className="pt-4">
-          {homeOwner ? <PeopleSettings /> : ownerOnly}
+          {homeOwner ? <PeopleSettings /> : organizationAdminOnly}
         </TabsContent>
 
         {activeBrand && (
@@ -152,11 +154,11 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             </TabsContent>
 
             <TabsContent value="music" className="pt-4">
-              {brandOwner ? <MusicLibrary key={activeBrand.id} brandId={activeBrand.id} /> : ownerOnly}
+              {brandAdmin ? <MusicLibrary key={activeBrand.id} brandId={activeBrand.id} /> : brandAdminOnly}
             </TabsContent>
 
             <TabsContent value="storage" className="pt-4">
-              {brandOwner ? <StorageSettings key={activeBrand.id} brandId={activeBrand.id} /> : ownerOnly}
+              {brandAdmin ? <StorageSettings key={activeBrand.id} brandId={activeBrand.id} /> : brandAdminOnly}
             </TabsContent>
 
             <TabsContent value="chats" className="pt-4">
@@ -181,7 +183,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               Your workspace runs on its own keys. A key is tested when you save it, stored encrypted, and never shown again.
             </p>
           )}
-          {activeBrand && brandOwner && <Step6Channels brand={activeBrand} />}
+          {activeBrand && brandAdmin && <Step6Channels brand={activeBrand} />}
           {connections ? (
             <ConnectionsCard items={connections.items} canEdit={connections.canEdit} />
           ) : signedIn ? (

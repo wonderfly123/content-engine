@@ -3,7 +3,7 @@
  * Returns null when the caller has no workspace of their own to run (no workspace, or staff only):
  * the workspace's keys are the owner's business.
  */
-import { tryOwner } from "@/lib/auth/workspace";
+import { tryOrganizationAdmin } from "@/lib/auth/workspace";
 import { platformCovers } from "./platform";
 import { listCredentials, PROVIDER_INFO } from "./store";
 
@@ -32,7 +32,7 @@ export interface ConnectionView {
 }
 
 export async function connectionsForCaller(): Promise<ConnectionView | null> {
-  const access = await tryOwner();
+  const access = await tryOrganizationAdmin();
   if (!access) return null;
   const items = (await listCredentials(access.workspaceId)).map((c) => ({
     provider: c.provider,
@@ -50,5 +50,5 @@ export async function connectionsForCaller(): Promise<ConnectionView | null> {
     if (i.connected && i.status === "failing") needsAttention.push({ provider: i.provider, name: i.name, reason: "failing" });
     else if (!i.connected && i.required && !(coveredByPlatform && i.provider === "anthropic")) needsAttention.push({ provider: i.provider, name: i.name, reason: "missing" });
   }
-  return { canEdit: access.role === "organization_admin", items, needsAttention, coveredByPlatform };
+  return { canEdit: true, items, needsAttention, coveredByPlatform };
 }
