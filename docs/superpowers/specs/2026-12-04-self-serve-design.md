@@ -137,6 +137,9 @@ Part 3, organization self-management:
 
 Part 4, first run:
 
+- Storage stays as it is: one R2 bucket with a folder per organization (`ws/<organization id>/`), one database split by brand and organization. No bucket or database per customer.
+- Media drive (the read-only local mount of the library): proposed, not yet confirmed by Jordan, to leave it off for new organizations at launch, since downloads through the connector need no setup. Before it is offered to customers the app must issue the key itself, limited to that organization's folder and expiring; a hand-made key covering the whole bucket never goes to a customer. Whether R2 can limit a key to one folder is to be checked then.
+
 - In-app notices. No notification system was found, and the allowance warnings, Instagram disconnects and role changes all need one.
 - Brand look per brand: font, colours and logo for on-screen text. Render uses one font file today.
 - Review-screen renders (opening text, captions, voice-over burned in the cloud) stay on for every organization at launch, with a daily limit per organization (decided 2026-12-04). Support can change an organization's limit. When the limit is reached the Review screen says so and when it resets.
