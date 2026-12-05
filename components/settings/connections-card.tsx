@@ -25,14 +25,14 @@ export interface ConnectionItem {
   note?: string | null;
 }
 
-/** One card per outside service the workspace brings its own key for. The stored key is never shown. */
+/** One card per outside service the organization brings its own key for. The stored key is never shown. */
 export function ConnectionsCard({ items, canEdit }: { items: ConnectionItem[]; canEdit: boolean }) {
   return (
     <div className="space-y-4">
       {items.map((item) => (
         <ConnectionRow key={item.provider} item={item} canEdit={canEdit} />
       ))}
-      {!canEdit && <p className="text-xs text-muted-foreground">Only the workspace owner can change connections.</p>}
+      {!canEdit && <p className="text-xs text-muted-foreground">Only an organization admin can change AI keys.</p>}
     </div>
   );
 }

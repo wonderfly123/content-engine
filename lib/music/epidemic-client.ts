@@ -139,7 +139,7 @@ export class EpidemicClient {
     let raw: string;
     try {
       const res = await this.doFetch(this.url, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) });
-      if (res.status === 401 || res.status === 403) throw new EpidemicError("Epidemic Sound rejected the workspace's key.", "rejected");
+      if (res.status === 401 || res.status === 403) throw new EpidemicError("Epidemic Sound rejected the organization's key.", "rejected");
       if (!res.ok) throw new EpidemicError(`Epidemic Sound answered HTTP ${res.status}.`);
       this.session = res.headers.get("Mcp-Session-Id") ?? this.session;
       raw = await res.text();

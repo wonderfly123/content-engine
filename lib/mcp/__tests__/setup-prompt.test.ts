@@ -25,7 +25,7 @@ describe("setup prompt", () => {
   it("contains the link and its install commands when given one", () => {
     const p = setupPrompt(host, url);
     for (const c of skillInstallCommands(url)) expect(p).toContain(c);
-    expect(p).toContain("Claude Code in Nekter's sidebar");
+    expect(p).toContain("Claude connector in Nekter's sidebar");
     expect(skillInstallCommands(url)).toEqual([
       'mkdir -p "$HOME/.claude/skills/nekter-editor"',
       `curl -fsSL "${url}" | tar -xz -C "$HOME/.claude/skills/nekter-editor"`,

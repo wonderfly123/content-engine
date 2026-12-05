@@ -24,7 +24,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/lib/db";
 import type { Access } from "./access";
-import { atLeast, normalizeRole, type OrganizationRole } from "./roles";
+import { atLeast, normalizeRole, VIEWER_READ_ONLY, type OrganizationRole } from "./roles";
 import { getAccess } from "./session";
 
 export class AccessError extends Error {
@@ -50,7 +50,7 @@ export interface Membership {
 
 export const ORGANIZATION_ADMIN_ONLY = "Only an organization admin can change this.";
 export const BRAND_ADMIN_ONLY = "Only a brand admin can change this.";
-export const VIEWER_READ_ONLY = "Viewers can look and download, not change things.";
+export { VIEWER_READ_ONLY };
 
 /** What the running request is, for the Viewer write rule. Set by `guard`; absent in pages and server actions. */
 const requestContext = new AsyncLocalStorage<{ method: string; viewerMayPost: boolean }>();
@@ -126,7 +126,7 @@ export async function listMemberships(userId: string): Promise<Membership[]> {
 export async function requireWorkspace(): Promise<WorkspaceAccess> {
   const user = await requireUser();
   const [first] = await listMemberships(user.userId);
-  if (!first) throw new AccessError(403, "You are not a member of a workspace.");
+  if (!first) throw new AccessError(403, "You are not a member of an organization.");
   refuseViewerWrite(first.role);
   return { user, ...first };
 }

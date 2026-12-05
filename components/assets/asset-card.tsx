@@ -8,6 +8,7 @@ import type { AssetAiMeta } from "@/lib/db/types";
 import { ORIENTATION_LABEL, labelOf, monthLabel } from "@/app/(brand)/assets/filters";
 import { isFinishedAsset, isPostedAsset } from "@/lib/assets/posted";
 import { KindIcon } from "./kind-icon";
+import { useCan } from "@/lib/stores/brand-store";
 import { usePick } from "./use-pick";
 
 export interface AssetRow {
@@ -86,6 +87,8 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
   const failed = !posted && !finished && needsReview(asset);
   const title = asset.label || asset.eventName || "Untitled";
   const [picked, togglePick] = usePick(asset);
+  // A Viewer looks and downloads: no heart, no checkbox (the server refuses both either way).
+  const canEdit = useCan("edit", asset.brandId);
   // Logos and graphics are shown whole on a neutral background; photos and clips fill the frame.
   const contain = asset.kind === "logo" || asset.kind === "graphic";
   const Orient = asset.orientation === "vertical" ? RectangleVertical : asset.orientation === "horizontal" ? RectangleHorizontal : Square;
@@ -148,7 +151,7 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
           </Badge>
         )}
       </Link>
-      <button
+      {canEdit && <button
         type="button"
         onClick={togglePick}
         aria-pressed={picked}
@@ -157,8 +160,8 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
         className={`absolute flex items-center ${compact ? "right-1 top-1 h-5 w-5" : "right-2 top-2 h-7 w-7"} justify-center rounded-full bg-background/90 shadow-sm transition-opacity hover:bg-background focus-visible:opacity-100 ${picked ? "opacity-100" : compact ? "opacity-0 group-hover:opacity-100" : "opacity-70 group-hover:opacity-100"}`}
       >
         <Heart className={`${compact ? "h-3 w-3" : "h-4 w-4"} ${picked ? "fill-rose-500 text-rose-500" : "text-muted-foreground"}`} aria-hidden />
-      </button>
-      {onSelect && (
+      </button>}
+      {onSelect && canEdit && (
         <button
           type="button"
           role="checkbox"

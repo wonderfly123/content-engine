@@ -104,11 +104,11 @@ describe("the access wrapper", () => {
     expect(res.isError).toBeUndefined();
     expect(parse(res)).toEqual({ brand: "alpha", level: "read" });
   });
-  it("refuses a write tool at read, with the owner message, and never runs it", async () => {
+  it("refuses a write tool at read, with the organization admin message, and never runs it", async () => {
     const tools = register([writeOrganic], fakeDeps({}));
     const res = await tools.get("write_post")!.run({ brand: "alpha", text: "hi" });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toBe("Write access to Organic social is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).");
+    expect(res.content[0].text).toBe("Write access to Organic social is turned off for this organization. An organization admin can change it on the Claude connector page in Nekter (What Claude can do).");
     expect(writeOrganic.handler).not.toHaveBeenCalled();
   });
   it("runs a write tool once the workspace allows write", async () => {

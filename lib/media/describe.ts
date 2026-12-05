@@ -304,7 +304,7 @@ async function describeAndSave(asset: AssetRow, workspaceId: string, imageUrl: s
   const resolved = await anthropicKeyFor(workspaceId, "asset_tagging").catch(() => null);
   const key = resolved?.key;
   if (!key) {
-    await setStatus(asset.id, "failed", "No Anthropic key is connected for this workspace.");
+    await setStatus(asset.id, "failed", "No Anthropic key is connected for this organization.");
     return false;
   }
   const sheet = asset.kind === "video";

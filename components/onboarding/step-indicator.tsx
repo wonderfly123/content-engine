@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 interface StepIndicatorProps {
   current: number;
-  /** Steps left out of the bar (e.g. "Connect Claude" when the workspace already has a working key). */
+  /** Steps left out of the bar (e.g. "AI keys" when the organization already has a working key). */
   hidden?: number[];
 }
 

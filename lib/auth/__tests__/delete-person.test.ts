@@ -98,7 +98,7 @@ describe("their own workspace", () => {
     for (const n of ["Alpha", "Beta", "Gamma", "Delta"]) await db.insert(schema.brands).values({ workspaceId: wsId, name: n, slug: n.toLowerCase(), status: "active" });
     await expect(deletePerson(req(), ADMIN, admin)).rejects.toMatchObject({
       status: 409,
-      message: "Gail Gone's workspace still has brands (Alpha, Beta, Gamma and 1 more). Remove the brands or keep this account disabled.",
+      message: "Gail Gone's organization still has brands (Alpha, Beta, Gamma and 1 more). Remove the brands or keep this account disabled.",
     });
     expect(await count("workspaces")).toBe(1);
     expect(await count("workspace_members")).toBe(1);
@@ -125,7 +125,7 @@ describe("their own workspace", () => {
   it("refuses when they are the only owner and other people work there", async () => {
     const wsId = await ownEmptyWorkspace(GONE);
     await db.insert(schema.workspaceMembers).values({ workspaceId: wsId, userId: OTHER, role: "staff", brandIds: null });
-    await expect(deletePerson(req(), ADMIN, admin)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("only owner") });
+    await expect(deletePerson(req(), ADMIN, admin)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("only organization admin") });
     expect(await count("workspace_members")).toBe(2);
   });
 

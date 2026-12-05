@@ -12,7 +12,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useBrandStore } from "@/lib/stores/brand-store";
+import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { EmptyState } from "@/components/empty-state";
 import { RejectDialog } from "@/components/briefs/reject-dialog";
 import { DraftCard, type DraftRow } from "./draft-card";
@@ -58,6 +58,7 @@ export function DraftList({ channel }: DraftListProps) {
     enabled: Boolean(brandId),
   });
 
+  const canApprove = useCan("approve");
   const [rejecting, setRejecting] = useState<DraftRow | null>(null);
   const [attaching, setAttaching] = useState<DraftRow | null>(null);
 
@@ -168,6 +169,7 @@ export function DraftList({ channel }: DraftListProps) {
               />
             ))}
             {g.key === "awaiting_final_review" &&
+              canApprove &&
               (grouped[g.key] ?? []).length > 0 && (
                 <div className="text-xs text-muted-foreground">
                   Tip: use the Schedule button on each card.

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CheckCircle2 } from "lucide-react";
+import { ApprovalNote } from "@/components/layout/approval-note";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/stores/brand-store";
 import { EditorAvatar } from "./editor-cuts";
 
 interface View {
@@ -17,6 +19,7 @@ interface View {
  */
 export function SchedulePanel({ conversationId, onChange }: { conversationId: string; onChange: () => void }) {
   const qc = useQueryClient();
+  const canApprove = useCan("approve");
   const key = ["schedule", conversationId];
   const { data } = useQuery({
     queryKey: key,
@@ -47,6 +50,13 @@ export function SchedulePanel({ conversationId, onChange }: { conversationId: st
     }
   };
 
+  if (data?.stage === "approved" && !canApprove) {
+    return (
+      <div className="ml-10">
+        <ApprovalNote className="text-sm text-muted-foreground" />
+      </div>
+    );
+  }
   if (data?.stage === "approved") {
     return (
       <div className="flex gap-3">
@@ -75,7 +85,7 @@ export function SchedulePanel({ conversationId, onChange }: { conversationId: st
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           Scheduled{data.when ? ` for ${new Date(data.when).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : ""}
         </span>
-        <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => void call("DELETE")}>Unschedule</Button>
+        {canApprove && <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => void call("DELETE")}>Unschedule</Button>}
         {error && <p className="w-full text-sm text-destructive">{error}</p>}
       </div>
     );

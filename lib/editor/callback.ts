@@ -164,7 +164,7 @@ async function check(job: EditorJobRow, manifest: WorkerManifest): Promise<{ err
   // Music only from this job's brand's library (or a pre-per-brand track of the platform or this workspace), never another brand's.
   const trackIds = [...new Set(manifest.cuts.flatMap((c) => (c.music?.trackId ? [c.music.trackId.toLowerCase()] : [])))];
   const usable = await usableTracks({ workspaceId: job.workspaceId, brandId: job.brandId }, trackIds);
-  if (usable.size !== trackIds.length) return { error: "A cut names music that is not in this workspace's library." };
+  if (usable.size !== trackIds.length) return { error: "A cut names music that is not in this organization's library." };
 
   // A track from Epidemic Sound: its file must be an mp3 the worker uploaded under this job's own prefix.
   const newTracks = new Map<string, WorkerNewTrack>();

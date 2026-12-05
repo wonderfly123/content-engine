@@ -85,14 +85,14 @@ async function removeFromDatabase(userId: string, name: string, now: Date): Prom
         .where(and(eq(workspaceMembers.workspaceId, m.workspaceId), sql`${workspaceMembers.userId} <> ${userId}`));
       if (others.some((o) => normalizeRole(o.role) === "organization_admin")) continue; // someone else still owns it: they just leave
       if (others.length > 0) {
-        throw new MemberError(409, `${name} is the only owner of ${m.workspaceName}, which other people still use. Make someone else an owner or remove them first, or keep this account disabled.`);
+        throw new MemberError(409, `${name} is the only organization admin of ${m.workspaceName}, which other people still use. Make someone else an organization admin or remove them first, or keep this account disabled.`);
       }
       const owned = await tx.select({ name: brands.name }).from(brands).where(eq(brands.workspaceId, m.workspaceId)).orderBy(asc(brands.createdAt));
       if (owned.length > 0) {
-        throw new MemberError(409, `${name}'s workspace still has brands (${nameList(owned.map((b) => b.name))}). Remove the brands or keep this account disabled.`);
+        throw new MemberError(409, `${name}'s organization still has brands (${nameList(owned.map((b) => b.name))}). Remove the brands or keep this account disabled.`);
       }
       if (await hasContent(tx, m.workspaceId)) {
-        throw new MemberError(409, `${name}'s workspace still has uploads, conversations or edits. Remove them or keep this account disabled.`);
+        throw new MemberError(409, `${name}'s organization still has uploads, conversations or edits. Remove them or keep this account disabled.`);
       }
       toDelete.push(m.workspaceId);
     }

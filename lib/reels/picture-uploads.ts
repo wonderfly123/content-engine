@@ -136,7 +136,7 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
 
   const room = await storageRoom(access.workspaceId);
   if (room.full || room.usedBytes + total + THUMB_ROOM_BYTES > room.limitBytes) {
-    throw refuse("This workspace is out of storage for a file this size. Archive or delete files in the app, then try again.");
+    throw refuse("This organization is out of storage for a file this size. Archive or delete files in the app, then try again.");
   }
 
   const uploadId = randomUUID();

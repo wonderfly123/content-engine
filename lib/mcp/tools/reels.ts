@@ -63,6 +63,7 @@ export const startCutUpload = defineTool({
     "Limits: mp4 only, at most 500 MB and 600 seconds. A cut that is a carousel or single picture post is refused here: pictures go through start_carousel_upload.",
   feature: "reels",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     title: z.string().min(1).max(200).describe("What the reviewer sees as the cut's name."),
@@ -134,6 +135,7 @@ export const finishCutUpload = defineTool({
     "Safe to call again. (An upload started before cut_ref existed is finished with its conversation_id and job_id instead.)",
   feature: "reels",
   mode: "write",
+  minRole: "editor",
   brandScoped: true,
   input: {
     cut_ref: UUID.optional().describe("From start_cut_upload."),

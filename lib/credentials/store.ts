@@ -14,7 +14,7 @@ export const PROVIDERS = credentialProviderValues;
 export const PROVIDER_INFO: Record<CredentialProvider, { name: string; usedFor: string; required: boolean; getKeyUrl: string; steps: string[] }> = {
   anthropic: {
     name: "Anthropic (Claude)",
-    usedFor: "The video editor, brand analysis, briefs and drafts. Your workspace pays for its own AI use with this key.",
+    usedFor: "The video editor, brand analysis, briefs and drafts. Your organization pays for its own AI use with this key.",
     required: true,
     getKeyUrl: "https://console.anthropic.com/settings/keys",
     steps: [

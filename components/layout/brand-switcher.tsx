@@ -36,7 +36,7 @@ interface ApiBrandRow {
 
 interface ApiBrands {
   brands: ApiBrandRow[];
-  /** The caller's role in their own workspace. */
+  /** The caller's role in their own organization. */
   role: OrganizationRole | null;
 }
 

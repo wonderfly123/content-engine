@@ -1,9 +1,11 @@
 /**
- * What Claude (the MCP connector) may do in a workspace. The workspace owner sets one level per
- * feature: off, read, or write. The setting belongs to the workspace, so a person who belongs to
- * several workspaces gets each one's own limits. Pure: no database here (see access-store.ts).
+ * What Claude (the MCP connector) may do in an organization. An organization admin sets one level per
+ * feature: off, read, or write. The setting belongs to the organization, so a person who belongs to
+ * several organizations gets each one's own limits. The person's role caps it further (a Viewer reads
+ * at most), see `effectiveLevel`. Pure: no database here (see access-store.ts).
  */
 import { z } from "zod";
+import type { OrganizationRole } from "@/lib/auth/roles";
 
 export const MCP_FEATURES = ["assets", "organic", "briefs", "analytics", "ads", "brand", "reels"] as const;
 export type McpFeature = (typeof MCP_FEATURES)[number];
@@ -23,7 +25,7 @@ export const MCP_FEATURE_LABELS: Record<McpFeature, string> = {
   reels: "Reels",
 };
 
-/** Until an owner changes anything, Claude can look but not touch. */
+/** Until an organization admin changes anything, Claude can look but not touch. */
 export const DEFAULT_MCP_LEVEL: McpLevel = "read";
 
 export function defaultMcpAccess(): McpAccess {
@@ -68,7 +70,18 @@ export function allows(level: McpLevel, need: "read" | "write"): boolean {
   return level === "read" && need === "read";
 }
 
+/** The most a role may do through the connector, whatever the organization's switch says: a Viewer reads at most. */
+export function roleCap(role: OrganizationRole): McpLevel {
+  return role === "viewer" ? "read" : "write";
+}
+
+/** The lower of the organization's switch and the cap from the caller's role. */
+export function effectiveLevel(level: McpLevel, role: OrganizationRole): McpLevel {
+  const rank: Record<McpLevel, number> = { off: 0, read: 1, write: 2 };
+  return rank[level] <= rank[roleCap(role)] ? level : roleCap(role);
+}
+
 /** The sentence Claude shows when a tool is refused. */
 export function refusalMessage(feature: McpFeature, need: "read" | "write"): string {
-  return `${need === "write" ? "Write" : "Read"} access to ${MCP_FEATURE_LABELS[feature]} is turned off for this workspace. An owner can change it on the Claude Code page in Nekter (What Claude can do).`;
+  return `${need === "write" ? "Write" : "Read"} access to ${MCP_FEATURE_LABELS[feature]} is turned off for this organization. An organization admin can change it on the Claude connector page in Nekter (What Claude can do).`;
 }

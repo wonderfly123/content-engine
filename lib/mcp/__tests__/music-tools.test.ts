@@ -119,7 +119,7 @@ describe("search_music", () => {
     keys[a.workspaceId] = null;
     const r = await call(searchMusic, a, { term: "calm piano" });
     expect(r).toEqual({ content: [{ type: "text", text: NOT_CONNECTED }], isError: true });
-    expect(NOT_CONNECTED).toBe("Epidemic Sound is not connected for this workspace. An owner can connect it in Settings → Integrations; use the brand's saved music for now.");
+    expect(NOT_CONNECTED).toBe("Epidemic Sound is not connected for this organization. An organization admin can connect it in Settings → Integrations; use the brand's saved music for now.");
     expect(await usageRows(a)).toHaveLength(0);
     expect(client.search).not.toHaveBeenCalled();
   });

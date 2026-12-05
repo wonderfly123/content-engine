@@ -58,5 +58,5 @@ export async function storageRoom(workspaceId: string, limitOverride?: number): 
 /** The body of a 413 answer when a workspace is out of storage. */
 export function storageFullBody(room: StorageRoom) {
   const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
-  return { error: "storage_limit", message: `This workspace has used ${gb(room.usedBytes)} GB of its ${gb(room.limitBytes)} GB of storage. Archive or delete files to upload more.`, ...room };
+  return { error: "storage_limit", message: `This organization has used ${gb(room.usedBytes)} GB of its ${gb(room.limitBytes)} GB of storage. Archive or delete files to upload more.`, ...room };
 }

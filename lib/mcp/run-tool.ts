@@ -2,19 +2,19 @@
  * The checks every connector tool call goes through, before the tool's own code runs. Pure: the
  * database and sign-in checks are passed in (`McpDeps`), so tests can use fakes.
  *
- * Switches differ per workspace and a person can belong to several, so tools are never hidden from
- * the tool list; each call is checked here, against the workspace the call touches.
+ * Switches and roles differ per organization and a person can belong to several, so tools are never
+ * hidden from the tool list; each call is checked here, against the organization the call touches.
  */
 import type { Access } from "@/lib/auth/access";
-import { allows, refusalMessage, type McpAccess, type McpFeature, type McpLevel } from "./access";
-import type { OrganizationRole } from "@/lib/auth/roles";
+import { allows, effectiveLevel, refusalMessage, roleCap, type McpAccess, type McpFeature, type McpLevel } from "./access";
+import { atLeast, BRAND_ADMIN_CONNECTOR_ONLY, ORGANIZATION_ADMIN_CONNECTOR_ONLY, VIEWER_READ_ONLY, type OrganizationRole } from "@/lib/auth/roles";
 
 export interface ResolvedBrand {
   id: string;
   slug: string;
   name: string;
   workspaceId: string;
-  /** The caller's role in the brand's workspace. */
+  /** The caller's role in the brand's organization. */
   role: OrganizationRole;
 }
 
@@ -27,7 +27,7 @@ export interface ResolvedWorkspace {
 export interface McpDeps {
   /** The signed-in, active caller. Throws an AccessError when there is none. */
   requireUser(): Promise<Access>;
-  /** The caller's home workspace. */
+  /** The caller's home organization. */
   requireWorkspace(): Promise<ResolvedWorkspace>;
   /** A brand the caller can reach, by slug or id. Throws an AccessError (404) when it is not theirs. */
   requireBrand(ref: string): Promise<ResolvedBrand>;
@@ -41,7 +41,7 @@ export interface ToolContext {
   role: OrganizationRole;
   /** Set for brand-scoped tools. */
   brand?: ResolvedBrand;
-  /** The level the workspace has set for the tool's feature (write for tools with no feature). */
+  /** The level the organization's switch and the caller's role allow for the tool's feature (the role's cap for tools with no feature). */
   level: McpLevel;
 }
 
@@ -50,6 +50,8 @@ export interface ToolPolicy {
   /** The switch this tool sits behind; none means always allowed. */
   feature?: McpFeature;
   mode: "read" | "write";
+  /** The lowest role for a write; left out, a write needs a brand admin. */
+  minRole?: OrganizationRole;
   brandScoped: boolean;
 }
 
@@ -67,8 +69,8 @@ function accessErrorMessage(err: unknown): string | null {
 }
 
 /**
- * Runs one tool call: who is calling, which workspace it touches, whether that workspace's switch
- * allows it, then the tool. Every failure is a tool error the model can read, never a thrown 500.
+ * Runs one tool call: who is calling, which organization it touches, whether that organization's
+ * switch and the caller's role allow it, then the tool. Every failure is a tool error the model can read, never a thrown 500.
  */
 export async function runTool(
   policy: ToolPolicy,
@@ -92,9 +94,17 @@ export async function runTool(
       workspaceId = home.workspaceId;
       role = home.role;
     }
-    let level: McpLevel = "write";
+    // The role first, so a Viewer is told they can only look rather than that a switch is off.
+    if (policy.mode === "write") {
+      const minRole = policy.minRole ?? "brand_admin";
+      if (!atLeast(role, minRole)) {
+        if (role === "viewer") return text(VIEWER_READ_ONLY, true);
+        return text(minRole === "organization_admin" ? ORGANIZATION_ADMIN_CONNECTOR_ONLY : BRAND_ADMIN_CONNECTOR_ONLY, true);
+      }
+    }
+    let level: McpLevel = roleCap(role);
     if (policy.feature) {
-      level = (await deps.getMcpAccess(workspaceId))[policy.feature];
+      level = effectiveLevel((await deps.getMcpAccess(workspaceId))[policy.feature], role);
       if (!allows(level, policy.mode)) return text(refusalMessage(policy.feature, policy.mode), true);
     }
     const result = await handler(args as never, { user, workspaceId, role, brand, level });

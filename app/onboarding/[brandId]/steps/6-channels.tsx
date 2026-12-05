@@ -28,7 +28,7 @@ export async function Step6Channels({ brand }: Step6Props) {
   return (
     <div className="space-y-4">
       <header>
-        <h2 className="text-xl font-semibold">Connect channels</h2>
+        <h2 className="text-xl font-semibold">Social accounts</h2>
         <p className="text-sm text-muted-foreground">
           We use one Meta connection for Instagram and Facebook. Skip for now if
           you&apos;d rather connect from Settings later.

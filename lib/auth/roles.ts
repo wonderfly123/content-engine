@@ -29,4 +29,13 @@ export function normalizeRole(stored: string): OrganizationRole {
 /** What the chat answers when an editor (or viewer) says "yes" or picks a time: approving and scheduling are a brand admin's. */
 export const CANNOT_APPROVE = "Only a brand admin can approve or schedule a video. Ask one to approve it.";
 
+/** The words a person reads when a Viewer tries to change something. */
+export const VIEWER_READ_ONLY = "Viewers can look and download, not change things.";
+
+/** What the Claude connector answers when an editor asks for a tool that approves, schedules, posts or changes brand settings. */
+export const BRAND_ADMIN_CONNECTOR_ONLY = "Only a brand admin can approve, schedule or post, or change brand settings.";
+
+/** The same for a connector tool that only an organization admin may use. */
+export const ORGANIZATION_ADMIN_CONNECTOR_ONLY = "Only an organization admin can do this.";
+
 export const atLeast = (role: OrganizationRole, min: OrganizationRole): boolean => RANK[role] >= RANK[min];

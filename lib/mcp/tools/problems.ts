@@ -17,6 +17,7 @@ export const reportProblem = defineTool({
     "Send the stage, a one-sentence summary, the exact error text (the last 40 lines at most) and small context (command or tool name, exit code, OS). " +
     "Never send file contents, credentials or environment variables. Secrets and home folders are stripped on arrival. Works for any signed-in user. At most 30 reports an hour.",
   mode: "write",
+  minRole: "viewer",
   input: {
     stage: z.enum(PROBLEM_STAGES).describe("Where it broke: setup, footage, edit, render, upload, review or other."),
     summary: z.string().trim().min(1).max(SUMMARY_MAX).describe("One sentence on what failed."),

@@ -82,7 +82,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const organizationAdminOnly = <p className="text-sm text-muted-foreground">{ORGANIZATION_ADMIN_ONLY}</p>;
   const brandAdminOnly = <p className="text-sm text-muted-foreground">{BRAND_ADMIN_ONLY}</p>;
 
-  // The workspace's own keys (statuses only), and whether the caller runs the platform.
+  // The organization's own keys (statuses only), and whether the caller runs the platform.
   const connections = await connectionsForCaller().catch(() => null);
   // The caller's own mobile number, and whether it texts for this brand.
   const phone = activeBrand ? await phoneForCaller(activeBrand.id).catch(() => null) : null;
@@ -179,15 +179,18 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             />
           )}
           {connections && (
-            <p className="text-sm text-muted-foreground">
-              Your workspace runs on its own keys. A key is tested when you save it, stored encrypted, and never shown again.
-            </p>
+            <div>
+              <h3 className="text-lg font-semibold tracking-tight">AI keys</h3>
+              <p className="text-sm text-muted-foreground">
+                Your organization runs on its own keys. A key is tested when you save it, stored encrypted, and never shown again.
+              </p>
+            </div>
           )}
           {activeBrand && brandAdmin && <Step6Channels brand={activeBrand} />}
           {connections ? (
             <ConnectionsCard items={connections.items} canEdit={connections.canEdit} />
           ) : signedIn ? (
-            <p className="text-sm text-muted-foreground">Only the workspace owner can change connections.</p>
+            <p className="text-sm text-muted-foreground">Only an organization admin can change AI keys.</p>
           ) : (
             <p className="text-sm text-muted-foreground">Sign in to manage connections.</p>
           )}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/stores/brand-store";
 import { needsReview, type AssetRow } from "./asset-card";
 
 const FACES: Record<string, string> = { true: "Yes", partial: "Partly", false: "No" };
@@ -18,6 +19,7 @@ export function AssetAiCard({ asset, onChange }: { asset: AssetRow; /** Gets the
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = asset.describeStatus === "pending";
+  const canEdit = useCan("edit", asset.brandId);
 
   // While the AI works, look again every few seconds (only when the page can take the new row).
   useEffect(() => {
@@ -71,7 +73,7 @@ export function AssetAiCard({ asset, onChange }: { asset: AssetRow; /** Gets the
           <span>Needs review{asset.describeError ? `: ${asset.describeError}` : ": the AI found no tags."}</span>
         </p>
       )}
-      {failed && (
+      {failed && canEdit && (
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void tagAgain()}>
             {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />}
