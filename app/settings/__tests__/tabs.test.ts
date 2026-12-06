@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { resolveSettingsTab } from "../tabs";
+
+const full = { hasBrand: true, brandAdmin: true, organizationAdmin: true };
+
+describe("resolveSettingsTab", () => {
+  it("opens a requested tab that exists", () => {
+    expect(resolveSettingsTab("icps", full)).toBe("icps");
+    expect(resolveSettingsTab("ai-keys", full)).toBe("ai-keys");
+    expect(resolveSettingsTab("social-accounts", full)).toBe("social-accounts");
+    expect(resolveSettingsTab("team", full)).toBe("team");
+  });
+
+  it("sends the old Integrations links to Social accounts when a brand is active", () => {
+    for (const old of ["integrations", "app", "connections", "channels"]) {
+      expect(resolveSettingsTab(old, full)).toBe("social-accounts");
+    }
+  });
+
+  it("sends the old Integrations links to AI keys when no brand is active", () => {
+    const noBrand = { hasBrand: false, brandAdmin: false, organizationAdmin: true };
+    for (const old of ["integrations", "app", "connections", "channels"]) {
+      expect(resolveSettingsTab(old, noBrand)).toBe("ai-keys");
+    }
+  });
+
+  it("keeps the old people link working", () => {
+    expect(resolveSettingsTab("people", full)).toBe("team");
+  });
+
+  it("falls back to Persona & Voice with a brand and to AI keys without one", () => {
+    expect(resolveSettingsTab(undefined, full)).toBe("persona");
+    expect(resolveSettingsTab("nonsense", full)).toBe("persona");
+    expect(resolveSettingsTab(undefined, { hasBrand: false, brandAdmin: false, organizationAdmin: false })).toBe("ai-keys");
+  });
+
+  it("does not open a tab the caller cannot see", () => {
+    const editor = { hasBrand: true, brandAdmin: false, organizationAdmin: false };
+    expect(resolveSettingsTab("music", editor)).toBe("persona");
+    expect(resolveSettingsTab("storage", editor)).toBe("persona");
+    expect(resolveSettingsTab("team", editor)).toBe("persona");
+    const noBrand = { hasBrand: false, brandAdmin: false, organizationAdmin: true };
+    expect(resolveSettingsTab("persona", noBrand)).toBe("ai-keys");
+    expect(resolveSettingsTab("social-accounts", noBrand)).toBe("ai-keys");
+  });
+});

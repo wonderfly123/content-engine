@@ -2,7 +2,7 @@
 -- and the code that reads the new roles is deployed: the new enum values must be committed before they are used, and
 -- code from before the rename does not know them. Safe to run again.
 -- owner -> organization_admin, staff -> editor, and new members default to organization_admin.
--- Not yet applied to production.
+-- Applied to production on 2026-12-04.
 
 UPDATE "workspace_members" SET "role" = 'organization_admin' WHERE "role" = 'owner';
 UPDATE "workspace_members" SET "role" = 'editor' WHERE "role" = 'staff';

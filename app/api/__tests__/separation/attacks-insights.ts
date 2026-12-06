@@ -44,7 +44,6 @@ export const routes: RouteAttack[] = [
 
   // Admin
   { route: "app/api/support/connections/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
-  { route: "app/api/support/connections/route.ts", method: "POST", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   { route: "app/api/support/users/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
   {
     route: "app/api/support/users/route.ts",

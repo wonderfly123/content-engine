@@ -7,6 +7,7 @@
  */
 import type { Access } from "@/lib/auth/access";
 import { allows, effectiveLevel, refusalMessage, roleCap, type McpAccess, type McpFeature, type McpLevel } from "./access";
+import { recordConnectorUse } from "./first-use";
 import { atLeast, BRAND_ADMIN_CONNECTOR_ONLY, ORGANIZATION_ADMIN_CONNECTOR_ONLY, VIEWER_READ_ONLY, type OrganizationRole } from "@/lib/auth/roles";
 
 export interface ResolvedBrand {
@@ -80,6 +81,8 @@ export async function runTool(
 ): Promise<McpToolResult> {
   try {
     const user = await deps.requireUser();
+    // Not awaited: it never throws and must not slow the call. Remembers that this person's Claude has used the connector.
+    void recordConnectorUse(user.userId);
     let brand: ResolvedBrand | undefined;
     let workspaceId: string;
     let role: OrganizationRole;

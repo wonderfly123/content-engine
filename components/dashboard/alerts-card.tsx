@@ -47,7 +47,7 @@ function hrefFor(kind: SystemAlertDTO["kind"], entityId: string | undefined, cha
     case "clip_not_shrunk":
       return entityId && chatsOn ? `/chats/${entityId}` : null;
     case "channel_disconnected":
-      return "/settings?tab=integrations";
+      return "/settings?tab=social-accounts";
     case "post_failed":
       return "/calendar";
     default:

@@ -4,7 +4,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { atLeast } from "@/lib/auth/roles";
 import { BRAND_ADMIN_ONLY, listBrandIds, ORGANIZATION_ADMIN_ONLY, tryBrand, tryOrganizationAdmin, tryWorkspace } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
-import { brands } from "@/lib/db/schema";
+import { brands, workspaces } from "@/lib/db/schema";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Card,
@@ -28,12 +28,9 @@ import { ChatsSettings } from "./chats/chats-settings";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
+import { resolveSettingsTab } from "./tabs";
 
 export const dynamic = "force-dynamic";
-
-const SETTINGS_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "integrations", "team"];
-/** Tabs that were folded into Integrations; old links to them still land there. */
-const MOVED_TO_INTEGRATIONS = ["app", "connections", "channels"];
 
 interface SettingsPageProps {
   searchParams?: Promise<{ brandId?: string; tab?: string }>;
@@ -87,10 +84,13 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   // The caller's own mobile number, and whether it texts for this brand.
   const phone = activeBrand ? await phoneForCaller(activeBrand.id).catch(() => null) : null;
 
-  // An old link to a tab that no longer exists opens the first tab.
-  const requestedTab = sp.tab && MOVED_TO_INTEGRATIONS.includes(sp.tab) ? "integrations" : sp.tab === "people" ? "team" : sp.tab;
-  const fallbackTab = activeBrand ? "persona" : "integrations";
-  const defaultTab = requestedTab && SETTINGS_TABS.includes(requestedTab) ? requestedTab : fallbackTab;
+  // The organization's name for the Organization group: the active brand's organization, else the caller's own.
+  const organizationId = activeBrand?.workspaceId ?? workspace?.workspaceId;
+  const organizationName = organizationId
+    ? ((await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, organizationId)).limit(1).catch(() => []))[0]?.name ?? null)
+    : null;
+
+  const defaultTab = resolveSettingsTab(sp.tab, { hasBrand: Boolean(activeBrand), brandAdmin, organizationAdmin: homeOwner });
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -98,8 +98,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Settings</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Brand profile and integrations. Brand tabs operate on{" "}
-            <strong>{activeBrand?.name ?? "no brand"}</strong>.
+            Brand settings follow the brand switcher and apply to <strong>{activeBrand?.name ?? "no brand"}</strong>.
+            Organization settings apply to every brand{organizationName ? <> in <strong>{organizationName}</strong></> : null}.
           </p>
         </div>
       </div>
@@ -122,18 +122,33 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </Card>
       )}
       <Tabs defaultValue={defaultTab}>
-        <TabsList className="flex flex-wrap">
-          <TabsTrigger value="persona" disabled={!activeBrand}>
-            Persona &amp; Voice
-          </TabsTrigger>
-          <TabsTrigger value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
-          <TabsTrigger value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
-          {brandAdmin && <TabsTrigger value="music">Music</TabsTrigger>}
-          {brandAdmin && <TabsTrigger value="storage">Storage</TabsTrigger>}
-          <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
-          <TabsTrigger value="integrations">Integrations</TabsTrigger>
-          {homeOwner && <TabsTrigger value="team">Team</TabsTrigger>}
-        </TabsList>
+        <div className="space-y-3">
+          <div>
+            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Brand{activeBrand ? `: ${activeBrand.name}` : ""}
+            </p>
+            <TabsList className="flex h-auto flex-wrap justify-start">
+              <TabsTrigger value="persona" disabled={!activeBrand}>
+                Persona &amp; Voice
+              </TabsTrigger>
+              <TabsTrigger value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
+              <TabsTrigger value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
+              {brandAdmin && <TabsTrigger value="music">Music</TabsTrigger>}
+              {brandAdmin && <TabsTrigger value="storage">Storage</TabsTrigger>}
+              <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
+              <TabsTrigger value="social-accounts" disabled={!activeBrand}>Social accounts</TabsTrigger>
+            </TabsList>
+          </div>
+          <div>
+            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Organization{organizationName ? `: ${organizationName}` : ""}
+            </p>
+            <TabsList className="flex h-auto flex-wrap justify-start">
+              {homeOwner && <TabsTrigger value="team">Team</TabsTrigger>}
+              <TabsTrigger value="ai-keys">AI keys</TabsTrigger>
+            </TabsList>
+          </div>
+        </div>
 
         <TabsContent value="team" className="pt-4">
           {homeOwner ? <PeopleSettings /> : organizationAdminOnly}
@@ -161,23 +176,35 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               {brandAdmin ? <StorageSettings key={activeBrand.id} brandId={activeBrand.id} /> : brandAdminOnly}
             </TabsContent>
 
-            <TabsContent value="chats" className="pt-4">
+            <TabsContent value="chats" className="space-y-4 pt-4">
+              {phone && chatsEnabled(activeBrand.settingsJson) && (
+                <PhoneCard
+                  brandId={activeBrand.id}
+                  brandName={activeBrand.name}
+                  status={phone.status}
+                  textingEnabled={phone.textingEnabled}
+                  onForBrand={phone.onForBrand}
+                />
+              )}
               <ChatsSettings key={activeBrand.id} brandId={activeBrand.id} />
             </TabsContent>
 
+            <TabsContent value="social-accounts" className="space-y-4 pt-4">
+              {brandAdmin ? <Step6Channels brand={activeBrand} /> : brandAdminOnly}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Google Drive / Dropbox</CardTitle>
+                  <CardDescription>Two-way sync with your cloud folders.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground">Coming soon.</p>
+                </CardContent>
+              </Card>
+            </TabsContent>
           </>
         )}
 
-        <TabsContent value="integrations" className="space-y-4 pt-4">
-          {phone && activeBrand && chatsEnabled(activeBrand.settingsJson) && (
-            <PhoneCard
-              brandId={activeBrand.id}
-              brandName={activeBrand.name}
-              status={phone.status}
-              textingEnabled={phone.textingEnabled}
-              onForBrand={phone.onForBrand}
-            />
-          )}
+        <TabsContent value="ai-keys" className="space-y-4 pt-4">
           {connections && (
             <div>
               <h3 className="text-lg font-semibold tracking-tight">AI keys</h3>
@@ -186,7 +213,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               </p>
             </div>
           )}
-          {activeBrand && brandAdmin && <Step6Channels brand={activeBrand} />}
           {connections ? (
             <ConnectionsCard items={connections.items} canEdit={connections.canEdit} />
           ) : signedIn ? (
@@ -194,15 +220,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           ) : (
             <p className="text-sm text-muted-foreground">Sign in to manage connections.</p>
           )}
-          <Card>
-            <CardHeader>
-              <CardTitle>Google Drive / Dropbox</CardTitle>
-              <CardDescription>Two-way sync with your cloud folders.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground">Coming soon.</p>
-            </CardContent>
-          </Card>
         </TabsContent>
       </Tabs>
     </div>
