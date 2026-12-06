@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronsUpDown, LogOut, Plug, Plus, Settings, ShieldCheck } from "lucide-react";
+import { ChevronsUpDown, LogOut, Plug, Plus, Settings } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -104,11 +104,6 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         <DropdownMenuItem asChild>
           <Link href="/settings"><Settings aria-hidden="true" />Settings</Link>
         </DropdownMenuItem>
-        {user.role === "support" && (
-          <DropdownMenuItem asChild>
-            <Link href="/support"><ShieldCheck aria-hidden="true" />Nekter Support</Link>
-          </DropdownMenuItem>
-        )}
         <DropdownMenuSeparator />
         <form action="/auth/signout" method="post">
           <DropdownMenuItem asChild>

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 // The tool files import the app's access code, which needs a session and a database; neither is used here.
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
+vi.mock("../first-use", () => ({ recordConnectorUse: async () => {}, hasUsedConnector: async () => false }));
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Access } from "@/lib/auth/access";
 import { BRAND_ADMIN_CONNECTOR_ONLY, VIEWER_READ_ONLY, type OrganizationRole } from "@/lib/auth/roles";

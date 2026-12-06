@@ -25,3 +25,13 @@ export const platformKeyUsage = pgTable(
   },
   (t) => [index("platform_key_usage_workspace_created_idx").on(t.workspaceId, t.createdAt)],
 );
+
+/**
+ * The first time each person's Claude did anything through the connector (lib/mcp/first-use.ts). One row per person, never
+ * updated. The dashboard's "Set up the Claude connector" banner stays away once the row exists. No foreign key on
+ * user_id, like connector_usage.
+ */
+export const connectorFirstUse = pgTable("connector_first_use", {
+  userId: uuid("user_id").primaryKey(),
+  firstUsedAt: timestamp("first_used_at", { withTimezone: true }).defaultNow().notNull(),
+});
