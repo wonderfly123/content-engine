@@ -160,6 +160,9 @@ describe("coverage", () => {
       // platform-wide figures, written by the Nekter Support spend route and the spend-alerts cron only (Support / cron secret);
       // an organization never reads them. spend_alerts_sent names an organization id as text only to avoid sending an alert twice.
       "service_costs", "spend_alerts_sent",
+      // The first time each person's Claude used the connector (lib/mcp/first-use.ts): one row per person, written by the
+      // connector's tool runner with the caller's own id and read only for the signed-in person's own dashboard.
+      "connector_first_use",
     ];
     const missing = (Object.values(schema) as unknown[])
       .filter((t): t is PgTable => is(t, PgTable))
