@@ -1,5 +1,5 @@
 -- First use of the Claude connector (dashboard banner). Hand-written to match `connectorFirstUse` in lib/db/schema-usage.ts.
--- Additive: one new table. Safe to run again. NOT yet applied to production.
+-- Additive: one new table. Safe to run again. Applied to production on 2026-12-06.
 --
 -- connector_first_use: one row per person, written the first time their Claude does anything through the connector
 -- (/api/mcp). The dashboard's "Set up the Claude connector" banner stays away for that person, on every device, once the

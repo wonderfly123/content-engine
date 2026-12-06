@@ -15,7 +15,8 @@ import { accessFromClaims, type Access } from "@/lib/auth/access";
 import { createClient } from "@/lib/supabase/browser";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
-import { useIsOrganizationAdmin } from "@/lib/stores/brand-store";
+import { ROLE_LABEL } from "@/lib/auth/roles";
+import { useBrandStore, useIsOrganizationAdmin, useRole } from "@/lib/stores/brand-store";
 
 /** The signed-in user, for display only. Authorization happens on the server. */
 export interface CurrentUser extends Access {
@@ -60,6 +61,10 @@ const initials = (user: CurrentUser) => {
 /** Your name at the bottom of the sidebar; click it for the Claude connector, settings, adding a brand, admin and signing out. */
 export function UserMenu({ collapsed, user }: { collapsed: boolean; user: CurrentUser | null }) {
   const canAddBrands = useIsOrganizationAdmin();
+  // The person's role for the brand they are looking at; before a brand is chosen, their role in their own organization.
+  const brandRole = useRole();
+  const homeRole = useBrandStore((s) => s.workspaceRole);
+  const role = brandRole ?? homeRole ?? undefined;
   if (!user) return null;
   const label = user.name ?? user.email;
   return (
@@ -88,6 +93,7 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         <DropdownMenuLabel className="font-normal">
           <span className="block truncate text-sm font-medium">{label}</span>
           {user.name && <span className="block truncate text-xs text-muted-foreground">{user.email}</span>}
+          {role && <span className="mt-1 block truncate text-xs text-muted-foreground">Your role: <span className="font-medium text-foreground">{ROLE_LABEL[role]}</span></span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem
