@@ -45,7 +45,8 @@
       "durable_objects": {
         "bindings": [{ "name": "RENDER_RUNNER", "class_name": "RenderRunner" }]
       },
-      "vars": { "RENDER_POOL_SIZE": "2", "RENDER_INSTANCE": "standard-4" }
+      // 6 runners: a render's missing shots are graded on up to 6 containers at once (README "Shot cache and helpers").
+      "vars": { "RENDER_POOL_SIZE": "6", "RENDER_INSTANCE": "standard-4" }
     }
   }
 }

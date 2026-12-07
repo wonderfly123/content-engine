@@ -9,6 +9,8 @@
  *   startPreviewRender  a cut from this brand's library clips (the finish_cut_upload shape, plus a grade per shot), with
  *                       music, a voice-over, opening text and captions -> render_id. The job always asks for the sound
  *                       bed and, unless told not to, a report (black frames, frozen frames, loudness, contact sheets).
+ *                       Every shot gets links to its place in the shot cache (lib/builder/shot-cache.ts), so a render
+ *                       after a small change grades only the shots that changed.
  *   startTranscribe     the words in a library clip (seconds from..to) or in a finished render -> transcribe_id
  */
 import { randomUUID } from "node:crypto";
@@ -28,6 +30,7 @@ import { BUILDER_AUDIO_TYPES, buildBuilderAudioKey, builderAudioKeyCandidates, t
 import { headObject, presignGet, presignPut, putObjectText } from "@/lib/storage/r2";
 import { isLutName, LUT_NAMES, lutKey, type LutName } from "./luts";
 import { cutSeconds, MAX_REPORT_SHOTS, planReport } from "./report-sheets";
+import { SHOT_CACHE_VERSION, shotCacheKey } from "./shot-cache";
 import { BUILDER_LINK_SECONDS, jobKey, MAX_AUDIO_BYTES, POLL_HINT, refuse, requireTarget, sheetFile, UUID_RE, withStorage, type BuilderScope } from "./common";
 
 export { type BuilderScope } from "./common";
@@ -221,21 +224,28 @@ export async function startPreviewRender(scope: BuilderScope, input: PreviewInpu
   const jobId = randomUUID();
   const lutLinks = new Map<LutName, string>();
   for (const name of new Set(luts.filter((l): l is LutName => Boolean(l)))) lutLinks.set(name, presignGet(lutKey(name), BUILDER_LINK_SECONDS));
-  const clipJobs: RenderJobClip[] = list.map((c, i) => ({
-    url: presignGet(found.get(c.assetId)!.originalKey, BUILDER_LINK_SECONDS),
-    in: c.in,
-    dur: c.dur,
-    speed: c.speed,
-    cropX: c.cropX ?? null,
-    sound: Boolean(c.sound),
-    ...(luts[i] ? { lut: { url: lutLinks.get(luts[i]!)! } } : {}),
-  }));
+  const clipJobs: RenderJobClip[] = list.map((c, i) => {
+    const sourceKey = found.get(c.assetId)!.originalKey;
+    // The shot graded clean, kept for the next render of this brand (the render service reads it when there, writes it when not).
+    const cacheKey = shotCacheKey(scope, { sourceKey, in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, lutKey: luts[i] ? lutKey(luts[i]!) : null });
+    return {
+      url: presignGet(sourceKey, BUILDER_LINK_SECONDS),
+      in: c.in,
+      dur: c.dur,
+      speed: c.speed,
+      cropX: c.cropX ?? null,
+      sound: Boolean(c.sound),
+      ...(luts[i] ? { lut: { url: lutLinks.get(luts[i]!)! } } : {}),
+      cache: { get: presignGet(cacheKey, BUILDER_LINK_SECONDS), put: presignPut(cacheKey, BUILDER_LINK_SECONDS) },
+    };
+  });
   const sheets = plan?.sheets ?? [];
   const job: RenderJob = {
     kind: "render",
     jobId,
     owner: scope.brandId,
     clips: clipJobs,
+    cacheVersion: SHOT_CACHE_VERSION,
     audio: musicUrl ? { url: musicUrl, ...(input.music?.start ? { in: input.music.start } : {}), ...(input.music?.gainDb !== undefined ? { gainDb: input.music.gainDb } : {}), ...(input.music?.fadeOut ? { fadeOut: input.music.fadeOut } : {}) } : null,
     output: { url: presignPut(jobKey(scope, jobId, "video.mp4"), BUILDER_LINK_SECONDS), contentType: "video/mp4" },
     bedOutput: { url: presignPut(jobKey(scope, jobId, "bed.m4a"), BUILDER_LINK_SECONDS), contentType: "audio/mp4" },
