@@ -9,8 +9,21 @@ export const isPicture = (cut: Pick<ReelCutView, "kind">): boolean => cut.kind =
 /** Which review screen a row gets: pictures have their own, a row with no kind is a video. */
 export const reviewScreen = (cut: Pick<ReelCutView, "kind">): "picture" | "video" => (isPicture(cut) ? "picture" : "video");
 
-/** One slide's picture, or the small list picture (`thumb.jpg`). */
-export const slideUrl = (cut: Pick<ReelCutView, "ref">, file: string): string => `/api/reels/media?${new URLSearchParams({ ref: cut.ref, file }).toString()}`;
+/**
+ * One slide's picture, or the small list picture (`thumb.jpg`). `clean`: the slide without its text, for editing the text
+ * over it. `v` (the slide's stamp, ignored by the server) changes when the picture is replaced, so the browser loads it again.
+ */
+export const slideUrl = (cut: Pick<ReelCutView, "ref"> & Partial<Pick<ReelCutView, "slideStamps">>, file: string, clean = false): string => {
+  const v = cut.slideStamps?.[file];
+  return `/api/reels/media?${new URLSearchParams({ ref: cut.ref, file, ...(clean ? { clean: "1" } : {}), ...(v ? { v } : {}) }).toString()}`;
+};
+
+/** The frame's shape for a cut's slides (width / height): their own, from 1.91:1 to 4:5, or 4:5 when not known. */
+export function slideAspect(cut: Pick<ReelCutView, "slideSize">): number {
+  const s = cut.slideSize;
+  if (!s || !(s.width > 0) || !(s.height > 0)) return 4 / 5;
+  return Math.min(1.91, Math.max(4 / 5, s.width / s.height));
+}
 export const THUMB_NAME = "thumb.jpg";
 
 /** "Carousel · 5 pictures" or "Single picture". */

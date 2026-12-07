@@ -26,6 +26,7 @@ import { addClipNotes, addOverallNote, overallNotes, pinClipNotes, type ClipNote
 import { parseEdl } from "@/lib/reels/clips";
 import { clipAssets } from "@/lib/reels/cloud-assets";
 import { acceptCloudCut, acceptDuringRender } from "@/lib/reels/cloud-accept";
+import { acceptPictures } from "@/lib/reels/picture-render";
 import { hasCloudClips, liveRender, sameClips, toClip, RENDERING_NOW } from "@/lib/reels/cloud-clips";
 import { keptSeconds, type ReelRange } from "@/lib/reels/edits";
 import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
@@ -191,7 +192,7 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   // "voiceover" is the old separate recording stage; cuts left there are accepted the same way.
   if (!inFirstReview(row.cut.stage)) throw new Error("this cut is not waiting for review");
   // A picture piece has nothing for the editor to do: any trim, recording or opening text that was sent is refused, and accepting it moves it straight to Final review.
-  if (isPictureKind(row.cut.kind)) return acceptPicture(scope, ref, input, admin);
+  if (isPictureKind(row.cut.kind)) return acceptPicture(scope, ref, row, input, admin, ctx);
   const cap = await capabilityOf(row, admin);
   // A saved clip edit is rendering. If the reviewer wants nothing more on the video than that render carries, the render
   // itself is marked accepted; anything else waits for the new video.
@@ -239,15 +240,10 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   }, admin);
 }
 
-async function acceptPicture(scope: CutScope, ref: string, input: AcceptInput, admin: boolean): Promise<ReelCutView> {
+/** A picture piece: no trim, voice-over or opening text. Its slides' text (if any) is put on the pictures first (lib/reels/picture-render.ts). */
+async function acceptPicture(scope: CutScope, ref: string, row: NonNullable<Awaited<ReturnType<typeof getUploadedRow>>>, input: AcceptInput, admin: boolean, ctx: AcceptContext): Promise<ReelCutView> {
   if (input.keep || input.voice || input.audio || input.hook.trim() || input.placement) throw new Error(NEEDS_LOCAL.pictureEdit);
-  return updateUploadedCut(scope, ref, (c) => {
-    if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
-    c.changesRequested = false;
-    c.note = "";
-    delete c.clipNotes;
-    c.stage = "final_review";
-  }, admin);
+  return acceptPictures(scope, ref, row, ctx, admin);
 }
 
 export const deleteCut = (scope: CutScope, ref: string): Promise<void> => removeUploadedCut(scope, ref, ["cut_review", "voiceover", "final_review", "editing"]);

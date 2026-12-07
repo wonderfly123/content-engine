@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  isPicture, pictureAcceptForm, pictureScheduleBody, pictureSubtitle, pictureTypeLabel, postsToLine, reviewScreen, slideAlt, slideUrl, stepSlide,
+  isPicture, pictureAcceptForm, pictureScheduleBody, pictureSubtitle, pictureTypeLabel, postsToLine, reviewScreen, slideAlt, slideAspect, slideUrl, stepSlide,
 } from "@/components/reels/picture-logic";
 
 const carousel = { kind: "carousel" as const, ref: "abc", slides: ["slide-01.jpg", "slide-02.jpg", "slide-03.jpg", "slide-04.jpg", "slide-05.jpg"] };
@@ -36,6 +36,14 @@ describe("slide urls and paging", () => {
   it("builds the media url for a slide and the thumb", () => {
     expect(slideUrl(carousel, "slide-02.jpg")).toBe("/api/reels/media?ref=abc&file=slide-02.jpg");
     expect(slideUrl(carousel, "thumb.jpg")).toBe("/api/reels/media?ref=abc&file=thumb.jpg");
+    expect(slideUrl(carousel, "slide-02.jpg", true)).toBe("/api/reels/media?ref=abc&file=slide-02.jpg&clean=1");
+  });
+  it("frames the slides at their own shape, from 1.91:1 to 4:5", () => {
+    expect(slideAspect({ slideSize: null })).toBe(0.8);
+    expect(slideAspect({ slideSize: { width: 1080, height: 1350 } })).toBe(0.8);
+    expect(slideAspect({ slideSize: { width: 1080, height: 1080 } })).toBe(1);
+    expect(slideAspect({ slideSize: { width: 4000, height: 1000 } })).toBe(1.91);
+    expect(slideAspect({ slideSize: { width: 1000, height: 3000 } })).toBe(0.8);
   });
   it("stops at both ends", () => {
     expect(stepSlide(0, -1, 5)).toBe(0);

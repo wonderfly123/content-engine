@@ -14,6 +14,10 @@ import {
   CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_DEFAULT_WIDTH_PCT, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PCT, TEXT_MIN_SIZE_PCT, TEXT_MIN_WIDTH_PCT,
 } from "./text.ts";
 import { validTranscribe, type TranscribeSource, type TranscriptSegment } from "./transcribe.ts";
+import { validPictures, type PicturesJob, type PicturesResult } from "./pictures.ts";
+import { validPrepare, type PrepareJob } from "./prepare.ts";
+
+export type { PicturesJob, PicturesResult, PrepareJob };
 
 export { validUrl, MAX_URL_CHARS, type ValidateOptions };
 
@@ -142,7 +146,7 @@ export interface TranscribeJob {
   owner?: string;
 }
 
-export type Job = RenderJob | ProxyJob | TranscribeJob;
+export type Job = RenderJob | ProxyJob | TranscribeJob | PicturesJob | PrepareJob;
 
 export const MAX_CLIPS = 200;
 /** 200 clips with 4 KiB links is about 850 KB, inside a Durable Object's 2 MB value limit. */
@@ -295,6 +299,16 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if ("error" in t) return bad(t.error);
     return { ok: true, job: { kind: "transcribe", jobId, source: t.source, language: t.language, ...who } };
   }
+  if (raw.kind === "pictures") {
+    const p = validPictures(raw, opts);
+    if ("error" in p) return bad(p.error);
+    return { ok: true, job: { kind: "pictures", jobId, height: p.height, slides: p.slides, ...who } };
+  }
+  if (raw.kind === "prepare") {
+    const p = validPrepare(raw, opts);
+    if ("error" in p) return bad(p.error);
+    return { ok: true, job: { kind: "prepare", jobId, ...p, ...who } };
+  }
   const output = validOutput(raw.output, opts);
   if (!output) return bad('"output" needs an https "url" and "contentType" video/mp4.');
 
@@ -303,7 +317,7 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if (!url) return bad('"source.url" must be an https link.');
     return { ok: true, job: { kind: "proxy", jobId, source: { url }, output, ...who } };
   }
-  if (raw.kind !== "render") return bad('"kind" must be "render", "proxy" or "transcribe".');
+  if (raw.kind !== "render") return bad('"kind" must be "render", "proxy", "transcribe", "pictures" or "prepare".');
 
   if (!Array.isArray(raw.clips) || raw.clips.length < 1 || raw.clips.length > MAX_CLIPS) return bad(`"clips" must hold 1 to ${MAX_CLIPS} clips.`);
   const clips: RenderClip[] = [];
@@ -402,7 +416,7 @@ export interface TranscribeResult {
 }
 
 /** Everything a job can end with. */
-export type AnyResult = JobResult | TranscribeResult;
+export type AnyResult = JobResult | TranscribeResult | PicturesResult;
 
 /** A pixel size: a whole number from 1 to 32768. */
 export const validPixels = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 32768;
@@ -410,6 +424,7 @@ export const validPixels = (n: unknown): n is number => typeof n === "number" &&
 /** The exact callback body (the signature covers these bytes). Key order: jobId, kind, ok, then the rest. */
 export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: AnyResult): string {
   if (!result.ok) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: false, error: result.error });
+  if ("pictures" in result) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: true, pictures: result.pictures, computeSeconds: result.computeSeconds });
   if ("hasAudio" in result) {
     return JSON.stringify({
       jobId: job.jobId, kind: job.kind, ok: true, seconds: result.seconds, hasAudio: result.hasAudio, meanDb: result.meanDb, maxDb: result.maxDb,
@@ -438,59 +453,4 @@ export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: AnyResult
 /** A message safe to send back: no links, at most 200 characters. */
 export const safeMessage = (text: string): string => text.replace(/[a-z][a-z0-9+.-]*:\/\/\S*[^\s:,.]/gi, "[link]").trim().slice(0, 200);
 
-// ---- time limits and retries ---------------------------------------------------------------------------------
-
-/** One whole job, from the container's first byte read to the last byte written: 25 minutes. */
-export const JOB_TIMEOUT_MS = 25 * 60_000;
-/** Times a job is submitted when the container itself fails or loses it (not when a clip is bad). */
-export const MAX_RUN_ATTEMPTS = 2;
-/** The whole start of a container (start, idle timeout, health check) must finish within 150 s, or the start counts as failed. */
-export const START_TIMEOUT_MS = 150_000;
-/** Failed starts a job rides out before giving up; they do not use up MAX_RUN_ATTEMPTS (a slow image rollout can take 15 to 20 minutes). */
-export const MAX_START_WAITS = 6;
-/** Wait between two start tries: 6 waits of 30 s plus 7 tries of at most 150 s stay inside the app's 30-minute render timeout. */
-export const START_WAIT_MS = 30_000;
-/** One alarm step may not run longer than this (a little above its own 3-minute budget); the runner logs it and moves on. */
-export const STEP_LIMIT_MS = 200_000;
-/** Times the callback is tried while the app answers 5xx or cannot be reached. */
-export const MAX_CALLBACK_ATTEMPTS = 6;
-
-/** Rejects with `onTimeout()` when `work` has not settled after `ms`. The timer is cleared either way, and a late result or rejection of `work` is ignored. */
-export function withTimeout<T>(work: Promise<T>, ms: number, onTimeout: () => Error): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(onTimeout()), ms);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err: unknown) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
-}
-
-/** Wait before try number `attempt + 1`: 2 s, 4 s, 8 s ... capped at 5 minutes. */
-export const retryDelayMs = (attempt: number): number => Math.min(5 * 60_000, 2000 * 2 ** Math.max(0, attempt - 1));
-
-/** Which of the `size` runners takes a job: a stable hash of the job id, so a resent job lands on the same runner. */
-export function runnerName(jobId: string, size: number): string {
-  const n = Math.max(1, Math.floor(size) || 1);
-  let h = 2166136261;
-  for (let i = 0; i < jobId.length; i++) h = Math.imul(h ^ jobId.charCodeAt(i), 16777619) >>> 0;
-  return `runner-${h % n}`;
-}
-
-export const INSTANCE_TYPES = ["lite", "standard-1", "standard-2", "standard-3", "standard-4"] as const;
-export type InstanceType = (typeof INSTANCE_TYPES)[number];
-
-/** The instance type from the Worker's RENDER_INSTANCE var; anything unknown is standard-4 (4 vCPU, 12 GiB). */
-export const instanceType = (value: string | undefined): InstanceType => (INSTANCE_TYPES as readonly string[]).includes(value?.trim() ?? "") ? (value!.trim() as InstanceType) : "standard-4";
-
-/** The pool size from the Worker's RENDER_POOL_SIZE var: 1 to 32, default 2 (each runner is a 4 vCPU container). */
-export const poolSize = (value: string | undefined): number => {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= 32 ? n : 2;
-};
+export * from "./runtime.ts";

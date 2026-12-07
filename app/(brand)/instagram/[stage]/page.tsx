@@ -78,7 +78,7 @@ export default function InstagramPipelinePage() {
     },
     enabled: Boolean(brand?.slug),
     // Faster while a saved clip edit is rendering, so the new video shows soon after it lands.
-    refetchInterval: (q) => (q.state.data?.some((c) => c.rendering) ? 5_000 : 15_000),
+    refetchInterval: (q) => (q.state.data?.some((c) => c.rendering || c.preparing?.length) ? 5_000 : 15_000),
   });
 
   useWriteMissingScripts(data ?? [], refresh);

@@ -137,6 +137,46 @@ trimmed, times in seconds from the start of the range, so relative to `in`; a se
 A clip with no audio stream (or a range past its end) is `ok:true, hasAudio:false, seconds:0, text:"", segments:[]`. A whisper failure or timeout is
 `ok:false` with "The transcription service could not read the audio." (not retried).
 
+`kind: "pictures"`: text burned into copies of a carousel's clean slides (the app's Accept on Review and edit).
+
+```
+{ "kind":"pictures", "jobId":"<uuid>", "height":<566..1350, whole pixels; the width is always 1080>,
+  "slides":[ { "url":"<presigned GET of the clean JPEG>",
+               "text":{ "value":"<1..120 chars, \n allowed>", "x":<10..90>, "y":<5..95>, "sizePct":<3..14, default 7>, "widthPct":<30..95, default 88>, "color":"<#RRGGBB, default #E3A838>" },
+               "output":{ "url":"<presigned PUT>", "contentType":"image/jpeg" } } ],   // 1 to 10 slides
+  "callbackUrl":"<https>" }
+```
+
+Each slide is scaled to fill 1080 x `height` and cropped from the centre (a 4:5 slide is 1080 x 1350 already), its text laid out exactly
+as the opening text is on a video (`src/text.ts`: the same wrap table, sizes in percent of the 1080 width, centred on x%, y% of the picture,
+`layoutPictureText`), each line drawn from its own `textfile=`, and written as a JPEG at `-q:v 2` with every piece of metadata dropped
+(`-map_metadata -1`, bitexact, so no encoder comment). One slide at a time; each is checked for its size and PUT to its link. Callback body:
+
+```
+{ "jobId","kind":"pictures","ok":true,"pictures":[ { "sizeBytes":<int>,"width":1080,"height":<int> } ],"computeSeconds":<float> }   // in slide order
+```
+
+`kind: "prepare"`: a picture the reviewer added to a carousel (an upload from their computer or a library original) made into a clean slide.
+
+```
+{ "kind":"prepare", "jobId":"<uuid>", "width":1080, "height":<566..1350, whole pixels: the carousel's own shape>,
+  "source":{ "url":"<presigned GET of the JPEG, PNG, HEIC/HEIF or WebP>" }, "focus":{ "x":<0..1>, "y":<0..1> },   // focus absent: the centre
+  "output":{ "url":"<presigned PUT>", "contentType":"image/jpeg" }, "callbackUrl":"<https>" }
+```
+
+The source is downloaded (at most 120 MB) and its first bytes decide what it is (anything else fails with a plain sentence). A HEIC/HEIF
+is decoded upright by `heif-convert` (libheif-examples, in the image); a JPEG's Exif orientation is applied by hand (`-noautorotate`, so
+nothing turns twice). Then ffmpeg (local file only) scales it to fill 1080 x `height`, crops around the focus
+(`crop=W:H:(iw-W)*x:(ih-H)*y`, the same as CSS `object-position` in the app's framing step), and writes a JPEG at `-q:v 2` with every
+piece of metadata dropped. The result is checked for its size and PUT to its link. Callback body (the same shape as `pictures`, one picture):
+
+```
+{ "jobId","kind":"prepare","ok":true,"pictures":[ { "sizeBytes":<int>,"width":1080,"height":<int> } ],"computeSeconds":<float> }
+```
+
+A deployed version from before `prepare` refuses it with 400 (`"output" needs ... video/mp4` or `"kind" must be ...`); the app then says
+the render service needs its new version.
+
 ## Builder mode: no callback, poll instead
 
 Every job may carry `owner` (1 to 80 of `A-Za-z0-9_-`; the app sends the brand id). `callbackUrl` may be left out **only when `owner` is set**
