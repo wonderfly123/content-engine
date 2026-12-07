@@ -6,11 +6,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { deliverCallback } from "./callback.ts";
 import {
-  callbackBody, instanceType, JOB_TIMEOUT_MS, MAX_CALLBACK_ATTEMPTS, MAX_RUN_ATTEMPTS, MAX_START_WAITS, retryDelayMs, safeMessage,
+  callbackBody, instanceType, JOB_TIMEOUT_MS, MAX_CALLBACK_ATTEMPTS, MAX_RUN_ATTEMPTS, MAX_START_WAITS, poolSize, retryDelayMs, safeMessage,
   START_TIMEOUT_MS, START_WAIT_MS, STEP_LIMIT_MS, withTimeout,
   type AnyResult, type Job, type TranscribeJob, type TranscribeResult,
 } from "./contract.ts";
+import { sendHelpers } from "./fanout.ts";
 import { cleanResult } from "./result.ts";
+import { GRADE_STALE_MS, usesCache } from "./shot-cache.ts";
 import { mapWhisper, TRANSCRIBE_MODEL } from "./transcribe.ts";
 
 export interface Env {
@@ -60,6 +62,11 @@ interface Entry {
   /** When the container accepted the job (ms). */
   startedAt?: number;
   result?: AnyResult;
+  /** A builder render that uses the shot cache: its helpers were looked for (once), and how many grade jobs were sent. */
+  fanned?: boolean;
+  helpers?: number;
+  /** A grade job not started by then is dropped (ms). */
+  staleAt?: number;
 }
 
 /** A builder-mode result as kept for polling. */
@@ -109,7 +116,7 @@ export class RenderRunner extends DurableObject<Env> {
     // Also ignored while its result is stored (builder mode), so a resent job never runs twice.
     if ((await this.ctx.storage.get(idKey)) || (await this.ctx.storage.get(`result:${job.jobId}`))) return;
     const key = `job:${String(Date.now()).padStart(15, "0")}:${job.jobId}`;
-    const entry: Entry = { job, stage: "submit", attempts: 0, callbackAttempts: 0, pollFails: 0, busyWaits: 0, startWaits: 0, notBefore: 0 };
+    const entry: Entry = { job, stage: "submit", attempts: 0, callbackAttempts: 0, pollFails: 0, busyWaits: 0, startWaits: 0, notBefore: 0, ...(job.kind === "grade" ? { staleAt: Date.now() + GRADE_STALE_MS } : {}) };
     await this.ctx.storage.put({ [key]: entry, [idKey]: key });
     await this.wakeNow();
   }
@@ -219,8 +226,14 @@ export class RenderRunner extends DurableObject<Env> {
   }
 
   /** Moves the job to its callback with `result`; a job with no callback keeps the result for polling instead. */
-  private async conclude(key: string, entry: Entry, result: AnyResult): Promise<void> {
-    const r = result.ok ? { ok: true, seconds: result.seconds, computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}) } : { ok: false, error: result.error };
+  private async conclude(key: string, entry: Entry, concluded: AnyResult): Promise<void> {
+    // A render that sent helpers says so with its shot counts.
+    const result = entry.helpers && concluded.ok && "shots" in concluded && concluded.shots ? { ...concluded, shots: { ...concluded.shots, helpers: entry.helpers } } : concluded;
+    const r = !result.ok
+      ? { ok: false, error: result.error }
+      : "graded" in result
+        ? { ok: true, graded: result.graded, cached: result.cached, failed: result.failed, computeSeconds: result.computeSeconds }
+        : { ok: true, seconds: result.seconds, computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}), ...("shots" in result && result.shots ? { shots: result.shots } : {}) };
     console.log(JSON.stringify({ jobId: entry.job.jobId, kind: entry.job.kind, attempts: entry.attempts, ...r }));
     if (!entry.job.callbackUrl) return this.storeResult(key, entry, result);
     entry.result = result;
@@ -231,7 +244,8 @@ export class RenderRunner extends DurableObject<Env> {
 
   /** The job was lost or the container failed: ask again, or give up with `message` once the tries are used. */
   private async retryOrFail(key: string, entry: Entry, message: string): Promise<void> {
-    if (entry.attempts < MAX_RUN_ATTEMPTS) {
+    // A grade job is tried once: its render grades the shots itself when they do not come.
+    if (entry.attempts < MAX_RUN_ATTEMPTS && entry.job.kind !== "grade") {
       entry.stage = "submit";
       entry.pollFails = 0;
       entry.notBefore = Date.now() + retryDelayMs(entry.attempts);
@@ -258,6 +272,15 @@ export class RenderRunner extends DurableObject<Env> {
   }
 
   private async submit(key: string, entry: Entry): Promise<void> {
+    if (entry.job.kind === "grade" && entry.staleAt !== undefined && Date.now() > entry.staleAt) return this.conclude(key, entry, { ok: false, error: "Not started in time; its render went on without it." });
+    // A builder render that uses the shot cache sends its missing shots to other runners first (once), then goes on at once.
+    if (entry.job.kind === "render" && !entry.fanned && usesCache(entry.job)) {
+      const sent = await sendHelpers(this.env.RENDER_RUNNER, entry.job, poolSize(this.env.RENDER_POOL_SIZE));
+      entry.job = sent.job;
+      entry.helpers = sent.helpers;
+      entry.fanned = true;
+      await this.save(key, entry);
+    }
     // Counted before the work, so a runner that dies mid-job does not try forever.
     entry.attempts++;
     await this.save(key, entry);
@@ -289,6 +312,7 @@ export class RenderRunner extends DurableObject<Env> {
   private async waitForStart(key: string, entry: Entry): Promise<void> {
     entry.attempts = Math.max(0, entry.attempts - 1);
     const waits = entry.startWaits ?? 0;
+    if (entry.job.kind === "grade") return this.conclude(key, entry, { ok: false, error: "The render container did not start." });
     if (waits >= MAX_START_WAITS) return this.conclude(key, entry, { ok: false, error: "The render service could not start. Try again in a few minutes." });
     entry.startWaits = waits + 1;
     entry.stage = "submit";

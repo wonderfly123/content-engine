@@ -137,6 +137,37 @@ trimmed, times in seconds from the start of the range, so relative to `in`; a se
 A clip with no audio stream (or a range past its end) is `ok:true, hasAudio:false, seconds:0, text:"", segments:[]`. A whisper failure or timeout is
 `ok:false` with "The transcription service could not read the audio." (not retried).
 
+## Shot cache and helpers (builder renders only)
+
+A builder render (`owner` set) may give each clip `"cache": { "get":"<presigned GET>", "put":"<presigned PUT>" }` and the job
+`"cacheVersion": <n>`. Both are refused on a job without `owner`, so the app's Accept renders never use them and are cut exactly as before.
+The links point at the shot as a **clean graded segment** (scale/crop, LUT or tonemap, H.264 as `shotArgs`, no opening text, no captions),
+at `builder/<workspaceId>/<brandId>/shots/<sha256>.mp4`. The app hashes everything that changes its pixels or frames: the source key,
+in, dur, speed, cropX, the LUT key or none, 1080x1920@30 and the cache version (`lib/builder/shot-cache.ts`). The container never sees a
+credential. `CACHE_VERSION` (`src/shot-cache.ts`) must equal the app's `SHOT_CACHE_VERSION` (`test/shot-cache.test.ts` checks it);
+**bump both whenever shotArgs' picture settings or the image's ffmpeg change.** A job with another version is rendered without the cache.
+
+In the container (`container/cached-shots.ts`): each cached segment is downloaded and checked (exact frame count, 1080x1920); a bad or
+missing one is graded again. A graded segment is checked the same way, then PUT to its key (best effort: a failed write only means the
+next render grades it again). An R2 PUT lands whole or not at all, so a key never holds part of a segment. A shot that shows opening text
+or captions gets them in a second pass over the clean 1080p segment (`textPassArgs`: `setpts=N/(30*TB)`, the same drawtext filters, the
+shot's own encoder settings, `-frames:v` kept); a shot without text uses the segment as it is. Shots with `sound:true` still take their
+sound from the original. The final frame and size checks are unchanged. Probes and LUT downloads happen only for shots that are graded or
+keep their sound.
+
+Helpers: before such a render is submitted, its runner (`src/fanout.ts`) does a one-byte ranged GET of every segment. With
+`MIN_HELPED_SHOTS` (4) or more missing, it splits them about 2 per container (longest first onto the least loaded), keeps one share,
+and sends each other share as an internal `kind:"grade"` job (`<jobId>-g<n>`, same links) to the next runners in the pool. The render
+is submitted at once. Its container grades its own share, then picks up the helpers' segments from the cache as they land (polling every
+2 s), and grades any still missing `STEAL_AFTER_MS` (30 s) after its shots began, so a helper that fails, waits in a queue or cold-starts
+only costs time. A grade job is tried once (no retries, no start waits), is dropped if not started within 3 minutes, checks the cache
+before each shot, and its result is only stored. Nothing waits on a helper, so no failure can leave a job stuck. The public `POST /`
+refuses `kind:"grade"`.
+
+Timings: every render result carries `phases` (seconds: `probe`, `shots`, `assemble` (join, mix, finalize, checks), `upload` (video, bed),
+`report`) and `shots: { cached, graded, helpers? }`. They are stored for builders (`GET /jobs/<id>`) and never put in a callback body,
+so Accept callbacks are byte for byte what they were. Grade jobs end with `{ ok, graded, cached, failed, computeSeconds }`.
+
 ## Builder mode: no callback, poll instead
 
 Every job may carry `owner` (1 to 80 of `A-Za-z0-9_-`; the app sends the brand id). `callbackUrl` may be left out **only when `owner` is set**
@@ -200,6 +231,12 @@ the runner.
 `npx wrangler secret put CF_RENDER_SECRET --env builder` with its own secret. The app reads `CF_BUILDER_RENDER_URL` and `CF_BUILDER_RENDER_SECRET` (both, or it falls back to
 `CF_RENDER_URL` / `CF_RENDER_SECRET`).
 
+The builder copy runs 6 runners, so one render can grade its missing shots on up to 6 containers at once ("Shot cache and helpers").
+Containers bill only while running: a standard-4 is about $0.0001 per second at full use (4 vCPU at $0.000020, 12 GiB at $0.0000025
+and 20 GB disk at $0.00000007 per unit-second, before the plan's included usage; check current Containers pricing), and each stays up
+90 s idle after its last job. A fanned-out render does the same grading work as before, spread over more containers; what it adds is
+each helper's start and idle tail, at most about 5 x 90 s of a mostly idle standard-4 per render (a few cents). Idle runners cost nothing.
+
 Needs the Workers Paid plan, Docker running locally with the buildx plugin (`docker buildx version`), and a Cloudflare login
 (`npx wrangler login`). Documented here, not run by the build.
 
@@ -253,10 +290,15 @@ Logs: Workers & Pages > Containers in the dashboard, or `npx wrangler tail nekte
   gain and fade-out, a bed output, two LUTs (identity and inverting `.cube` files it writes) and a report with two frame sheets, and checks the
   bed file's tone, gain and fade, the LUTs' pixels, the report's findings and the sheets' size and tile order; and runs a transcribe job's container half (the mp3's
   format, tone and volume, a clip with no audio, a range past the end) with whisper stubbed, since Workers AI is not available locally. Its source clips use ffmpeg 6 or newer options, so it does not run inside the Debian image.
+- `npm run e2e:cache` (`node test/local-e2e-cache.ts`): the shot cache against a local GET/PUT store: a 9-shot render with text and a
+  caption on an empty cache (all graded, nine clean segments written), the same again (all read from the cache, faster, the very same
+  frames), one shot changed (one graded), the same cut without the cache (same frame count, the text in the same place), a render
+  beside a grade job taking its segments, and a render whose helper never comes (it grades those shots after 30 s). Prints the timings.
+  Uses Arial Bold on macOS unless `RENDER_FONT_FILE` is set. On a shared Mac run it through the heavy-job lock.
 - `npm run typecheck` here (after `npm install`), and `docker build --platform linux/amd64 -t nekter-render .`.
 
 Not covered locally: the container inside Cloudflare (instance sizing, the Durable Object alarm and poll loop, the inactivity timeout),
-range reads against real R2, the builder-mode storage and purge and the `GET /jobs/<id>` route (they need the Durable Object runtime), and the real whisper
+range reads against real R2, the builder-mode storage and purge, the helpers' fan-out between runners (`src/fanout.ts`) and the `GET /jobs/<id>` route (they need the Durable Object runtime), and the real whisper
 call (its answer shape is mapped from the model's documented output and unit-tested with a sample).
 
 ## Using this in another app

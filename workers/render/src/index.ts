@@ -68,6 +68,8 @@ export default {
     }
     const checked = validateJob(parsed);
     if (!checked.ok) return json(400, { error: checked.error });
+    // Grade jobs are sent by one runner to another (src/fanout.ts), never by a caller.
+    if (checked.job.kind === "grade") return json(400, { error: '"kind" must be "render", "proxy" or "transcribe".' });
     await env.RENDER_RUNNER.getByName(runnerName(checked.job.jobId, poolSize(env.RENDER_POOL_SIZE))).enqueue(checked.job);
     return json(202, { accepted: true, jobId: checked.job.jobId });
   },
