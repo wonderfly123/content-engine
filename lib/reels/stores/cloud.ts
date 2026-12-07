@@ -21,6 +21,8 @@ import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
 import { captionStyleOf, captionWindows, resolveCaptions, sameCaptions } from "@/lib/reels/captions";
 import { hasCloudClips, renderState } from "@/lib/reels/cloud-clips";
 import { presignGet } from "@/lib/storage/r2";
+import { brandTextPalette } from "@/lib/reels/brand-text-color";
+import { HOUSE_PALETTE, type TextPalette } from "@/lib/reels/text-style";
 import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
 import { NO_CLIP_LIST_EXTRAS } from "./refusals";
 import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CaptionsView, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
@@ -80,16 +82,16 @@ function extrasNoteOf(cut: UploadedCut, cap: Capability, cloudExtras: boolean): 
  * editor already gets both), where each line shows in the current video, and whether the video already has exactly
  * these burned in. Null for a cut without captions.
  */
-export function captionsView(cut: UploadedCut): CaptionsView | null {
+export function captionsView(cut: UploadedCut, palette: TextPalette = HOUSE_PALETTE): CaptionsView | null {
   const c = cut.captions;
   if (!c?.lines.length || !hasCloudClips(cut)) return null;
   const list = cut.clips!.list;
   return {
     on: c.on,
-    style: captionStyleOf(c.style),
+    style: captionStyleOf(c.style, palette),
     lines: c.lines,
     windows: captionWindows(c.lines, list),
-    burned: Boolean(cut.clips?.burnedCaptions) && sameCaptions(resolveCaptions(c, list), cut.clips!.burnedCaptions),
+    burned: Boolean(cut.clips?.burnedCaptions) && sameCaptions(resolveCaptions(c, list, palette), cut.clips!.burnedCaptions),
   };
 }
 
@@ -97,7 +99,7 @@ export function captionsView(cut: UploadedCut): CaptionsView | null {
  * The view of a row for the browser: no storage keys, no paths, no internal fields. `copies` is the web copy status of
  * the assets a cloud-clips cut uses (missing means not ready).
  */
-export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>): ReelCutView {
+export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>, palette: TextPalette = HOUSE_PALETTE): ReelCutView {
   const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions, ...rest } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
   const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
@@ -129,7 +131,8 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     cloudExtras,
     extrasNote: extrasNoteOf(row.cut, cap, cloudExtras),
     textBurned,
-    captions: captionsView(row.cut),
+    captions: captionsView(row.cut, palette),
+    textColor: palette.fallback,
     rendering: render.rendering,
     renderError: render.renderError,
     clipsReady: preparing === 0,
@@ -155,8 +158,8 @@ async function copiesOf(rows: ReelCutRow[]): Promise<Map<string, WebCopyStatus>>
 }
 
 /** The view with this server's capability for the caller. */
-export async function viewOf(row: ReelCutRow, slug: string, admin: boolean, stage?: ReelStage, seen?: Map<string, Promise<boolean>>, copies?: Map<string, WebCopyStatus>): Promise<ReelCutView> {
-  return toView(row, slug, stage, await capabilityOf(row, admin, seen), copies ?? (await copiesOf([row])));
+export async function viewOf(row: ReelCutRow, slug: string, admin: boolean, stage?: ReelStage, seen?: Map<string, Promise<boolean>>, copies?: Map<string, WebCopyStatus>, palette?: TextPalette): Promise<ReelCutView> {
+  return toView(row, slug, stage, await capabilityOf(row, admin, seen), copies ?? (await copiesOf([row])), palette ?? (await brandTextPalette(row.brandId, slug)));
 }
 
 /** If the cut's post was taken off the calendar, put it back in Final review (inside the caller's transaction). */
@@ -179,7 +182,8 @@ export async function listUploadedCuts(scope: CutScope, admin = false): Promise<
   const states = await postStates(scope.brandId, rows.map((r) => r.cut.postId ?? ""));
   const seen = new Map<string, Promise<boolean>>();
   const copies = await copiesOf(rows);
-  return Promise.all(rows.map((r) => viewOf(r, scope.slug, admin, effectiveStage(r.cut, states), seen, copies)));
+  const palette = await brandTextPalette(scope.brandId, scope.slug);
+  return Promise.all(rows.map((r) => viewOf(r, scope.slug, admin, effectiveStage(r.cut, states), seen, copies, palette)));
 }
 
 export async function getUploadedRow(scope: Pick<CutScope, "brandId" | "workspaceId">, ref: string): Promise<ReelCutRow | null> {

@@ -21,6 +21,7 @@ import { db, schema } from "@/lib/db";
 import { cancelScheduledPost } from "@/lib/editor/schedule";
 import { cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
+import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
 import { isPictureKind, MAX_SLIDES, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
@@ -144,7 +145,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     const now = new Date();
     cut.updatedAt = now.toISOString();
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
-    return toView(saved, scope.slug);
+    return toView(saved, scope.slug, undefined, undefined, undefined, await brandTextPalette(scope.brandId, scope.slug));
   });
 }
 
@@ -215,7 +216,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
   const now = new Date();
   cut.updatedAt = now.toISOString();
   const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
-  return toView(saved, scope.slug);
+  return toView(saved, scope.slug, undefined, undefined, undefined, await brandTextPalette(scope.brandId, scope.slug));
 }
 
 /** Takes a scheduled uploaded cut off the calendar (only before it starts publishing); it goes back to Final review. */
@@ -241,6 +242,6 @@ export async function unscheduleUploadedCut(scope: CutScope, ref: string): Promi
     const now = new Date();
     cut.updatedAt = now.toISOString();
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
-    return toView(saved, scope.slug);
+    return toView(saved, scope.slug, undefined, undefined, undefined, await brandTextPalette(scope.brandId, scope.slug));
   });
 }

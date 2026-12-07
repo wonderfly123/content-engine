@@ -32,6 +32,7 @@ import { storageRoom } from "@/lib/limits/storage";
 import { postRenderJob, renderCallbackUrl, renderTarget, RENDER_LINK_SECONDS, RENDER_NOT_SET_UP, type RenderCallback, type RenderJob } from "@/lib/media/render-worker";
 import { buildReelCutKey, VOICE_CONTENT_TYPES } from "@/lib/storage/keys";
 import { headObject, presignGet, presignPut } from "@/lib/storage/r2";
+import { brandTextPalette } from "./brand-text-color";
 import { clipAssets, cloudClipsProblem } from "./cloud-assets";
 import type { ResolvedCaptions } from "./captions";
 import { assetIdsOf, carriedExtras, failRender, fromClip, hasCloudClips, landRender, liveRender, renderAudioKey, renderTimedOut, revertToOriginal, sameClips, toClip, RENDER_TOO_LONG, RENDERING_NOW } from "./cloud-clips";
@@ -114,7 +115,7 @@ export async function saveCloudClips(scope: CutScope, ref: string, clips: Clip[]
   const problem = cloudClipsProblem(list, found, new Set(assetIdsOf(row.cut)));
   if (problem) throw new Error(problem);
   if (sameClips(list, current)) return (await getUploadedCut(scope, ref, admin))!;
-  const { text, voice, captions } = carriedExtras(row.cut, list);
+  const { text, voice, captions } = carriedExtras(row.cut, list, await brandTextPalette(scope.brandId, scope.slug));
   return startRender(scope, ref, {
     row,
     list,

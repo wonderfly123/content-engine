@@ -11,7 +11,7 @@
  * by a trim shows only for the part left, and not at all when less than 0.3 s is left. Only shots at speed 0.5 to 2
  * show captions (faster or slower, the words no longer match anyone's mouth).
  */
-import { DEFAULT_TEXT_COLOR, DEFAULT_TEXT_WIDTH, clampTextSize, clampTextWidth, colorName } from "./text-style";
+import { DEFAULT_TEXT_COLOR, DEFAULT_TEXT_WIDTH, HOUSE_PALETTE, clampTextSize, clampTextWidth, colorName, type TextPalette } from "./text-style";
 
 export interface CaptionLine {
   /** The library video the words are spoken in (lowercase id). */
@@ -136,12 +136,12 @@ export function playOrder(count: number, windows: readonly CaptionWindow[]): { l
 export const clampCaptionY = (y: number): number => Math.round(Math.min(CAPTION_Y_RANGE[1], Math.max(CAPTION_Y_RANGE[0], y)) * 10) / 10;
 
 /** A stored style made safe: y within 5..95, a size 3..14, a palette colour, a width 30..95 (defaults for anything missing). */
-export function captionStyleOf(style: Partial<CaptionStyle> | undefined): CaptionStyle {
+export function captionStyleOf(style: Partial<CaptionStyle> | undefined, palette: TextPalette = HOUSE_PALETTE): CaptionStyle {
   const y = typeof style?.y === "number" && Number.isFinite(style.y) ? style.y : DEFAULT_CAPTION_STYLE.y;
   return {
     y: clampCaptionY(y),
     size: clampTextSize(style?.size, DEFAULT_CAPTION_STYLE.size),
-    color: colorName(style?.color),
+    color: colorName(style?.color, palette),
     width: clampTextWidth(style?.width),
   };
 }
@@ -150,14 +150,14 @@ export function captionStyleOf(style: Partial<CaptionStyle> | undefined): Captio
  * What a video of these shots shows: null when the cut has no captions, they are off, or no line with words shows
  * anywhere. At most MAX_JOB_CAPTION_LINES windows, the earliest.
  */
-export function resolveCaptions(captions: CutCaptions | undefined | null, shots: readonly CaptionShot[]): ResolvedCaptions | null {
+export function resolveCaptions(captions: CutCaptions | undefined | null, shots: readonly CaptionShot[], palette: TextPalette = HOUSE_PALETTE): ResolvedCaptions | null {
   if (!captions?.on || !captions.lines.length) return null;
   const lines = captionWindows(captions.lines, shots)
     .map((w) => ({ from: w.from, to: w.to, text: captions.lines[w.line].text.trim() }))
     .filter((l) => l.text !== "")
     .slice(0, MAX_JOB_CAPTION_LINES);
   if (lines.length === 0) return null;
-  return { lines, ...captionStyleOf(captions.style) };
+  return { lines, ...captionStyleOf(captions.style, palette) };
 }
 
 /** The same captions (both none, or the same lines, windows and style). */
