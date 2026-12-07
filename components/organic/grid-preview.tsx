@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProfileGrid } from "@/components/organic/profile-grid";
 import { gridTiles, toScheduledItems, withPendingCut } from "@/lib/instagram/grid";
-import { cutsKey, fetchCuts, fetchGrid, fetchPosts, gridKey, postsKey } from "@/lib/instagram/grid-client";
+import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey } from "@/lib/instagram/grid-client";
 import type { ReelMode } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useBrandStore } from "@/lib/stores/brand-store";
@@ -17,7 +17,7 @@ export function GridPreview({ cut, when, coverAt, mode }: { cut: ReelCutView; wh
   const brandId = typeof brand?.id === "string" && /^[0-9a-f-]{36}$/i.test(brand.id) ? brand.id : undefined;
   const postsQ = useQuery({ queryKey: postsKey(brandId), queryFn: () => fetchPosts(brandId!), enabled: Boolean(brandId), refetchInterval: 60_000 });
   const cutsQ = useQuery({ queryKey: cutsKey(brand?.slug), queryFn: () => fetchCuts(brand!.slug), enabled: Boolean(brand?.slug) });
-  const gridQ = useQuery({ queryKey: gridKey(brandId), queryFn: () => fetchGrid(brandId!), enabled: Boolean(brandId), staleTime: 60_000 });
+  const gridQ = useQuery(gridQueryOptions(brandId));
 
   if (!brandId || postsQ.isLoading || cutsQ.isLoading) return <Skeleton className="h-40 w-full max-w-xs" />;
 
@@ -28,7 +28,7 @@ export function GridPreview({ cut, when, coverAt, mode }: { cut: ReelCutView; wh
 
   const grid = gridQ.data ?? null;
   const tiles = gridTiles(items, grid?.live ?? []);
-  const liveNote = gridQ.isLoading ? null : grid ? grid.liveError : "Couldn't load your live Instagram posts right now.";
+  const liveNote = liveNoteOf(gridQ);
   const openOther = (id: string) => { if (id !== pending.post.id) window.open(`/instagram/scheduled?post=${id}`, "_blank", "noopener"); };
 
   return (
@@ -42,6 +42,7 @@ export function GridPreview({ cut, when, coverAt, mode }: { cut: ReelCutView; wh
         liveNote={liveNote}
         scheduledCount={tiles.filter((t) => t.kind === "scheduled").length}
         maxTiles={MAX_TILES}
+        handle={grid?.username}
       />
     </div>
   );

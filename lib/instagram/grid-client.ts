@@ -30,8 +30,29 @@ export async function fetchCuts(slug: string): Promise<ReelCutView[]> {
   return ((await res.json()) as { cuts: ReelCutView[] }).cuts;
 }
 
-export async function fetchGrid(brandId: string): Promise<GridData | null> {
+export async function fetchGrid(brandId: string): Promise<GridData> {
   const res = await fetch(`/api/instagram/grid?brandId=${encodeURIComponent(brandId)}`, { cache: "no-store" });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { data: GridData }).data;
+}
+
+/** The grid query: retried twice, and polled every 30s only while the live posts are missing (liveError set). */
+export const gridQueryOptions = (brandId: string | undefined) => ({
+  queryKey: gridKey(brandId),
+  queryFn: () => fetchGrid(brandId!),
+  enabled: Boolean(brandId),
+  staleTime: 60_000,
+  retry: 2,
+  refetchInterval: (q: { state: { data: GridData | undefined } }) => (q.state.data?.liveError ? 30_000 : (false as const)),
+});
+
+export const LIVE_RETRY_NOTE = "Live posts didn't load, retrying.";
+
+/** The note under the grid: none while loading or when the live posts are there; the server's reason when Instagram
+ *  isn't connected; otherwise (a failed call, which retries) the retry note. */
+export function liveNoteOf(q: { isLoading: boolean; data?: GridData | null }): string | null {
+  if (q.isLoading) return null;
+  const err = q.data ? q.data.liveError : LIVE_RETRY_NOTE;
+  if (!err) return null;
+  return /connect/i.test(err) ? err : LIVE_RETRY_NOTE;
 }

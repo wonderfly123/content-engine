@@ -14,7 +14,7 @@ import { ProfileGrid } from "@/components/organic/profile-grid";
 import { useBrandStore } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
 import { gridTiles, pickSelected, toScheduledItems } from "@/lib/instagram/grid";
-import { cutsKey, fetchCuts, fetchGrid, fetchPosts, gridKey, postsKey } from "@/lib/instagram/grid-client";
+import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey } from "@/lib/instagram/grid-client";
 
 /** The Scheduled page: the selected post as it would look on Instagram, the profile grid with it in place, and every scheduled post. */
 export function ScheduledView() {
@@ -26,7 +26,7 @@ export function ScheduledView() {
 
   const postsQ = useQuery({ queryKey: postsKey(brandId), queryFn: () => fetchPosts(brandId!), enabled: Boolean(brandId), refetchInterval: 60_000 });
   const cutsQ = useQuery({ queryKey: cutsKey(brand?.slug), queryFn: () => fetchCuts(brand!.slug), enabled: Boolean(brand?.slug) });
-  const gridQ = useQuery({ queryKey: gridKey(brandId), queryFn: () => fetchGrid(brandId!), enabled: Boolean(brandId), staleTime: 60_000 });
+  const gridQ = useQuery(gridQueryOptions(brandId));
 
   const select = useCallback((id: string) => router.replace(`/instagram/scheduled?post=${id}`, { scroll: false }), [router]);
   const changed = () => {
@@ -40,7 +40,7 @@ export function ScheduledView() {
   const grid = gridQ.data ?? null;
   const tiles = gridTiles(items, grid?.live ?? []);
   const draftThumbs = grid?.draftThumbs ?? {};
-  const liveNote = gridQ.isLoading ? null : grid ? grid.liveError : "Couldn't load your live Instagram posts right now.";
+  const liveNote = liveNoteOf(gridQ);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">

@@ -4,11 +4,11 @@ import { format } from "date-fns";
 import { Film, Images } from "lucide-react";
 import { Cover } from "@/components/organic/cut-cover";
 import { cn } from "@/lib/utils";
-import type { GridTile, LiveTile } from "@/lib/instagram/grid";
+import { padTiles, type GridTile, type LiveTile } from "@/lib/instagram/grid";
 
 /** Instagram's profile grid: three columns of 3:4 tiles. Scheduled posts are outlined; real posts are not. */
 export function ProfileGrid({
-  tiles, selectedId, onSelect, draftThumbs, liveNote, scheduledCount, maxTiles,
+  tiles, selectedId, onSelect, draftThumbs, liveNote, scheduledCount, maxTiles, handle,
 }: {
   tiles: GridTile[];
   selectedId: string | null;
@@ -19,11 +19,21 @@ export function ProfileGrid({
   scheduledCount: number;
   /** Show only the first this many tiles (a compact grid); all of them when left out. */
   maxTiles?: number;
+  /** The account's handle, shown in a slim header like Instagram's. */
+  handle?: string | null;
 }) {
+  const shown = maxTiles ? tiles.slice(0, maxTiles) : tiles;
+  const blanks = padTiles(shown.length, maxTiles);
   return (
     <div className="flex flex-col gap-2">
+      {handle && (
+        <div className="flex items-center gap-2">
+          <span className="h-6 w-6 shrink-0 rounded-full bg-muted ring-1 ring-border" aria-hidden="true" />
+          <span className="text-sm font-bold">@{handle}</span>
+        </div>
+      )}
       <div className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-md bg-border">
-        {(maxTiles ? tiles.slice(0, maxTiles) : tiles).map((t) => {
+        {shown.map((t) => {
           if (t.kind === "live") return <LiveCell key={t.key} m={t.live} />;
           const { post } = t.item;
           const selected = post.id === selectedId;
@@ -48,13 +58,14 @@ export function ProfileGrid({
             </button>
           );
         })}
+        {Array.from({ length: blanks }, (_, i) => <div key={`blank-${i}`} className="aspect-[3/4] bg-muted" aria-hidden="true" />)}
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className="inline-block h-3 w-3 rounded-sm outline outline-2 -outline-offset-2 outline-dashed outline-primary" aria-hidden="true" />
         Outlined = scheduled, not posted yet
       </p>
       {scheduledCount === 0 && <p className="text-xs text-muted-foreground">Nothing scheduled will show on the grid.</p>}
-      {liveNote && <p className="text-xs text-muted-foreground">{liveNote} Showing the scheduled posts only.</p>}
+      {liveNote && <p className="text-xs text-muted-foreground">{liveNote} Showing scheduled posts only.</p>}
     </div>
   );
 }
