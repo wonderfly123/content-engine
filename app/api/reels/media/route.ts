@@ -65,6 +65,9 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
   // A picture of a picture piece is only ever served from the key stored on the row (a picture name on a video row is 404).
   if (picture) return cloudMedia(access, row.id, file);
   if (footage && hasCloudClips(row.cut)) return cloudFootage(row, file);
+  // A cut's video with a current copy in R2 plays from there, even where its local files are on this server:
+  // streaming from the footage drive through the app is much slower, and the review page loads many at once.
+  if (!footage && row.cut[file as MediaFile] && !row.cut.cloudStale?.[file as MediaFile]) return cloudMedia(access, row.id, file as MediaFile);
   const cap = await capabilityOf(row, await readsLocalReels());
   if (!cap.local) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);
 

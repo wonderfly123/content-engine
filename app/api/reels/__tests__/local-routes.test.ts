@@ -144,10 +144,12 @@ describe("on the machine that has the files, as platform admin", () => {
     expect((await listed())[0]).toMatchObject({ cloudStale: true });
   });
 
-  it("serves the local file, and the clip's footage", async () => {
+  it("plays the cut from its R2 copy, and serves the clip's footage from the drive", async () => {
+    // The cut has a current copy in R2, so it plays from there rather than streaming from the footage drive.
     const res = await mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview`));
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("preview-bytes");
+    expect([302, 307]).toContain(res.status);
+    expect(r2.presignGet).toHaveBeenCalledTimes(1);
+    vi.mocked(r2.presignGet).mockClear();
     await fs.mkdir(path.join(jobs.dir, "demo", "footage"), { recursive: true });
     await fs.writeFile(path.join(jobs.dir, "demo", "footage", "one.mov"), "footage");
     const footage = await mediaRoute(get(`/api/reels/media?ref=${ref}&footage=1&file=footage/one.mov`));

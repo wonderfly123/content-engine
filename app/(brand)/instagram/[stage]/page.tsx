@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Maximize2 } from "lucide-react";
+import { ArrowLeft, Maximize2 } from "lucide-react";
 import { useBrandStore } from "@/lib/stores/brand-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,11 +24,11 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 // The review pipeline for every brand, whether Chats is on or off: one tile per cut (one `reel_cuts` row each), for any
 // member who reaches the brand. What a cut offers here (voice-over, opening text, Edit clips) follows its flags.
 const STAGES = {
-  // "voiceover" is the old separate recording stage; cuts left there finish in the same combined step.
-  cuts: { title: "Review and edit", blurb: "Look at each cut or post and send it back with a note if it needs changes. For videos you can also trim, add a voice-over or choose none, and pick the opening text. Then accept.", show: ["cut_review", "voiceover"] },
   // Sent-back cuts, read-only: Claude is making the changes and each one returns to Review and edit with a new version.
-  claude: { title: "Claude queue", blurb: "Cuts you sent back with notes. Claude is making the changes; each one returns to Review and edit with a new version.", show: ["cut_review", "voiceover"] },
-  final: { title: "Final review", blurb: "Finished posts. Confirm the caption (and the cover, for a video), then pick a time to put them on the calendar.", show: ["final_review", "editing", "scheduled"] },
+  claude: { title: "Claude queue", show: ["cut_review", "voiceover"] },
+  // "voiceover" is the old separate recording stage; cuts left there finish in the same combined step.
+  cuts: { title: "Review and edit", show: ["cut_review", "voiceover"] },
+  final: { title: "Final review", show: ["final_review", "editing", "scheduled"] },
 } as const;
 type StageKey = keyof typeof STAGES;
 
@@ -97,10 +97,9 @@ export default function InstagramPipelinePage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
       <header>
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Review Pipeline · Instagram</p>
+        <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
-        <p className="text-sm text-muted-foreground">{stage.blurb}</p>
-        {inClaudeQueue > 0 && <p className="mt-1 text-sm text-muted-foreground"><Link href="/instagram/claude" className="underline underline-offset-2">{inClaudeQueue} in the Claude queue</Link>. {inClaudeQueue > 1 ? "They return" : "It returns"} here when the changes are made.</p>}
+        {inClaudeQueue > 0 && <p className="mt-1 text-sm text-muted-foreground"><Link href="/instagram/claude" className="underline underline-offset-2">{inClaudeQueue} in the Claude queue</Link></p>}
       </header>
 
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}

@@ -58,6 +58,8 @@ export const routes: RouteAttack[] = [
 
   // ---- storage (Settings > Storage) ----------------------------------------
   { route: "app/api/brands/[id]/storage/route.ts", method: "GET", build: brandParam },
+  { route: "app/api/brands/[id]/text-color/route.ts", method: "GET", build: brandParam },
+  { route: "app/api/brands/[id]/text-color/route.ts", method: "PATCH", build: (victim) => ({ ...brandParam(victim), body: { color: null } }) },
   { route: "app/api/brands/[id]/storage/route.ts", method: "PUT", build: (victim) => ({ ...brandParam(victim), body: { retention: "after_post" } }) },
 
   // ---- chats on or off (Settings > Chats) ------------------------------------

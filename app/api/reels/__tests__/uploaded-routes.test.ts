@@ -30,6 +30,7 @@ vi.mock("@/lib/storage/r2", async () => ({ ...(await vi.importActual<typeof impo
 
 import { DELETE as unscheduleRoute, POST as scheduleRoute } from "../schedule/route";
 import { POST as acceptRoute } from "../accept/route";
+import { pictureAcceptForm } from "@/components/reels/picture-logic";
 import { GET as clipsRoute } from "../clips/route";
 import { GET as mediaRoute } from "../media/route";
 import { GET as listRoute, PATCH as patchRoute } from "../route";
@@ -117,6 +118,15 @@ describe("a ref is checked against the row's brand", () => {
 
     const off = await unscheduleRoute(json("/api/reels/schedule", "DELETE", { ref }));
     expect(off.status).toBe(200);
+    expect((await rowOf()).cut.stage).toBe("final_review");
+  });
+
+  it("accepts a carousel from the first review with the form its Accept button sends", async () => {
+    const [row] = await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, ref));
+    const slides = [1, 2].map((n) => ({ file: `slide-0${n}.jpg`, key: `ws/w/p/slide-0${n}.jpg`, sizeBytes: 10, mediaId: null, width: 1080, height: 1350 }));
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, stage: "cut_review", kind: "carousel", slides, seconds: 0 } }).where(eq(schema.reelCuts.id, ref));
+    const accepted = await acceptRoute(new NextRequest("http://localhost/api/reels/accept", { method: "POST", body: pictureAcceptForm({ ref }) }));
+    expect(accepted.status).toBe(200);
     expect((await rowOf()).cut.stage).toBe("final_review");
   });
 

@@ -117,10 +117,17 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padSta
  * video itself (CaptionsOverlay). The timing comes from the speech and is not edited. Lines are listed in play order;
  * clicking a line's time shows it on the player.
  */
-export function CaptionsStep({ cut, draft, onSeek, disabled }: { cut: ReelCutView; draft: CaptionsDraft; onSeek: (t: number) => void; disabled?: boolean }) {
+export function CaptionsStep({ cut, draft, onSeek, windows, disabled }: {
+  cut: ReelCutView;
+  draft: CaptionsDraft;
+  onSeek: (t: number) => void;
+  /** Where each line shows now, when the clips are being edited (Edit clips); the cut's own windows otherwise. */
+  windows?: readonly CaptionWindow[];
+  disabled?: boolean;
+}) {
   const view = cut.captions;
   if (!view) return null;
-  const order = playOrder(view.lines.length, view.windows);
+  const order = playOrder(view.lines.length, windows ?? view.windows);
   const saving = draft.status === "saving";
   return (
     <>

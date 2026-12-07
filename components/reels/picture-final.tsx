@@ -13,6 +13,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
 import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
+import { DeleteCut } from "./delete-cut";
 import { Split, cutIds, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
@@ -92,6 +93,7 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
           <Button variant="outline" className="min-h-10" onClick={() => sendBack.mutate()} disabled={busy || !note.trim()}>Send back</Button>
         </div>
       </section>}
+      {canEdit && <DeleteCut cut={cut} onDone={onDone} disabled={busy} />}
     </Split>
   );
 }

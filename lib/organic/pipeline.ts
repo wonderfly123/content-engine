@@ -102,20 +102,12 @@ function cutCard(cut: ReelCutView, href: string): PipelineCard {
 /** A cut the reviewer sent back from the first review: it is in Claude's queue until the changes are made. */
 const isSentBack = (c: ReelCutView) => (c.stage === "cut_review" || c.stage === "voiceover") && Boolean(c.changesRequested);
 
-/** Reels waiting in "Review and edit", the Claude queue and "Final review" (the data behind /instagram/cuts and /instagram/final). */
+/** Reels in the Claude queue, "Review and edit" and "Final review" (the data behind /instagram/cuts and /instagram/final). */
 export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
   const available = cuts !== null;
   const all = cuts ?? [];
   const byJob = (a: ReelCutView, b: ReelCutView) => a.job.localeCompare(b.job);
   return [
-    {
-      key: "review",
-      label: "Review and edit",
-      hint: "Cuts and posts waiting on you",
-      href: "/instagram/cuts",
-      available,
-      cards: all.filter((c) => (c.stage === "cut_review" || c.stage === "voiceover") && !isSentBack(c)).sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
-    },
     {
       key: "claude",
       label: "Claude queue",
@@ -123,6 +115,14 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       href: "/instagram/claude",
       available,
       cards: all.filter(isSentBack).sort(byJob).map((c) => cutCard(c, "/instagram/claude")),
+    },
+    {
+      key: "review",
+      label: "Review and edit",
+      hint: "Cuts and posts waiting on you",
+      href: "/instagram/cuts",
+      available,
+      cards: all.filter((c) => (c.stage === "cut_review" || c.stage === "voiceover") && !isSentBack(c)).sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
     },
     {
       key: "final",
@@ -147,13 +147,13 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
       key: "scheduled",
       label: "Scheduled",
       hint: "Queued on the calendar",
-      href: "/calendar",
+      href: "/instagram/scheduled",
       available,
       cards: scheduled.map((p) => ({
         id: p.id,
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.scheduledFor)}${p.status === "failed" ? " · failed" : p.status === "publishing" ? " · publishing" : ""}`,
-        href: `/drafts/${p.draftId}`,
+        href: `/instagram/scheduled?post=${p.id}`,
         tone: p.status === "failed" ? "danger" : "default",
       })),
     },
@@ -173,7 +173,7 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
   ];
 }
 
-/** The four columns in pipeline order. `cuts` or `posts` is null when that source could not be read. */
+/** The five columns in pipeline order: Claude queue, Review and edit, Final review, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
 export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null): PipelineColumn[] {
   return [...reelColumns(cuts), ...postColumns(posts)];
 }

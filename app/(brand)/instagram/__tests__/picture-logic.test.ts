@@ -51,7 +51,8 @@ describe("what a picture piece sends", () => {
     expect(Object.keys(body).sort()).toEqual(["caption", "ref", "when"]);
     expect(body).toEqual({ ref: "abc", caption: "Hello", when: new Date("2026-12-05T09:00").toISOString() });
   });
-  it("accepts with only the ref (no trim, voice or hook fields)", () => {
-    expect([...pictureAcceptForm(carousel).keys()]).toEqual(["ref"]);
+  it("accepts with no voice-over and no opening text, and no trim (the accept route requires both fields)", () => {
+    const form = pictureAcceptForm(carousel);
+    expect(Object.fromEntries(form.entries())).toEqual({ ref: carousel.ref, voice: "0", hook: "" });
   });
 });

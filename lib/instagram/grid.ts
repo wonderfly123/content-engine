@@ -1,0 +1,108 @@
+/**
+ * Pure helpers for the Scheduled view: which scheduled posts will show on the Instagram profile grid, in what
+ * order, and how they sit above the account's real posts. Safe for the browser: no server imports.
+ */
+import type { ReelCutView } from "@/lib/reels/stores/types";
+
+/** A scheduled post as /api/posts returns it (the draft's caption, format and meta are joined in). */
+export interface ScheduledPost {
+  id: string;
+  draftId: string;
+  status: "queued" | "publishing" | "published" | "failed";
+  scheduledFor: string;
+  format: string;
+  caption?: string | null;
+  metaJson?: Record<string, unknown> | null;
+}
+
+/** The cut fields that say where a video goes. */
+type CutPlacement = Pick<ReelCutView, "trial" | "placement">;
+
+export interface ScheduledItem {
+  post: ScheduledPost;
+  /** The reel cut that made this post (its `postId` is the post's id); null for a post made another way. */
+  cut: ReelCutView | null;
+  /** Why it will not appear on the profile grid (plain words), or null when it will. */
+  offGrid: string | null;
+}
+
+/** A published post of the account, as /api/instagram/grid returns it. */
+export interface LiveTile {
+  id: string;
+  permalink: string;
+  imageUrl: string | null;
+  timestamp: string;
+  mediaType: "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM";
+  productType: string;
+}
+
+export type GridTile =
+  | { kind: "scheduled"; key: string; item: ScheduledItem }
+  | { kind: "live"; key: string; live: LiveTile };
+
+/** Max live posts shown under the scheduled ones. */
+export const LIVE_TILE_CAP = 30;
+
+/**
+ * Why a post stays off the profile grid: a Story, a Trial Reel (shown to non-followers only) or a Reel kept to the
+ * Reels tab. The cut's own record wins; without a cut the draft's meta says the same thing. Null means it is on the grid.
+ */
+export function offGridReason(post: Pick<ScheduledPost, "format" | "metaJson">, cut?: CutPlacement | null): string | null {
+  const meta = post.metaJson ?? {};
+  const story = cut ? cut.placement === "story" : post.format === "story";
+  if (story) return "Not on the grid (Story)";
+  const trial = cut ? Boolean(cut.trial) : Boolean(meta.trialReel);
+  if (trial) return "Not on the grid (trial reel)";
+  const reelsOnly = cut ? cut.placement === "reels-only" : meta.reelsOnly === true;
+  if (reelsOnly) return "Not on the grid (Reels tab only)";
+  return null;
+}
+
+/** Posts that have not gone out yet, soonest first, each with the cut that made it (matched by the cut's postId). */
+export function toScheduledItems(posts: ScheduledPost[], cuts: ReelCutView[]): ScheduledItem[] {
+  const byPost = new Map<string, ReelCutView>();
+  for (const c of cuts) if (c.postId && c.stage === "scheduled") byPost.set(c.postId, c);
+  return posts
+    .filter((p) => p.status !== "published")
+    .map((post) => {
+      const cut = byPost.get(post.id) ?? null;
+      return { post, cut, offGrid: offGridReason(post, cut) };
+    })
+    .sort((a, b) => Date.parse(a.post.scheduledFor) - Date.parse(b.post.scheduledFor) || a.post.id.localeCompare(b.post.id));
+}
+
+/** The post to show: the one asked for, else the soonest. */
+export function pickSelected(items: ScheduledItem[], wanted: string | null | undefined): ScheduledItem | null {
+  return items.find((i) => i.post.id === wanted) ?? items[0] ?? null;
+}
+
+/**
+ * The profile grid, newest first (top-left): scheduled posts that will land on it (latest time first, so the soonest
+ * sits just above the live posts), then the account's real posts. Stories never show on a grid; a failed post is not going out.
+ */
+export function gridTiles(items: ScheduledItem[], live: LiveTile[], cap = LIVE_TILE_CAP): GridTile[] {
+  const scheduled = items
+    .filter((i) => i.offGrid === null && i.post.status !== "failed")
+    .sort((a, b) => Date.parse(b.post.scheduledFor) - Date.parse(a.post.scheduledFor) || b.post.id.localeCompare(a.post.id));
+  const published = live
+    .filter((m) => m.productType !== "STORY")
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, cap);
+  return [
+    ...scheduled.map((item): GridTile => ({ kind: "scheduled", key: `s-${item.post.id}`, item })),
+    ...published.map((m): GridTile => ({ kind: "live", key: `l-${m.id}`, live: m })),
+  ];
+}
+
+/** A caption cut to what Instagram shows before "more": at most `max` characters and two lines. */
+export function truncateCaption(caption: string, max = 125): { text: string; truncated: boolean } {
+  const trimmed = caption.trim();
+  const lines = trimmed.split("\n");
+  let text = lines.slice(0, 2).join("\n");
+  let truncated = lines.length > 2;
+  if (text.length > max) {
+    text = text.slice(0, max).replace(/\s+\S*$/, "");
+    truncated = true;
+  }
+  return { text, truncated };
+}
