@@ -137,6 +137,8 @@ async function pullAnalytics(opts: PullOpts): Promise<AnalyticsResult> {
         opts.brandId ? eq(schema.posts.brandId, opts.brandId) : undefined,
         isNotNull(schema.posts.externalPostId),
         isNotNull(schema.posts.publishedAt),
+        // A Story's numbers are only available for a day and are a different set from a Reel's, so Stories are not measured.
+        sql`NOT EXISTS (SELECT 1 FROM drafts d WHERE d.id = posts.draft_id AND d.format = 'story')`,
         lt(schema.posts.publishedAt, ceilingPublishedAt),
         gte(schema.posts.publishedAt, floorPublishedAt),
         sql`(

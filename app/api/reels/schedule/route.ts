@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AccessError, guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
-import { REEL_MODES } from "@/lib/reels/schedule";
+import { REEL_MODES } from "@/lib/reels/placement";
 import { unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
 import { approveCut } from "@/lib/reels/schedule-row";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
@@ -13,9 +13,10 @@ export const maxDuration = 300;
 
 const bodySchema = z.object({
   ref: z.string().uuid(),
-  caption: z.string().min(1).max(2200),
+  /** Required for everything except a Story (a Story has no caption: approveCut refuses an empty one otherwise). */
+  caption: z.string().max(2200),
   when: z.string().datetime(),
-  /** Mode and cover frame are required for a video (approveCut refuses without them) and ignored for a picture piece. */
+  /** Where it goes and the cover frame are required for a video (a Story needs no cover; approveCut refuses without them) and ignored for a picture piece. */
   mode: z.enum(REEL_MODES).optional(),
   coverAt: z.number().min(0).max(3600).optional(),
   /** Opening on-screen text the reviewer picked or wrote; empty or missing means none. */

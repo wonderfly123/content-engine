@@ -15,6 +15,15 @@ export interface CalendarPost {
   publishedAt?: string | null;
   externalUrl?: string | null;
   caption?: string;
+  /** The draft's settings; says whether a Reel is a trial or stays off the grid. */
+  metaJson?: { trialReel?: string | null; reelsOnly?: boolean } | null;
+}
+
+/** The small tag on a tile: a Story, a trial Reel and a Reel kept off the grid read differently from a normal Reel. */
+export function tileLabel(post: Pick<CalendarPost, "format" | "metaJson">): string {
+  if (post.format !== "reel") return post.format;
+  if (post.metaJson?.trialReel) return "trial reel";
+  return post.metaJson?.reelsOnly ? "reel, tab only" : "reel";
 }
 
 const channelColor: Partial<Record<Channel, string>> = {
@@ -49,7 +58,8 @@ export function PostTile({
 }) {
   const band = channelColor[post.channel] ?? "#9CA3AF";
   const isPublished = post.status === "published";
-  const href = isPublished
+  // A Story is gone after a day and has no numbers, so its tile opens the post, not the analytics page.
+  const href = isPublished && post.format !== "story"
     ? `/analytics/post/${post.id}`
     : `/drafts/${post.draftId}`;
 
@@ -76,7 +86,7 @@ export function PostTile({
         <StatusIcon status={post.status} />
       </span>
       <span className="rounded bg-muted px-1 py-px text-[9px] font-medium uppercase tracking-wide">
-        {post.format}
+        {tileLabel(post)}
       </span>
       <span className="ml-auto tabular-nums text-muted-foreground">
         {timeLabel(post.scheduledFor)}

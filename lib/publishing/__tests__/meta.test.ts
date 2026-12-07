@@ -102,6 +102,45 @@ describe('MetaPublisher', () => {
     expect(body!.has('trial_params')).toBe(false);
   });
 
+  it('publish sends share_to_feed=false for a Reel that stays off the grid, and nothing extra otherwise', async () => {
+    const bodies: URLSearchParams[] = [];
+    const pub = reelPublisher(async (_url, init) => {
+      bodies.push(init?.body as URLSearchParams);
+      return new Response(JSON.stringify({ id: 'c' }), { status: 200 });
+    });
+    await pub.publish({ ...reelPost, reels_only: true }, [{ ...videoAsset }]);
+    await pub.publish({ ...reelPost }, [{ ...videoAsset }]);
+    await pub.publish({ ...reelPost, reels_only: false }, [{ ...videoAsset }]);
+    expect(bodies[0].get('share_to_feed')).toBe('false');
+    expect(bodies[0].get('media_type')).toBe('REELS');
+    expect(bodies[0].has('trial_params')).toBe(false);
+    expect(bodies[1].has('share_to_feed')).toBe(false);
+    expect(bodies[2].has('share_to_feed')).toBe(false);
+  });
+
+  it('a trial Reel sends trial_params and no share_to_feed', async () => {
+    let body: URLSearchParams | undefined;
+    const pub = reelPublisher(async (_url, init) => {
+      body = init?.body as URLSearchParams;
+      return new Response(JSON.stringify({ id: 'c' }), { status: 200 });
+    });
+    await pub.publish({ ...reelPost, trial: 'auto', reels_only: true }, [{ ...videoAsset }]);
+    expect(JSON.parse(body!.get('trial_params')!)).toEqual({ graduation_strategy: 'SS_PERFORMANCE' });
+    expect(body!.has('share_to_feed')).toBe(false);
+  });
+
+  it('a Story sends no share_to_feed and is refused before any call when the video is over 60 seconds', async () => {
+    const calls: URLSearchParams[] = [];
+    const pub = reelPublisher(async (_url, init) => {
+      calls.push(init?.body as URLSearchParams);
+      return new Response(JSON.stringify({ id: 's' }), { status: 200 });
+    });
+    await pub.publish({ ...reelPost, format: 'story', reels_only: true }, [{ ...videoAsset, duration_sec: 45 }]);
+    expect(calls[0].has('share_to_feed')).toBe(false);
+    await expect(pub.publish({ ...reelPost, format: 'story' }, [{ ...videoAsset, duration_sec: 75 }])).rejects.toThrow(/at most 60 seconds/);
+    expect(calls).toHaveLength(1);
+  });
+
   it('publish maps Graph errors: expired token vs other API errors', async () => {
     const expired = reelPublisher(async () =>
       new Response(JSON.stringify({ error: { message: 'expired', code: 190, type: 'OAuthException' } }), { status: 400 }),

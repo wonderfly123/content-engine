@@ -12,8 +12,10 @@ tell them the next click. Find out where a cut stands with `list_cuts`: its stat
    videos to approve and schedule". They press "Review and schedule" on the cut.
 3. Cover: pause the video on the frame they want and press "Use current frame", or press "Confirm cover" to keep
    the one suggested.
-4. They check the "Post caption", pick the date and time, and pick the Reel type: Trial Reel, Trial,
-   auto-graduate, or Normal Reel.
+4. They check the "Post caption", pick the date and time, and pick "Where it goes": Reels and grid (a normal
+   Reel), Reels tab only (a Reel that stays off the profile grid), Trial Reel (shown only to people who don't
+   follow yet; they choose whether they or Instagram move it to everyone), or Story (24 hours, no caption, no
+   cover, 3 to 60 seconds: a longer video is refused with a message).
 5. They press "Approve and schedule". The cut shows as Scheduled and the post appears on the brand's Calendar.
 
 Nothing posts until they press Approve and schedule.
