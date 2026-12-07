@@ -4,16 +4,18 @@ import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
+import { GridPreview } from "@/components/organic/grid-preview";
 import { ApprovalNote } from "@/components/layout/approval-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
-import { modeProblem, placementLabel, PLACEMENT_OPTIONS, type ReelMode } from "@/lib/reels/placement";
+import { modeProblem, placementLabel, type ReelMode } from "@/lib/reels/placement";
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipNotes } from "./clip-notes";
+import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
 
@@ -60,8 +62,9 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   // "Where it goes": the trial choice has a second step (graduate by hand or automatically).
-  const [where, setWhere] = useState<"normal" | "reels-only" | "trial-manual" | "story">("trial-manual");
-  const [autoGraduate, setAutoGraduate] = useState(false);
+  // Starts from the choices saved with "Save for later", if any.
+  const [where, setWhere] = useState<Where>(() => (cut.placement === "story" ? "story" : cut.placement === "reels-only" ? "reels-only" : cut.trial ? "trial-manual" : cut.choicesSavedAt ? "normal" : "trial-manual"));
+  const [autoGraduate, setAutoGraduate] = useState(cut.trial === "auto");
   const mode: ReelMode = where === "trial-manual" && autoGraduate ? "trial-auto" : where;
   const story = mode === "story";
   const storyNote = modeProblem(mode, { seconds: cut.seconds });
@@ -71,7 +74,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const canPin = cut.clips && !cut.edits;
   // The cover is the frame people see on the profile grid. It must be confirmed here, even when the editor suggested one.
   const [coverAt, setCoverAt] = useState<number | null>(cut.coverAt ?? null);
-  const [coverConfirmed, setCoverConfirmed] = useState(false);
+  const [coverConfirmed, setCoverConfirmed] = useState(Boolean(cut.choicesSavedAt) && cut.coverAt != null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const file = cut.final ?? cut.preview;
 
@@ -87,15 +90,22 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const burned = cut.hookBurned ?? "";
   const [hook, setHook] = useState(cut.hook ?? burned);
   const textChanges = local && hook.trim() !== burned;
+  const saveChoices = useMutation({
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, caption: story ? "" : caption }),
+    onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const sendBack = useMutation({
     mutationFn: () => patch(cut, { action: "request_changes", note, clipNotes }),
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const busy = schedule.isPending || sendBack.isPending;
+  const incomplete = !story && (!caption.trim() || coverAt === null || !coverConfirmed);
+  const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
 
   return (
     <Split video={<Player cut={cut} file={file} videoRef={videoRef} />}>
+      {cut.choicesSavedAt && <p className="text-xs text-muted-foreground">Saved {new Date(cut.choicesSavedAt).toLocaleDateString()}, ready to schedule.</p>}
       {local && (
         <>
           <label className="text-xs font-medium text-muted-foreground">Opening text (first seconds of the video)</label>
@@ -108,26 +118,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
         </>
       )}
       {canApprove && (
-        <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1 text-xs font-medium text-muted-foreground">Where it goes</legend>
-          {PLACEMENT_OPTIONS.map((o) => (
-            <div key={o.value} className={`rounded-md border p-2 text-sm ${where === o.value ? "border-foreground" : ""}`}>
-              <label className="flex cursor-pointer items-start gap-2">
-                <input type="radio" name="where" className="mt-1" checked={where === o.value} onChange={() => setWhere(o.value as typeof where)} />
-                <span className="flex flex-col">
-                  <span className="font-medium">{o.label}</span>
-                  <span className="text-xs text-muted-foreground">{o.help}</span>
-                </span>
-              </label>
-              {o.value === "trial-manual" && where === "trial-manual" && (
-                <div className="ml-6 mt-1.5 flex flex-col gap-1 text-xs">
-                  <label className="flex items-center gap-1.5"><input type="radio" name="graduate" checked={!autoGraduate} onChange={() => setAutoGraduate(false)} />I move it to everyone myself, in Instagram</label>
-                  <label className="flex items-center gap-1.5"><input type="radio" name="graduate" checked={autoGraduate} onChange={() => setAutoGraduate(true)} />Instagram moves it to everyone when it does well</label>
-                </div>
-              )}
-            </div>
-          ))}
-        </fieldset>
+        <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
       )}
       {!story && (
         <>
@@ -163,9 +154,13 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       <div className="flex gap-2">
         <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="flex-1" aria-label="Post time" />
       </div>
+      {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} mode={mode} />}
       {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
-      <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || (!story && (!caption.trim() || coverAt === null || !coverConfirmed))}>
+      <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
+      </Button>
+      <Button variant="outline" onClick={() => saveChoices.mutate()} disabled={busy || !!storyNote || incomplete}>
+        {saveChoices.isPending ? "Saving…" : "Save for later"}
       </Button>
         </>
       ) : (

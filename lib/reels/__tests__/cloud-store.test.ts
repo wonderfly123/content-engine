@@ -86,6 +86,21 @@ describe("reviewing", () => {
     expect((await rowOf(ref)).cut).toMatchObject({ stage: "editing", changesRequested: true });
   });
 
+  it("Save for later keeps the Final review choices; outside Final review it is refused", async () => {
+    const choices = { action: "save_choices" as const, caption: "  Ready  ", mode: "trial-auto" as const, coverAt: 3 };
+    await expect(patchCut(scopeOf(a), ref, choices, false)).rejects.toThrow("this cut is not in Final review");
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
+    await patchCut(scopeOf(a), ref, choices, false);
+    const saved = (await rowOf(ref)).cut;
+    expect(saved).toMatchObject({ stage: "final_review", caption: "Ready", trial: "auto", placement: null, coverAt: 3 });
+    expect(typeof saved.choicesSavedAt).toBe("string");
+    await patchCut(scopeOf(a), ref, { action: "save_choices", caption: "x", mode: "story", coverAt: null }, false);
+    expect((await rowOf(ref)).cut).toMatchObject({ placement: "story", trial: null });
+    expect((await rowOf(ref)).cut.coverAt).toBeUndefined();
+    await patchCut(scopeOf(a), ref, { action: "request_changes", note: "Again" }, false);
+    expect((await rowOf(ref)).cut.choicesSavedAt).toBeUndefined();
+  });
+
   it("Accept with a trim goes to the maker with the trim; without one, straight to Final review", async () => {
     const trimmed = await acceptCut(scopeOf(a), ref, { keep: [{ from: 1, to: 8 }, { from: 10, to: 20 }], voice: false, hook: "", placement: null, audio: null }, false);
     expect(trimmed.stage).toBe("editing");
