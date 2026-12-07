@@ -13,6 +13,8 @@
       "images": { "base": { "dockerfile": "./Dockerfile" } }
     }
   ],
+  // Workers AI: whisper for transcribe jobs (src/index.ts).
+  "ai": { "binding": "AI" },
   "durable_objects": {
     "bindings": [{ "name": "RENDER_RUNNER", "class_name": "RenderRunner" }]
   },

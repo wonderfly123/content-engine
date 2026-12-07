@@ -302,6 +302,32 @@ describe("secrets and the callback", () => {
     expect(callbackBody({ ...job, kind: "proxy" }, { ok: false, error: "Clip 2 could not be read." })).toBe('{"jobId":"11111111-1111-4111-8111-111111111111","kind":"proxy","ok":false,"error":"Clip 2 could not be read."}');
   });
 
+  it("adds bedSizeBytes, luts and report to a render callback only when the job used them", () => {
+    const job = { jobId: "11111111-1111-4111-8111-111111111111", kind: "render" as const };
+    const base = { ok: true as const, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2 };
+    const report = { black: [{ from: 0, to: 0.2 }], freeze: [], lufs: -14.2, truePeak: -1.1, sheets: 2 };
+    expect(callbackBody(job, { ...base, bedSizeBytes: 5000, luts: true, report })).toMatch(
+      /"captionsWidthPct":null,"bedSizeBytes":5000,"luts":true,"report":\{"black":\[\{"from":0,"to":0\.2\}\],"freeze":\[\],"lufs":-14\.2,"truePeak":-1\.1,"sheets":2\}\}$/,
+    );
+    expect(callbackBody(job, { ...base, luts: false })).not.toMatch(/luts|bedSizeBytes|report/);
+    expect(callbackBody(job, base)).toMatch(/"captionsWidthPct":null}$/);
+    expect(callbackBody({ ...job, kind: "proxy" }, { ...base, bedSizeBytes: 5, luts: true, report })).not.toMatch(/luts|bedSizeBytes|report/);
+  });
+
+  it("builds a transcribe callback from the transcript only", () => {
+    const job = { jobId: "33333333-3333-4333-8333-333333333333", kind: "transcribe" as const };
+    const segments = [{ from: 0.5, to: 2, text: "Hello there", words: [{ word: "Hello", from: 0.5, to: 1 }, { word: "there", from: 1, to: 2 }] }];
+    const body = callbackBody(job, { ok: true, seconds: 4.2, hasAudio: true, meanDb: -22.1, maxDb: -3, text: "Hello there", segments, computeSeconds: 7.5, audioBase64: "AAAA" });
+    expect(body).toBe(
+      '{"jobId":"33333333-3333-4333-8333-333333333333","kind":"transcribe","ok":true,"seconds":4.2,"hasAudio":true,"meanDb":-22.1,"maxDb":-3,"text":"Hello there",' +
+        '"segments":[{"from":0.5,"to":2,"text":"Hello there","words":[{"word":"Hello","from":0.5,"to":1},{"word":"there","from":1,"to":2}]}],"computeSeconds":7.5}',
+    );
+    expect(callbackBody(job, { ok: true, seconds: 0, hasAudio: false, meanDb: null, maxDb: null, text: "", segments: [], computeSeconds: 1 })).toBe(
+      '{"jobId":"33333333-3333-4333-8333-333333333333","kind":"transcribe","ok":true,"seconds":0,"hasAudio":false,"meanDb":null,"maxDb":null,"text":"","segments":[],"computeSeconds":1}',
+    );
+    expect(callbackBody(job, { ok: false, error: "The transcription service could not read the audio." })).toMatch(/"ok":false,"error":"The transcription/);
+  });
+
   it("signs the raw body so the app's verifier accepts it, and only with the same secret", async () => {
     const body = callbackBody({ jobId: "11111111-1111-4111-8111-111111111111", kind: "proxy" }, { ok: true, seconds: 4, sizeBytes: 9, width: 960, height: 540, computeSeconds: 2 });
     const signature = await signBody("shared-secret", body);

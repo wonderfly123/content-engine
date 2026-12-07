@@ -18,7 +18,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deliverCallback } from "../src/callback.ts";
-import { callbackBody, validateJob, type Job, type JobResult } from "../src/contract.ts";
+import { callbackBody, validateJob, type Job, type JobResult, type TranscribeResult } from "../src/contract.ts";
+import { cleanResult } from "../src/result.ts";
+import { mapWhisper } from "../src/transcribe.ts";
 import { runJob } from "../container/jobs.ts";
 
 const SECRET = "local-e2e-secret";
@@ -35,11 +37,22 @@ function check(name: string, ok: boolean, detail = ""): void {
 
 // ---- sources -----------------------------------------------------------------------------------------------------
 
+/** E2E_ONLY=builder runs just the bed, LUT, report and transcribe checks (small sources; the 4K HEVC clip is slow to make on a busy machine). */
+const ONLY_BUILDER = process.env.E2E_ONLY === "builder";
+
 function makeSources(): void {
+  if (!ONLY_BUILDER) makeHdrSource();
+  makeOtherSources();
+}
+
+function makeHdrSource(): void {
   // 4 s of 3840x2160 10-bit HEVC, HLG / bt2020, with a 330 Hz tone (it must not be heard: sound is off for it).
   ff("-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=330:duration=4",
     "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1",
     "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-c:a", "aac", join(dir, "hdr.mov"));
+}
+
+function makeOtherSources(): void {
   // 6 s vertical SDR with a 1000 Hz tone.
   ff("-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30:duration=6", "-f", "lavfi", "-i", "sine=frequency=1000:duration=6",
     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", join(dir, "vert.mp4"));
@@ -50,6 +63,12 @@ function makeSources(): void {
   ff("-f", "lavfi", "-i", "sine=frequency=700:duration=2", "-c:a", "libopus", join(dir, "voice.webm"));
   // A flat blue picture (white, yellow and near-black text all stand out on it).
   ff("-f", "lavfi", "-i", "color=c=0x204080:size=540x960:rate=30:duration=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", join(dir, "blue.mp4"));
+  // A second bed that changes: 4 s of 220 Hz, then 16 s of 440 Hz (a start 5 s in must hear only 440 Hz).
+  ff("-f", "lavfi", "-i", "sine=frequency=220:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=16", "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]", "-map", "[a]", "-c:a", "aac", join(dir, "bed2.m4a"));
+  // Colour LUTs: the identity, and one that inverts every channel (a 2-point 3D table, red varies fastest).
+  const cube = (f: (v: number) => number) => `LUT_3D_SIZE 2\n${[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${f(r)} ${f(g)} ${f(b)}`))).join("\n")}\n`;
+  writeFileSync(join(dir, "identity.cube"), cube((v) => v));
+  writeFileSync(join(dir, "invert.cube"), cube((v) => 1 - v));
   // The bed: the cut's current video, 20 s with a 220 Hz tone.
   ff("-f", "lavfi", "-i", "color=c=gray:size=270x480:rate=30:duration=20", "-f", "lavfi", "-i", "sine=frequency=220:duration=20",
     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", join(dir, "bed.mp4"));
@@ -158,9 +177,9 @@ const frameHashes = (file: string): string =>
 async function runAndCallback(raw: unknown): Promise<{ job: Job; result: JobResult; body: string }> {
   const checked = validateJob(raw, { allowInsecure: true });
   if (!checked.ok) throw new Error(`job rejected: ${checked.error}`);
-  const result = await runJob(checked.job, { tmpRoot: dir });
+  const result = (await runJob(checked.job, { tmpRoot: dir })) as JobResult;
   const body = callbackBody(checked.job, result);
-  const delivered = await deliverCallback(checked.job.callbackUrl, SECRET, body);
+  const delivered = await deliverCallback(checked.job.callbackUrl ?? "", SECRET, body);
   check(`${checked.job.kind} ${checked.job.jobId}: callback delivered`, delivered);
   return { job: checked.job, result, body };
 }
@@ -183,12 +202,74 @@ function faststart(file: string): boolean {
   return moov > 0 && mdat > 0 && moov < mdat;
 }
 
+/** The sound bed, colour LUTs and the quality report of a render, and the container half of a transcribe job. */
+async function builderChecks(runAndCallback: (raw: unknown) => Promise<{ job: Job; result: JobResult; body: string }>, base: string, src: (name: string) => string, callbackUrl: string): Promise<void> {
+  const blue = { url: src("blue.mp4"), in: 0, dur: 1, speed: 1, cropX: null, sound: false };
+  const sheetUrl = (n: number) => `${base}/put/sheet-${n}.jpg`;
+  const r = await runAndCallback({
+    kind: "render", jobId: "e2e-builder-0001", callbackUrl, output: { url: `${base}/put/builder.mp4`, contentType: "video/mp4" },
+    clips: [{ ...blue, lut: { url: src("identity.cube") } }, { ...blue, in: 1, lut: { url: src("invert.cube") } }],
+    audio: { url: src("bed2.m4a"), in: 5, gainDb: -6, fadeOut: 1 }, bedOutput: { url: `${base}/put/builder-bed.m4a`, contentType: "audio/mp4" },
+    report: { sheets: [{ url: sheetUrl(1), times: [0.2, 0.8, 1.2, 1.8], columns: 2 }, { url: sheetUrl(2), times: [0, 1, 1.9], columns: 3 }] },
+  });
+  check("builder render: ok", r.result.ok, r.result.ok ? `${r.result.computeSeconds}s compute` : (r.result as { error: string }).error);
+  if (!r.result.ok) return;
+  const body = JSON.parse(r.body);
+  const bed = puts.get("/put/builder-bed.m4a") ?? Buffer.alloc(0);
+  check("builder render: callback carries luts, bedSizeBytes and the report", body.luts === true && body.bedSizeBytes === bed.length && bed.length > 1000 && body.report?.sheets === 2, r.body.slice(-300));
+  check("report: blue is not black, a still picture is frozen, loudness measured", body.report.black.length === 0 && body.report.freeze.length >= 1 && body.report.freeze[0].from < 0.2 && typeof body.report.lufs === "number" && typeof body.report.truePeak === "number", JSON.stringify(body.report));
+  const out = join(dir, "builder-out.mp4");
+  const bedFile = join(dir, "builder-bed.m4a");
+  writeFileSync(out, puts.get("/put/builder.mp4") ?? Buffer.alloc(0));
+  writeFileSync(bedFile, bed);
+  // The LUTs: the inverting one gives the opposite of the identity one, per channel (both go through the same conversion).
+  const mid = (t: number) => { const f = rgbFrame(out, t); const i = (960 * 1080 + 540) * 3; return [f[i], f[i + 1], f[i + 2]]; };
+  const id = mid(0.5);
+  const inv = mid(1.5);
+  check("luts: identity keeps the blue, inverting gives its opposite", id[2] > id[0] + 40 && inv[0] > inv[2] + 40 && id.every((v, k) => Math.abs(v + inv[k] - 255) < 20), `${id} vs ${inv}`);
+  // The bed file: AAC m4a of the cut's length, 440 Hz (it starts 5 s in), 6 dB down, fading out over the last second; the cut has the same bed.
+  const a = probe(bedFile, "stream=codec_name,sample_rate,channels:format=duration", "a:0");
+  check("bed output: AAC 48 kHz stereo m4a as long as the cut", a.streams[0]?.codec_name === "aac" && a.streams[0].sample_rate === "48000" && a.streams[0].channels === 2 && Math.abs(Number(a.format.duration) - 2) < 0.1, JSON.stringify(a));
+  const pcm = decodeAudio(bedFile);
+  const first = { p440: tonePower(pcm, 440, 0.1, 0.8), p220: tonePower(pcm, 220, 0.1, 0.8) };
+  const ref = tonePower(decodeAudio(join(dir, "bed2.m4a")), 440, 6, 6.7);
+  check("bed output: the bed starts 5 s in (440 Hz, no 220 Hz)", first.p440 > 1e-6 && first.p220 < first.p440 * 0.01, JSON.stringify(first));
+  check("bed output: gain -6 dB (about a quarter of the power)", first.p440 / ref > 0.18 && first.p440 / ref < 0.34, `${(10 * Math.log10(first.p440 / ref)).toFixed(1)} dB`);
+  check("bed output: fades out over the last second", tonePower(pcm, 440, 1.6, 1.95) < first.p440 * 0.35, `${tonePower(pcm, 440, 1.6, 1.95)} vs ${first.p440}`);
+  check("the cut itself has the same bed", tonePower(decodeAudio(out), 440, 0.1, 0.8) > 1e-6 && tonePower(decodeAudio(out), 220, 0.1, 0.8) < first.p440 * 0.01);
+  // The sheets: JPEG, 216x384 frames tiled; sheet 1 is 2x2 with blue on top and orange below.
+  const dims = (n: number) => { const f = join(dir, `sheet-${n}.jpg`); writeFileSync(f, puts.get(`/put/sheet-${n}.jpg`) ?? Buffer.alloc(0)); return { f, s: probe(f, "stream=codec_name,width,height", "v:0").streams[0] }; };
+  const s1 = dims(1);
+  const s2 = dims(2);
+  check("sheets: 2x2 (432x768) and 3x1 (648x384) JPEGs", s1.s.codec_name === "mjpeg" && s1.s.width === 432 && s1.s.height === 768 && s2.s.width === 648 && s2.s.height === 384, JSON.stringify([s1.s, s2.s]));
+  const px = execFileSync("ffmpeg", ["-v", "error", "-i", s1.f, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], { maxBuffer: 16 * 1024 * 1024 });
+  const at = (x: number, y: number) => { const i = (y * 432 + x) * 3; return [px[i], px[i + 1], px[i + 2]]; };
+  check("sheets: frames in the order of the times (blue, blue / orange, orange)", at(100, 100)[2] > at(100, 100)[0] && at(324, 100)[2] > at(324, 100)[0] && at(100, 484)[0] > at(100, 484)[2] && at(324, 484)[0] > at(324, 484)[2], JSON.stringify([at(100, 100), at(324, 484)]));
+
+  // ---- transcribe, the container's half: a small mono mp3 of the range and its volume; Workers AI is not available here ----
+  const t = await runJob({ kind: "transcribe", jobId: "e2e-transcribe-01", owner: "e2e", source: { url: src("vert.mp4"), in: 1, dur: 3 }, language: "en" }, { tmpRoot: dir }) as TranscribeResult;
+  check("transcribe: ok, 3 s of audio, volume measured", t.ok && t.hasAudio && Math.abs(t.seconds - 3) < 0.2 && typeof t.meanDb === "number" && typeof t.maxDb === "number" && (t.maxDb as number) < 0, JSON.stringify({ ...t, audioBase64: undefined }));
+  const mp3 = join(dir, "t.mp3");
+  writeFileSync(mp3, Buffer.from(t.audioBase64 ?? "", "base64"));
+  const m = probe(mp3, "stream=codec_name,sample_rate,channels,bit_rate", "a:0").streams[0];
+  check("transcribe: mono 16 kHz mp3 at 32 kbit/s holding the 1000 Hz tone", m?.codec_name === "mp3" && m.sample_rate === "16000" && m.channels === 1 && Math.abs(Number(m.bit_rate) - 32000) < 4000 && tonePower(decodeAudio(mp3), 1000, 0.3, 2.5) > 1e-6, JSON.stringify(m));
+  const none = await runJob({ kind: "transcribe", jobId: "e2e-transcribe-02", owner: "e2e", source: { url: src("flat.mp4"), in: 0 }, language: "en" }, { tmpRoot: dir }) as TranscribeResult;
+  check("transcribe: a clip with no audio stream says so and holds no audio", none.ok && !none.hasAudio && none.seconds === 0 && none.meanDb === null && !none.audioBase64, JSON.stringify(none));
+  const late = await runJob({ kind: "transcribe", jobId: "e2e-transcribe-03", owner: "e2e", source: { url: src("vert.mp4"), in: 50, dur: 3 }, language: "en" }, { tmpRoot: dir }) as TranscribeResult | { ok: false; error: string };
+  check("transcribe: a range past the end is ok with no audio", late.ok && !late.hasAudio && late.seconds === 0, JSON.stringify({ ...late, audioBase64: undefined }));
+  // What the runner does next, with whisper's answer stubbed: only the transcript is concluded and sent.
+  const final = cleanResult({ ...t, ...mapWhisper({ text: " Hi there", segments: [{ start: 0.2, end: 1, text: " Hi there", words: [{ word: " Hi", start: 0.2, end: 0.5 }, { word: " there", start: 0.5, end: 1 }] }] }) });
+  const tBody = callbackBody({ jobId: "e2e-transcribe-01", kind: "transcribe" }, final);
+  check("transcribe: the concluded body has the transcript and never the audio", /"text":"Hi there","segments":\[\{"from":0.2,"to":1,"text":"Hi there","words":\[\{"word":"Hi"/.test(tBody) && !tBody.includes(t.audioBase64 ?? "?") && !("audioBase64" in JSON.parse(tBody)), tBody.slice(0, 200));
+}
+
 async function main(): Promise<void> {
   makeSources();
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const src = (name: string) => `${base}/src/${name}`;
   const callbackUrl = `${base}/callback`;
+  if (ONLY_BUILDER) return builderChecks(runAndCallback, base, src, callbackUrl);
 
   // ---- render: four shots, a bed, one shot with its own sound ----
   const clips = [
@@ -390,6 +471,8 @@ async function main(): Promise<void> {
     const r = await runAndCallback({ kind: "render", jobId: `e2e-voice-${name.replace(" ", "")}`, clips: [flat[0]], audio: null, voice: { url: src(voice) }, output: { url: `${base}/put/never.mp4`, contentType: "video/mp4" }, callbackUrl });
     check(`voice (${name}): the job fails with a plain sentence`, !r.result.ok && r.result.error === want, JSON.stringify(r.result));
   }
+
+  await builderChecks(runAndCallback, base, src, callbackUrl);
 
   // ---- render that fails: an unreachable clip -> ok:false, one plain sentence, no link ----
   const failed = await runAndCallback({ kind: "render", jobId: "e2e-render-0003", clips: [{ url: src("missing.mov"), in: 0, dur: 1, speed: 1, cropX: null, sound: false }], audio: null, output: { url: `${base}/put/never.mp4`, contentType: "video/mp4" }, callbackUrl });

@@ -4,23 +4,20 @@
  * presigned links with ffmpeg, write to a scratch folder that is removed afterwards, and PUT one mp4 to the output link.
  * Errors that come back never include a link.
  */
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { JOB_TIMEOUT_MS, type Job, type JobResult, type ProxyJob, type RenderJob } from "../src/contract.ts";
+import { JOB_TIMEOUT_MS, type AnyResult, type Job, type JobResult, type ProxyJob, type RenderJob, type TranscribeResult } from "../src/contract.ts";
 import {
-  checkArgs, concatArgs, concatLine, finalizeArgs, FONT_FILE, hasAudioStream, keepsOwnSound, mixArgs, probeArgs, proxyArgs, shotArgs, shotSoundArgs, SHOT_CONCURRENCY, sourceInfoOf, timeline, HEIGHT, WIDTH,
+  bedArgs, checkArgs, concatArgs, concatLine, finalizeArgs, FONT_FILE, hasAudioStream, keepsOwnSound, mixArgs, proxyArgs, shotArgs, shotSoundArgs, SHOT_CONCURRENCY, sourceInfoOf, timeline, HEIGHT, WIDTH,
   type SourceInfo,
 } from "../src/plan.ts";
+import type { ReportResult } from "../src/report.ts";
 import { layoutCaption, layoutText, type ShotText, type TextLayout } from "../src/text.ts";
-import { JobError, mapLimit, run } from "./exec.ts";
-
-/** One ffmpeg call: a shot, the mix, the proxy. The job's own deadline cuts this short. */
-const STEP_TIMEOUT_MS = 20 * 60_000;
-const PROBE_TIMEOUT_MS = 60_000;
-/** Buffered in memory for the PUT (R2 presigned uploads need a Content-Length). */
-const MAX_OUTPUT_BYTES = 900 * 1024 * 1024;
-const PUT_ATTEMPTS = 3;
+import { JobError, mapLimit } from "./exec.ts";
+import { runReport } from "./report.ts";
+import { fetchLut, ffmpeg, ffprobe, probeJson, putFile, type Ctx } from "./shared.ts";
+import { extractAudio } from "./transcribe.ts";
 
 export interface RunOptions {
   /** Where scratch folders go (default: the OS temp folder). */
@@ -30,55 +27,10 @@ export interface RunOptions {
   log?: (line: Record<string, unknown>) => void;
 }
 
-interface Ctx {
-  dir: string;
-  signal: AbortSignal;
-  controller: AbortController;
-  deadline: number;
-}
-
-const stepMs = (ctx: Ctx, cap = STEP_TIMEOUT_MS): number => {
-  const ms = Math.min(cap, ctx.deadline - Date.now());
-  if (ms <= 0) throw new JobError("Rendering took too long.");
-  return ms;
-};
-
-const ffmpeg = (ctx: Ctx, args: string[]) => run("ffmpeg", args, { timeoutMs: stepMs(ctx), signal: ctx.signal });
-
-async function probeJson(ctx: Ctx, url: string, what: string): Promise<unknown> {
-  try {
-    return JSON.parse((await run("ffprobe", probeArgs(url), { timeoutMs: stepMs(ctx, PROBE_TIMEOUT_MS), signal: ctx.signal })).stdout);
-  } catch (err) {
-    if (err instanceof JobError && /too long|stopped/.test(err.message)) throw err;
-    throw new JobError(`${what} could not be read.`);
-  }
-}
-
 async function probe(ctx: Ctx, url: string, what: string): Promise<SourceInfo> {
   const info = sourceInfoOf(await probeJson(ctx, url, what));
   if (!info) throw new JobError(`${what} has no video.`);
   return info;
-}
-
-async function putFile(ctx: Ctx, url: string, path: string, contentType: string): Promise<void> {
-  const size = (await stat(path)).size;
-  if (size > MAX_OUTPUT_BYTES) throw new JobError("The result is too large to upload.");
-  let last = "Upload failed.";
-  for (let attempt = 1; attempt <= PUT_ATTEMPTS; attempt++) {
-    const body = await readFile(path);
-    try {
-      const res = await fetch(url, { method: "PUT", body, headers: { "content-type": contentType }, signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(stepMs(ctx, 10 * 60_000))]) });
-      await res.body?.cancel();
-      if (res.status === 200 || res.status === 201 || res.status === 204) return;
-      last = `Upload failed (HTTP ${res.status}).`;
-      if (res.status < 500) break;
-    } catch (err) {
-      if (ctx.signal.aborted) throw new JobError("The job was stopped.");
-      last = `Upload failed (${(err as Error).name}).`;
-    }
-    if (attempt < PUT_ATTEMPTS) await new Promise((r) => setTimeout(r, 1000 * attempt));
-  }
-  throw new JobError(last);
 }
 
 interface Checked {
@@ -91,10 +43,14 @@ interface Checked {
   text?: boolean;
   voice?: boolean;
   captions?: boolean;
+  /** Render jobs: bytes of the uploaded sound bed, whether colour LUTs were applied, and the quality report. */
+  bedSizeBytes?: number;
+  luts?: boolean;
+  report?: ReportResult;
 }
 
 async function check(ctx: Ctx, file: string): Promise<Checked> {
-  const out = JSON.parse((await run("ffprobe", checkArgs(file), { timeoutMs: stepMs(ctx, PROBE_TIMEOUT_MS), signal: ctx.signal })).stdout) as {
+  const out = JSON.parse((await ffprobe(ctx, checkArgs(file))).stdout) as {
     streams?: Array<{ width?: number; height?: number; nb_read_packets?: string }>;
     format?: { duration?: string };
   };
@@ -142,6 +98,14 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
     if (info.duration > 0 && c.in >= info.duration) throw new JobError(`Clip ${i + 1} starts after the end of its source.`);
   });
   const bedHasAudio = job.audio ? hasAudioStream(await probeJson(ctx, job.audio.url, "The current video")) : false;
+  // Each distinct colour LUT is fetched once, whatever number of shots use it.
+  const lutFiles = new Map<string, string>();
+  const lutUrls = [...new Set(job.clips.flatMap((c) => (c.lut ? [c.lut.url] : [])))];
+  await mapLimit(lutUrls, 4, ctx.controller, async (url, i) => {
+    const file = join(ctx.dir, `lut${i + 1}.cube`);
+    await fetchLut(ctx, url, file);
+    lutFiles.set(url, file);
+  });
 
   const segments: string[] = new Array(job.clips.length);
   const sounds: Array<{ path: string; start: number; seconds: number }> = [];
@@ -151,7 +115,7 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
     const seg = join(ctx.dir, `seg${n}.mp4`);
     const cut = (keyframesOnly?: boolean) =>
       ffmpeg(ctx, shotArgs({
-        clip, info, out: seg, keyframesOnly,
+        clip, info, out: seg, keyframesOnly, lutFile: clip.lut ? lutFiles.get(clip.lut.url) : undefined,
         text: textPlan ? { ...textPlan, shotStart: shots[i].start } : undefined,
         captions: captionPlans.map((p) => ({ ...p, shotStart: shots[i].start, shotSeconds: shots[i].seconds })),
       })).catch((e: unknown) => {
@@ -178,7 +142,8 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
   const joined = join(ctx.dir, "joined.mp4");
   await ffmpeg(ctx, concatArgs(list, joined));
   const mixed = join(ctx.dir, "mixed.mp4");
-  await ffmpeg(ctx, mixArgs({ bedUrl: bedHasAudio ? job.audio!.url : null, sounds, voiceUrl: job.voice?.url ?? null, total: total / 30, video: joined, out: mixed }));
+  const bed = { bedUrl: bedHasAudio ? job.audio!.url : null, bedIn: job.audio?.in, bedGainDb: job.audio?.gainDb, bedFadeOut: job.audio?.fadeOut, voiceUrl: job.voice?.url ?? null, total: total / 30, video: joined };
+  await ffmpeg(ctx, mixArgs({ ...bed, sounds, out: mixed }));
   const out = join(ctx.dir, "out.mp4");
   await ffmpeg(ctx, finalizeArgs(mixed, true, out));
 
@@ -186,8 +151,19 @@ async function render(job: RenderJob, ctx: Ctx): Promise<Checked> {
   if (done.frames !== total) throw new JobError(`The render came out with ${done.frames} frames instead of ${total}.`);
   if (done.width !== WIDTH || done.height !== HEIGHT) throw new JobError(`The render came out ${done.width}x${done.height} instead of ${WIDTH}x${HEIGHT}.`);
   await putFile(ctx, job.output.url, out, job.output.contentType);
+  let bedSizeBytes: number | undefined;
+  if (job.bedOutput) {
+    const m4a = join(ctx.dir, "bed.m4a");
+    await ffmpeg(ctx, bedArgs({ ...bed, sounds: [], out: m4a }));
+    await putFile(ctx, job.bedOutput.url, m4a, job.bedOutput.contentType);
+    bedSizeBytes = (await stat(m4a)).size;
+  }
+  const report = job.report ? await runReport(job.report, out, total / 30, ctx) : undefined;
   const textApplied = !!textPlan && shots.some((s) => s.start < textPlan.layout.until);
-  return { ...done, text: textApplied, voice: !!job.voice, captions: captionPlans.length > 0 };
+  return {
+    ...done, text: textApplied, voice: !!job.voice, captions: captionPlans.length > 0,
+    ...(bedSizeBytes !== undefined ? { bedSizeBytes } : {}), ...(lutFiles.size > 0 ? { luts: true } : {}), ...(report ? { report } : {}),
+  };
 }
 
 async function proxy(job: ProxyJob, ctx: Ctx): Promise<Checked> {
@@ -203,7 +179,7 @@ async function proxy(job: ProxyJob, ctx: Ctx): Promise<Checked> {
 }
 
 /** Runs one job to its result. Never throws; the scratch folder is gone when it returns. */
-export async function runJob(job: Job, opts: RunOptions = {}): Promise<JobResult> {
+export async function runJob(job: Job, opts: RunOptions = {}): Promise<AnyResult> {
   const started = Date.now();
   const limit = opts.timeoutMs ?? JOB_TIMEOUT_MS;
   const controller = new AbortController();
@@ -215,6 +191,12 @@ export async function runJob(job: Job, opts: RunOptions = {}): Promise<JobResult
   const dir = await mkdtemp(join(opts.tmpRoot ?? tmpdir(), "render-"));
   const ctx: Ctx = { dir, signal: controller.signal, controller, deadline: started + limit };
   try {
+    const seconds = () => Math.round(((Date.now() - started) / 1000) * 10) / 10;
+    if (job.kind === "transcribe") {
+      const extracted: TranscribeResult = { ...(await extractAudio(job, ctx)), computeSeconds: seconds() };
+      opts.log?.({ jobId: job.jobId, kind: job.kind, ok: true, seconds: extracted.seconds, computeSeconds: extracted.computeSeconds });
+      return extracted;
+    }
     const done = job.kind === "render" ? await render(job, ctx) : await proxy(job, ctx);
     const result: JobResult = {
       ok: true,
@@ -230,6 +212,7 @@ export async function runJob(job: Job, opts: RunOptions = {}): Promise<JobResult
             textSizePct: done.text === true && job.text ? job.text.sizePct : null, textColor: done.text === true && job.text ? job.text.color : null,
             // And the line widths, so the app can tell it from one that wraps everything at 88%.
             textWidthPct: done.text === true && job.text ? job.text.widthPct : null, captionsWidthPct: done.captions === true && job.captions ? job.captions.widthPct : null,
+            ...(done.bedSizeBytes !== undefined ? { bedSizeBytes: done.bedSizeBytes } : {}), ...(done.luts === true ? { luts: true } : {}), ...(done.report ? { report: done.report } : {}),
           }
         : {}),
     };

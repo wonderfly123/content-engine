@@ -1,7 +1,9 @@
 # Render service (Cloudflare Containers)
 
-Cuts an edited video from library clips with ffmpeg (`render`), and makes a small web-playable copy of one clip for
-a browser editor (`proxy`). The app (Vercel, no ffmpeg) POSTs a job, gets `202`, and later receives a signed callback.
+Cuts an edited video from library clips with ffmpeg (`render`), makes a small web-playable copy of one clip for
+a browser editor (`proxy`), and writes down the words in a stretch of a clip (`transcribe`, Workers AI whisper). The app
+(Vercel, no ffmpeg) POSTs a job, gets `202`, and later receives a signed callback. A builder (a local agent with no public
+address) leaves the callback out and polls instead ("Builder mode" below).
 Each shot is read straight from its presigned link with input seeking (`-ss` before `-i`), so a multi-GB camera original
 is never downloaded whole; only the shots' segments and the result touch the container's disk, and they are removed
 after every job.
@@ -11,8 +13,13 @@ after every job.
   take 25 minutes, so the runner submits it and polls every 5 seconds instead of holding one long request.
 - `container/server.ts`: the HTTP server inside the container (Node + Debian ffmpeg). `container/jobs.ts` runs the
   two jobs; `container/exec.ts` runs ffmpeg with time limits.
-- `src/contract.ts` (jobs, validation, signing, callback body), `src/plan.ts` (frame counts, crop, tonemap, audio plan,
-  every ffmpeg argument list) and `src/text.ts` (opening text and captions: wrapping, line positions, drawtext filters): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
+- `src/contract.ts` (jobs, validation, signing, callback body), `src/plan.ts` (frame counts, crop, tonemap, LUT, audio plan,
+  every ffmpeg argument list), `src/text.ts` (opening text and captions: wrapping, line positions, drawtext filters),
+  `src/report.ts` (the quality report: validation, ffmpeg lists, parsing of ffmpeg's log), `src/transcribe.ts` (the transcribe
+  job: validation, ffmpeg lists, whisper's answer mapped), `src/links.ts` (link checks) and `src/result.ts` (the result the runner
+  concludes with): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
+- `container/shared.ts`, `container/report.ts`, `container/transcribe.ts`: the container's shared helpers, the report and the
+  transcribe extraction.
 - `test/local-e2e.ts`: the end-to-end check on this machine (below).
 
 This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wrangler, not `cf`.
@@ -26,21 +33,28 @@ This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wra
 ```
 { "kind":"render", "jobId":"<uuid>",
   "clips":[ { "url":"<https presigned GET of the ORIGINAL>", "in":<sec>, "dur":<source sec>, "speed":<number>, "cropX":<0..1|null>, "sound":<bool> } ... ],   // play order, 1..200
-  "audio": { "url":"<https presigned GET of the cut's current video>" } | null,
+  "audio": { "url":"<https presigned GET of the bed file>", "in":<0..3600>, "gainDb":<-30..6>, "fadeOut":<0..5> } | null,  // in, gainDb, fadeOut optional
   "text": { "value":"<1..120 chars, \n = line break>", "seconds":<0.5..10>, "x":<10..90>, "y":<5..95>,
             "sizePct":<3..14, default 7>, "widthPct":<30..95, default 88>, "color":"<#RRGGBB, default #E3A838>" } | null,                             // optional, absent = none
   "voice": { "url":"<https presigned GET of an audio-only recording>" } | null,                                      // optional, absent = none
   "captions": { "lines":[ { "from":<sec in the cut>, "to":<sec, after from>, "text":"<1..200 chars, no control chars>" } ... ],  // 1..400, any order
                 "y":<5..95, default 70>, "sizePct":<3..14, default 6>, "widthPct":<30..95, default 88>, "color":"<#RRGGBB, default #E3A838>" } | null,  // optional, absent = none
   "output": { "url":"<presigned PUT>", "contentType":"video/mp4" },
-  "callbackUrl":"<https>" }
+  "bedOutput": { "url":"<presigned PUT>", "contentType":"audio/mp4" },                                               // optional
+  "report": { "sheets":[ { "url":"<presigned PUT>", "times":[<sec in the cut> x 1..30], "columns":<1..10> } ... ] },  // optional, 1..20 sheets
+  "owner":"<1..80 of A-Za-z0-9_->",                                                                                  // optional (builder mode)
+  "callbackUrl":"<https>" }                                                                                          // optional only with owner
 ```
+
+Each clip may also carry `"lut": { "url":"<https presigned GET of a .cube>" }` (see "Colour LUT"). Every field after `output`, and
+the three `audio` options, is optional; a job without them is built with exactly the ffmpeg arguments it always had.
 
 Output: one mp4, H.264 high, 1080x1920, 30 fps, yuv420p, bt709, AAC 48 kHz stereo, `+faststart`, all metadata stripped.
 Each clip contributes exactly `round(dur/speed*30)` frames (at least 1, as `lib/reels/render.ts` does). HDR sources are tonemapped
 to SDR as `workers/editor/skill/scripts/render.sh` does. Sources that are not 9:16 are scaled to fill and cropped, horizontal
 position from `cropX` (0.5 when null); rotation metadata is honoured. Audio: if `audio` is given, the bed is that file's audio
-from 0, trimmed or padded with silence to the video length; shots with `sound:true` also contribute their own audio at their place
+from `in` seconds (default 0), raised or lowered by `gainDb` (default 0), faded out over the last `fadeOut` seconds of the cut
+(default none; capped at the cut's length), trimmed or padded with silence to the video length; shots with `sound:true` also contribute their own audio at their place
 in the timeline (tempo-corrected for speed between 0.5 and 2, omitted outside that), mixed over the bed with the bed lowered
 about 8 dB under them; with `audio` null and no sound shots, the file gets a silent AAC track.
 
@@ -71,6 +85,27 @@ I=-15, TP=-1.5), the bed drops under it (sidechain compressor) and comes back up
 shots that keep their own sound are still mixed in at their places. A link without an audio stream fails the job before anything is
 cut: "The voice-over recording could not be read." or "The voice-over recording has no sound."
 
+Colour LUT (`clips[].lut`): each distinct link is downloaded once into the scratch folder (a `.cube` with a 3D table, at most 24 MB:
+"A colour LUT could not be downloaded (...)." / "A colour LUT is not a usable .cube file.") and applied to that shot the way the local
+pipeline does (`using-frameio-footage/scripts/conform.py`): after the scale and crop, `format=gbrp10le,lut3d=file=...`, then
+`scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`. The LUT is the conversion from the camera's own encoding, so a shot with a LUT is
+**not** tonemapped first (a LUT-graded N-Log clip tagged bt2020 would otherwise be tonemapped before the LUT sees it); a shot without one
+is built as before. Opening text and captions are drawn after it, so they are not graded. Frame counts do not change. The result says
+`luts: true` when any shot had a LUT and they were applied.
+
+Sound bed output (`bedOutput`): after the render the cut's bed as used is also uploaded: the music after `in`, gain and fade, plus the
+processed voice-over if any (the bed ducked under it as in the cut), trimmed or padded to the video length, with **no** shot's own sound and
+no ducking for them. AAC 160k, 48 kHz stereo, `.m4a` (`audio/mp4`), faststart, no metadata; silence when the job has neither bed nor voice-over.
+The result says `bedSizeBytes`.
+
+Quality report (`report`): after the render, on the local output file, one ffmpeg pass runs `blackdetect` (d=0.1, pix_th=0.10),
+`freezedetect` (n=-60dB, d=0.5) and `ebur128` (integrated loudness and true peak). Each sheet is one JPEG (q about 4, `image/jpeg`)
+of the frames at its `times` (in the order given, each seeked on the output and clamped to its last frame), every frame scaled to 216x384,
+tiled `columns` wide (the last row stays black when not full), PUT to its link. A time past the cut's length is refused when the job is
+checked ("Report sheet 2 needs "times" as 1 to 30 seconds from 0 to 12.5."). The result says
+`report: { black:[{from,to}], freeze:[{from,to}], lufs:<number|null>, truePeak:<number|null>, sheets:<uploaded count> }`; a freeze
+still open at the end of the file runs to its end. A report or sheet that cannot be made or uploaded fails the job (the video and bed are already uploaded).
+
 `kind: "proxy"`: a small web-playable copy of one clip.
 
 ```
@@ -80,25 +115,66 @@ cut: "The voice-over recording could not be read." or "The voice-over recording 
 Output: H.264 main, long edge 960 (keep aspect, apply rotation, even dimensions), at most 30 fps, CRF 26, a keyframe every 15 frames
 (the browser editor scrubs it), AAC 96k, `+faststart`, SDR bt709, metadata stripped.
 
+`kind: "transcribe"`: the words in a stretch of a clip.
+
+```
+{ "kind":"transcribe", "jobId":"<id>", "owner":"<owner>", "source":{ "url":"<https presigned GET>", "in":<sec >=0, default 0>, "dur":<0.3..900, default to the end> },
+  "language":"<2 letters, default en>", "callbackUrl":"<https>" }        // no output; callbackUrl optional with owner
+```
+
+The container reads only the range (input seeking) and makes a mono 16 kHz 32 kbit/s mp3 of at most 900 s, and measures mean and max volume
+(`volumedetect`). It hands the mp3 (base64) to the runner as its internal poll answer. The runner calls Workers AI in the same alarm step
+that sees it, `env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio, language })` (binding `AI`, `"ai": { "binding": "AI" }` in
+`wrangler.jsonc`, 150 s limit), and concludes with only the transcript: **the audio is never written to Durable Object storage**, a result
+or a callback. Whisper's `segments[].start/end/text/words[].word/start/end` are mapped to `{from,to,text,words:[{word,from,to}]}` (spaces
+trimmed, times in seconds from the start of the range, so relative to `in`; a segment with no `words` gets `[]`). Result and callback body:
+
+```
+{ "jobId","kind":"transcribe","ok":true,"seconds":<audio length>,"hasAudio":<bool>,"meanDb":<number|null>,"maxDb":<number|null>,
+  "text":"<all the words>","segments":[ {"from","to","text","words":[{"word","from","to"}]} ],"computeSeconds":<float> }
+```
+
+A clip with no audio stream (or a range past its end) is `ok:true, hasAudio:false, seconds:0, text:"", segments:[]`. A whisper failure or timeout is
+`ok:false` with "The transcription service could not read the audio." (not retried).
+
+## Builder mode: no callback, poll instead
+
+Every job may carry `owner` (1 to 80 of `A-Za-z0-9_-`; the app sends the brand id). `callbackUrl` may be left out **only when `owner` is set**
+(otherwise `400 "callbackUrl" must be an https link.`). A job with no callback skips the callback stage: the runner stores the result under
+`result:<jobId>` = `{ owner, kind, result, at }` for 24 hours (an index key per result and the alarm purge it; the alarm is scheduled for the
+oldest expiry). Read it with the same bearer:
+
+```
+GET /jobs/<jobId>?owner=<owner>   ->   200 { "state":"queued" | "running" | "done", "result"?: <the callback body without jobId/kind, see below> }
+                                       404 { "error":"No such job." }   unknown, expired, or the owner differs
+                                       400 when the owner parameter is missing or malformed;  401 / 500 as for POST
+```
+
+`queued` is accepted but not yet running in a container, `running` is submitted to it, `done` carries the result (`{ ok:true, ... }` or `{ ok:false, error }`,
+the same fields as the callback body minus `jobId` and `kind`). The request goes to the runner that owns the job (`runnerName(jobId, pool)`). A job with an
+owner AND a callback is also visible there until its callback is delivered. A repeated `jobId` is ignored while the job is stored and while its
+result is stored (24 h), so a resent job never runs twice. Anything but POST on `/` and GET on `/jobs/<id>` is `405`.
+
 Callback: POST to `callbackUrl`, signed `X-Nekter-Signature` = hex HMAC-SHA256 of the raw request body, key `CF_RENDER_SECRET` (the same
 secret as the bearer token, as in the frames service). Body
 
 ```
 { "jobId","kind","ok":true,"seconds":<float>,"sizeBytes":<int>,"width":<int>,"height":<int>,"computeSeconds":<float wall time> }
 { ...the same for kind "render", then "text":<bool>,"voice":<bool>,"captions":<bool>,"textSizePct":<number|null>,"textColor":"<#RRGGBB>"|null,
-  "textWidthPct":<number|null>,"captionsWidthPct":<number|null> }
+  "textWidthPct":<number|null>,"captionsWidthPct":<number|null>,
+  "bedSizeBytes":<int>,"luts":true,"report":{...} }   // the last three only when the job asked for them / had LUTs
 // whether the opening text / the voice-over / the captions were really applied, the size and colour the text was burned with,
 // and the line width each was wrapped to
 { "jobId","kind","ok":false,"error":"<one plain sentence>" }
 ```
 
-A render callback always carries `text`, `voice` and `captions` (false when the job had none), `textSizePct` / `textColor` / `textWidthPct`
+A transcribe callback has the body above. A render callback always carries `text`, `voice` and `captions` (false when the job had none), `textSizePct` / `textColor` / `textWidthPct`
 (null without text) and `captionsWidthPct` (null without captions), so the app can tell a worker that applied them from an old deployed one that ignored the fields: an app that sent captions, or a
 size, colour or width other than today's, counts a render whose callback does not confirm them as failed. Proxy callbacks do not have them. A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
 
 Answers: `202 { accepted: true, jobId }` once accepted, `400 { error: "<plain sentence>" }` for an invalid job (types, ranges, https-only
 links with no credentials, local names or bare IPs, 1 to 200 clips, total output at most 180 s, speed above 0 and at most 2000),
-`401` for a missing or wrong bearer, `405` for anything but POST, `500` while the secret is not set. A repeated `jobId` while the
+`401` for a missing or wrong bearer, `405` for anything but POST (and GET `/jobs/<id>`), `500` while the secret is not set. A repeated `jobId` while the
 first is still stored is accepted and ignored, so it never starts a second run.
 
 Limits and behaviour: the whole job has 25 minutes (the container stops its ffmpeg runs at that point and the callback says
@@ -137,6 +213,7 @@ Worker side (`wrangler.jsonc`):
 - `CF_RENDER_SECRET` (secret): the bearer token callers send and the callback's signing key.
 - `RENDER_POOL_SIZE` (var, default 2): runners working at once; each runs at most one container and one job at a time.
 - `RENDER_INSTANCE` (var, default `standard-4`: 4 vCPU, 12 GiB, 20 GB disk).
+- `AI` (Workers AI binding, `"ai": { "binding": "AI" }`): whisper for transcribe jobs. Billed per use on the account.
 
 The image installs `fonts-urw-base35` for the opening text (`/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf`, `FONT_FILE` in
 `src/plan.ts`) and its build fails if that file is missing or ffmpeg has no `drawtext` filter. The container's optional
@@ -166,11 +243,15 @@ Logs: Workers & Pages > Containers in the dashboard, or `npx wrangler tail nekte
   blue shots with a 12% white opening text (its ink box and centre) and a near-black caption across the shot boundary (only inside its
   window, at its height, gone after it). It needs an ffmpeg with `drawtext` (Homebrew's has it) and, for the text,
   `RENDER_FONT_FILE` set to a bold font file, e.g. `RENDER_FONT_FILE="/System/Library/Fonts/Supplemental/Arial Bold.ttf" npm run e2e`
-  (`E2E_FRAME_OUT=/path/frame.jpg` also saves a frame from inside the text window). Its source clips use ffmpeg 6 or newer options, so it does not run inside the Debian image.
+  (`E2E_FRAME_OUT=/path/frame.jpg` also saves a frame from inside the text window). It also renders a cut with a bed starting 5 s in with
+  gain and fade-out, a bed output, two LUTs (identity and inverting `.cube` files it writes) and a report with two frame sheets, and checks the
+  bed file's tone, gain and fade, the LUTs' pixels, the report's findings and the sheets' size and tile order; and runs a transcribe job's container half (the mp3's
+  format, tone and volume, a clip with no audio, a range past the end) with whisper stubbed, since Workers AI is not available locally. Its source clips use ffmpeg 6 or newer options, so it does not run inside the Debian image.
 - `npm run typecheck` here (after `npm install`), and `docker build --platform linux/amd64 -t nekter-render .`.
 
 Not covered locally: the container inside Cloudflare (instance sizing, the Durable Object alarm and poll loop, the inactivity timeout),
-and range reads against real R2.
+range reads against real R2, the builder-mode storage and purge and the `GET /jobs/<id>` route (they need the Durable Object runtime), and the real whisper
+call (its answer shape is mapped from the model's documented output and unit-tested with a sample).
 
 ## Using this in another app
 

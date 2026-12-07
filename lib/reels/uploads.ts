@@ -39,8 +39,8 @@ import { db, schema } from "@/lib/db";
 import { appBase, startSchema, storedMusic, withStorage, MAX_CUT_SECONDS, UPLOAD_CONTENT_TYPE, type BrandAccess } from "@/lib/editor/external-cut";
 import { storageRoom } from "@/lib/limits/storage";
 import { ensureWebCopies } from "@/lib/assets/web-copy";
-import { BED_CONTENT_TYPES, buildReelBedKey, buildReelCutKey, type BedContentType } from "@/lib/storage/keys";
-import { headObject, presignPut } from "@/lib/storage/r2";
+import { BED_CONTENT_TYPES, buildBuilderBrandPrefix, buildReelBedKey, buildReelCutKey, type BedContentType } from "@/lib/storage/keys";
+import { copyObject, headObject, presignPut } from "@/lib/storage/r2";
 import { postStates, type ReelCutRow, type Tx } from "./stores/cloud";
 import { isPictureKind, type CloudClip, type CutVersion, type PendingUpload, type UploadedCut } from "./stores/types";
 import { brandTextPalette } from "./brand-text-color";
@@ -78,6 +78,11 @@ export const uploadSchema = startSchema.extend({
 export type StartUploadInput = z.input<typeof uploadSchema> & {
   /** A suggested opening text with its settings (lib/reels/upload-text.ts); kept until finish, used only with clips. */
   hook?: Partial<Record<keyof UploadHookInput, unknown>>;
+  /**
+   * A finished cloud render of this brand's (lib/builder/job-state.ts finishedRender): its video, and its sound bed (declare
+   * it as `bed`, audio/mp4, with the bed's size), are copied to this version's keys inside storage, so no file is uploaded.
+   */
+  fromRender?: { videoKey: string; bedKey?: string | null };
 };
 
 /** What finish_cut_upload may send besides the clip list. */
@@ -100,6 +105,8 @@ export interface UploadStarted {
   bedUploadUrl?: string;
   bedUploadHeaders?: Record<string, string>;
   expiresAt: string;
+  /** True when the video (and bed) were copied from a cloud render: nothing is left to upload. */
+  copied?: boolean;
 }
 
 export interface UploadFinished {
@@ -138,6 +145,12 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
   if (!parsed.success) throw refuse(parsed.error.issues[0]?.message ?? "Those cut details are not valid.");
   const d = parsed.data;
   const hook = checkUploadHook(input.hook ?? {});
+  const from = input.fromRender;
+  if (from) {
+    const prefix = buildBuilderBrandPrefix(access);
+    if (!from.videoKey.startsWith(prefix) || (from.bedKey && !from.bedKey.startsWith(prefix))) throw refuse("That render does not belong to this brand.");
+    if (from.bedKey && !d.bed) throw refuse("The render has a sound bed, so the upload must declare it.");
+  }
   const job = d.job ?? DEFAULT_JOB;
   const cutId = d.cutId ?? defaultCutId(d.title);
   if (d.coverAt !== undefined && d.coverAt > d.seconds) throw refuse("cover_at is past the end of the cut.");
@@ -189,9 +202,15 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
 
   const uploadUrl = await withStorage(() => presignPut(key, UPLOAD_LINK_SECONDS));
   const bedUploadUrl = bedKey ? await withStorage(() => presignPut(bedKey, UPLOAD_LINK_SECONDS)) : null;
+  // A cloud render is already in storage: copy it to the version's keys, so finish_cut_upload finds it as if it had been uploaded.
+  if (from) {
+    await withStorage(() => copyObject(from.videoKey, key));
+    if (from.bedKey && bedKey) await withStorage(() => copyObject(from.bedKey!, bedKey));
+  }
   return {
     cutRef: rowId,
     version,
+    ...(from ? { copied: true } : {}),
     uploadUrl,
     uploadHeaders: { "Content-Type": UPLOAD_CONTENT_TYPE },
     ...(bedUploadUrl && d.bed ? { bedUploadUrl, bedUploadHeaders: { "Content-Type": d.bed.contentType } } : {}),
