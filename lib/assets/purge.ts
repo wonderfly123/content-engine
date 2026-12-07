@@ -17,6 +17,9 @@
  *
  * Speed: objects of one asset are removed at the same time, and PURGE_CONCURRENCY assets at once (see purgeAssets).
  *
+ * A library original replaced by a smaller copy (asset_replaced_files) that is still kept in R2 for undo goes with its
+ * asset, and so does a copy an undo left behind; the original's fingerprint is remembered too, so it is not imported again.
+ *
  * Storage accounting needs nothing more (lib/limits/storage.ts sums rows): deleting an asset row stops its sizeBytes
  * counting, and an asset that is a chat clip (media_object_id) is counted through its media object, which is marked
  * deleted here (deleted_at, as lib/media/retention.ts does) so it stops counting too.
@@ -27,7 +30,7 @@ import { rememberDeletedImportHashes, rememberDeletedImportPaths } from "@/lib/a
 import { frameKey } from "@/lib/media/describe";
 import { deleteObject, R2_URI_PREFIX, StorageRequestError } from "@/lib/storage/r2";
 
-const { assets, draftAssets, campaignItems, mediaObjects } = schema;
+const { assets, draftAssets, campaignItems, mediaObjects, assetReplacedFiles } = schema;
 
 export interface PurgeInput {
   brandId: string;
@@ -81,13 +84,15 @@ const describeError = (err: unknown): string => (err instanceof StorageRequestEr
 /** Assets handled at once. Each one's objects go in parallel too, so a call is limited by the slowest asset of a group, not by the sum. */
 export const PURGE_CONCURRENCY = 6;
 
-type Row = { id: string; storageUrl: string; thumbnailUrl: string | null; mediaObjectId: string | null; sourcePath: string | null; contentMd5: string | null };
+type Row = { id: string; storageUrl: string; thumbnailUrl: string | null; mediaObjectId: string | null; sourcePath: string | null; contentMd5: string | null; replaced?: Replaced };
+/** What a replaced asset (asset_replaced_files) still keeps in R2: the original (kept for undo) or a copy left by an undo, and the originals' fingerprints. */
+type Replaced = { keys: string[]; md5s: string[] };
 type Outcome = { kind: "deleted"; row: Row } | { kind: "skipped"; reason: "in_use" | "not_found" } | { kind: "failed"; reason: string };
 
 /** The keys an asset owns, or the reason to refuse (a key outside this workspace). */
 function keysOf(row: Row, workspaceId: string): { keys: Set<string> } | { refused: string } {
   const keys = new Set<string>();
-  for (const url of [row.storageUrl, row.thumbnailUrl]) {
+  for (const url of [row.storageUrl, row.thumbnailUrl, ...(row.replaced?.keys ?? []).map((k) => `${R2_URI_PREFIX}${k}`)]) {
     const plan = keyFromUrl(url, workspaceId);
     if (!plan.ok) return { refused: plan.reason };
     if (plan.key) keys.add(plan.key);
@@ -137,7 +142,22 @@ export async function purgeAssets({ brandId, workspaceId, assetIds }: PurgeInput
     .select({ id: assets.id, storageUrl: assets.storageUrl, thumbnailUrl: assets.thumbnailUrl, mediaObjectId: assets.mediaObjectId, sourcePath: assets.sourcePath, contentMd5: assets.contentMd5 })
     .from(assets)
     .where(and(eq(assets.brandId, brandId), inArray(assets.id, ids)));
-  const byId = new Map(rows.map((r) => [r.id, r]));
+  const byId = new Map<string, Row>(rows.map((r) => [r.id, r]));
+  // A replaced asset's kept original, or a copy an undo left behind, goes with it; so does the original's fingerprint.
+  if (rows.length) {
+    const swaps = await db
+      .select({ assetId: assetReplacedFiles.assetId, oldKey: assetReplacedFiles.oldKey, newKey: assetReplacedFiles.newKey, oldMd5: assetReplacedFiles.oldMd5, oldRemovedAt: assetReplacedFiles.oldRemovedAt, undoneAt: assetReplacedFiles.undoneAt })
+      .from(assetReplacedFiles)
+      .where(and(eq(assetReplacedFiles.brandId, brandId), inArray(assetReplacedFiles.assetId, rows.map((r) => r.id))));
+    for (const s of swaps) {
+      const row = byId.get(s.assetId);
+      if (!row) continue;
+      row.replaced ??= { keys: [], md5s: [] };
+      const kept = s.undoneAt ? s.newKey : s.oldRemovedAt ? null : s.oldKey;
+      if (kept) row.replaced.keys.push(kept);
+      if (s.oldMd5) row.replaced.md5s.push(s.oldMd5);
+    }
+  }
   const used = await idsInUse(brandId, rows.map((r) => r.id));
 
   const outcomes = new Map<string, Outcome>();
@@ -178,6 +198,6 @@ export async function purgeAssets({ brandId, workspaceId, assetIds }: PurgeInput
   // So neither the folder importer nor an upload brings them back unasked: one update for the paths (folder imports only)
   // and one for the content fingerprints (any stored file); a failure is logged and never fails the purge.
   await rememberDeletedImportPaths(brandId, deletedRows.flatMap((r) => (r.sourcePath ? [r.sourcePath] : [])));
-  await rememberDeletedImportHashes(brandId, deletedRows.flatMap((r) => (r.contentMd5 ? [r.contentMd5] : [])));
+  await rememberDeletedImportHashes(brandId, deletedRows.flatMap((r) => [...(r.contentMd5 ? [r.contentMd5] : []), ...(r.replaced?.md5s ?? [])]));
   return result;
 }

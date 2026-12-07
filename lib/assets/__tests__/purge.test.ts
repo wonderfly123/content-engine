@@ -86,6 +86,15 @@ describe("purgeAssets", () => {
     expect(await rowOf(x.id)).toBeDefined();
   });
 
+  it("also deletes a replaced asset's kept original and remembers the original's fingerprint", async () => {
+    const x = await addAsset({ kind: "video", contentMd5: "c".repeat(32) });
+    const oldKey = `ws/${a.workspaceId}/library/${x.id}-clip.mov`;
+    await db.insert(schema.assetReplacedFiles).values({ assetId: x.id, workspaceId: a.workspaceId, brandId: a.brandId, oldKey, oldSizeBytes: 900, oldMd5: "0".repeat(32), newKey: x.storageUrl.slice(5), newSizeBytes: 500, newMd5: "c".repeat(32), replacedBy: "owner" });
+    expect((await run([x.id])).deleted).toEqual([x.id]);
+    expect(deletedKeys()).toContain(oldKey);
+    expect(new Set(await readDeletedImportHashes(a.brandId))).toEqual(new Set(["c".repeat(32), "0".repeat(32)]));
+  });
+
   it("answers not_found for another brand's asset and leaves it alone", async () => {
     const out = await run([b.assetId, crypto.randomUUID()]);
     expect(out.deleted).toEqual([]);

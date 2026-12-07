@@ -8,7 +8,7 @@ import { readDeletedImportHashes } from "@/lib/assets/import-skip";
 import { isMd5 } from "@/lib/assets/md5";
 import { db, schema } from "@/lib/db";
 
-const { assets } = schema;
+const { assets, assetReplacedFiles } = schema;
 
 export interface InLibrary {
   md5: string;
@@ -34,6 +34,16 @@ export async function findAssetsByMd5(brandId: string, md5s: readonly string[]):
     .orderBy(assets.createdAt);
   const out = new Map<string, InLibrary>();
   for (const r of rows) if (r.md5 && !out.has(r.md5)) out.set(r.md5, { md5: r.md5, assetId: r.id, title: r.label });
+  // An original replaced by a smaller copy (asset_replaced_files) is in the library too: as that copy.
+  const rest = wanted.filter((h) => !out.has(h));
+  if (rest.length) {
+    const replaced = await db
+      .select({ id: assets.id, label: assets.label, md5: assetReplacedFiles.oldMd5 })
+      .from(assetReplacedFiles)
+      .innerJoin(assets, eq(assets.id, assetReplacedFiles.assetId))
+      .where(and(eq(assetReplacedFiles.brandId, brandId), eq(assets.brandId, brandId), eq(assets.archived, false), inArray(assetReplacedFiles.oldMd5, rest)));
+    for (const r of replaced) if (r.md5 && !out.has(r.md5)) out.set(r.md5, { md5: r.md5, assetId: r.id, title: r.label });
+  }
   return [...out.values()];
 }
 

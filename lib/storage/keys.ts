@@ -7,6 +7,7 @@
  *   ws/<workspaceId>/conv/<conversationId>/preview/<jobId>/<sanitised filename>   (the editor's output for one job)
  *
  *   ws/<workspaceId>/library/<assetId>-<sanitised filename>                        (a bulk-imported library original)
+ *   ws/<workspaceId>/library/<assetId>-copy-<md5>.mp4                              (a smaller copy that replaced that original)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uuid>.mp4                        (a cut uploaded for Reels review)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uploadId>/slide-01.jpg|thumb.jpg  (a picture piece uploaded for Reels review)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-bed-<uuid>.<ext>                  (that cut's sound bed, when uploaded)
@@ -132,6 +133,20 @@ export function buildLibraryKey({ workspaceId, assetId, filename }: { workspaceI
     if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
   }
   return `ws/${workspaceId.toLowerCase()}/library/${assetId.toLowerCase()}-${sanitiseFilename(filename)}`;
+}
+
+/**
+ * A smaller prepared copy that replaces a library original (scripts/replace-asset-files.ts):
+ * `ws/<workspaceId>/library/<assetId>-copy-<md5>.mp4`. Derived from the asset and the copy's own MD5, never taken from a
+ * file name, so a re-run of the same copy lands on the same key and a different copy never overwrites it. The caller
+ * still refuses it when it equals the asset's current key (an original can never be overwritten by its copy).
+ */
+export function buildLibraryCopyKey({ workspaceId, assetId, md5 }: { workspaceId: string; assetId: string; md5: string }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["asset", assetId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  if (typeof md5 !== "string" || !/^[0-9a-f]{32}$/.test(md5)) throw new InvalidMediaKeyError("Invalid MD5.");
+  return `ws/${workspaceId.toLowerCase()}/library/${assetId.toLowerCase()}-copy-${md5}.mp4`;
 }
 
 /**
