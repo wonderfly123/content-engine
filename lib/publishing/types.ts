@@ -64,6 +64,8 @@ export interface Post {
    * graduates it in the app; 'auto' = Instagram graduates it on performance.
    */
   trial?: 'manual' | 'auto' | null;
+  /** A normal Reel that stays off the profile grid (Instagram `share_to_feed=false`, Reels tab only). Ignored for trial Reels and Stories. */
+  reels_only?: boolean;
   /** Reels without a cover image: the frame to use as the cover, in milliseconds (Instagram `thumb_offset`). */
   thumb_offset_ms?: number | null;
 }

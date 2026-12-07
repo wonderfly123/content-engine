@@ -181,6 +181,29 @@ describe("publishDuePosts — long-running IG Reel container", () => {
   });
 });
 
+describe("publishDuePosts — where a Reel goes", () => {
+  const video = { id: "a1", brandId: "b1", kind: "video", storageUrl: "https://media.test/cut.mp4", thumbnailUrl: null, mimeType: "video/mp4", width: null, height: null, durationSec: 20, sizeBytes: null, slotIndex: 0, role: "primary" };
+  async function run(metaJson: Record<string, unknown>, format = "reel") {
+    const db = buildDb();
+    db.store.set("drafts", [{ id: "d1", format, caption: "hi", metaJson }]);
+    db.store.set("draft_assets", [video]);
+    const publish = vi.fn().mockResolvedValue({ externalId: "", url: "", pending: true, containerId: "c1" });
+    await publishDuePosts({ db: db as unknown as NonNullable<Parameters<typeof publishDuePosts>[0]>["db"], getPublisherFor: () => mkPublisher({ publish }) });
+    return publish.mock.calls[0][0];
+  }
+
+  it("an older draft (no placement saved) is a Reel on the grid; a saved trial stays a trial", async () => {
+    expect(await run({ trialReel: null })).toMatchObject({ format: "reel", trial: null, reels_only: false });
+    expect(await run({})).toMatchObject({ trial: null, reels_only: false });
+    expect(await run({ trialReel: "auto" })).toMatchObject({ trial: "auto", reels_only: false });
+  });
+
+  it("hands over reelsOnly and the story format", async () => {
+    expect(await run({ trialReel: null, reelsOnly: true })).toMatchObject({ format: "reel", trial: null, reels_only: true });
+    expect(await run({ trialReel: null }, "story")).toMatchObject({ format: "story", reels_only: false });
+  });
+});
+
 describe("publishDuePosts — carousel", () => {
   const slide = (n: number) => ({ id: `a${n}`, brandId: "b1", kind: "image", storageUrl: `https://media.test/slide-${n}.jpg`, thumbnailUrl: null, mimeType: "image/jpeg", width: 1080, height: 1350, durationSec: null, sizeBytes: null, slotIndex: n - 1, role: "primary" });
 

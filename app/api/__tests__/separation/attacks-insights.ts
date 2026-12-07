@@ -168,6 +168,18 @@ export const routes: RouteAttack[] = [
       body: { ref: uploaded(victim), caption: "taken over", when: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), mode: "trial-manual", coverAt: 1, hook: "" },
     }),
   },
+  {
+    route: "app/api/reels/schedule/route.ts",
+    method: "POST",
+    name: "uploaded cut, as a Story (no caption or cover)",
+    build: (victim) => ({ body: { ref: uploaded(victim), caption: "", when: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), mode: "story" } }),
+  },
+  {
+    route: "app/api/reels/schedule/route.ts",
+    method: "POST",
+    name: "uploaded cut, Reels tab only",
+    build: (victim) => ({ body: { ref: uploaded(victim), caption: "taken over", when: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), mode: "reels-only", coverAt: 1, hook: "" } }),
+  },
   { route: "app/api/reels/schedule/route.ts", method: "DELETE", name: "unschedule an uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
   // Routes an uploaded cut cannot use: still checked against its brand before the plain refusal.
   { route: "app/api/reels/clips/route.ts", method: "GET", name: "uploaded cut", build: (victim) => ({ query: { ref: uploaded(victim) } }) },

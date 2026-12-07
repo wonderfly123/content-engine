@@ -11,8 +11,9 @@ import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync } fro
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-export const REEL_MODES = ["trial-manual", "trial-auto", "normal"] as const;
-export type ReelMode = (typeof REEL_MODES)[number];
+import { modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "./placement";
+
+export { REEL_MODES, type ReelMode };
 
 export interface ScheduleCutInput {
   brandSlug: string;
@@ -23,8 +24,8 @@ export interface ScheduleCutInput {
   caption: string;
   when: Date;
   mode: ReelMode;
-  /** Seconds into the video of the frame the reviewer confirmed as the cover. */
-  coverAt: number;
+  /** Seconds into the video of the frame the reviewer confirmed as the cover. Not used for a Story. */
+  coverAt?: number;
   title?: string;
   /** The review job and cut this video is: gives the finished video a stable id. */
   job?: string;
@@ -43,10 +44,13 @@ export interface ScheduledCut {
 }
 
 export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut> {
-  const { brandSlug, video, mode, when, coverAt } = input;
+  const { brandSlug, video, mode, when } = input;
+  const story = mode === "story";
+  // A Story has no cover: a frame is still grabbed for the library thumbnail, but it is not posted.
+  const coverAt = story ? 0 : input.coverAt;
   const caption = input.caption.trim();
   if (!existsSync(video) || !/\.(mp4|mov)$/i.test(video)) throw new Error(`not a video file: ${video}`);
-  if (!caption) throw new Error("caption is empty");
+  if (!caption && !story) throw new Error("caption is empty");
   if (Number.isNaN(when.getTime())) throw new Error("cannot read the scheduled time");
   if (when.getTime() < Date.now() + 60_000) throw new Error("the scheduled time is in the past; scheduled posts publish as soon as they are due");
   if (!REEL_MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
@@ -57,7 +61,9 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   ) as { streams: Array<{ width: number; height: number }>; format: { duration: string } };
   const { width, height } = probe.streams[0];
   const durationSec = Math.round(Number(probe.format.duration));
-  if (!Number.isFinite(coverAt) || coverAt < 0 || coverAt > Number(probe.format.duration)) throw new Error("the cover frame is outside the video");
+  const tooBigForMode = modeProblem(mode, { seconds: Number(probe.format.duration), sizeBytes: statSync(video).size });
+  if (tooBigForMode) throw new Error(tooBigForMode);
+  if (coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > Number(probe.format.duration)) throw new Error("the cover frame is outside the video");
   const work = mkdtempSync(join(tmpdir(), "cut-"));
   const cover = join(work, "cover.jpg");
   const thumb = join(work, "thumb.jpg");
@@ -108,21 +114,22 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
     durationSec, width, height, mimeType: "video/mp4", sizeBytes: size, source: "uploaded", section: "finished_edits", notes: `from ${video}`,
   }).returning({ id: schema.assets.id });
   const [brief] = await db.insert(schema.briefs).values({
-    brandId: brand.id, channel: "instagram", format: "reel", title, status: "approved",
+    brandId: brand.id, channel: "instagram", format: modeDetails(mode).format, title, status: "approved",
     targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date(),
   }).returning({ id: schema.briefs.id });
   const [draft] = await db.insert(schema.drafts).values({
-    briefId: brief.id, brandId: brand.id, channel: "instagram", format: "reel", caption, status: "scheduled", reviewedAt: new Date(),
-    metaJson: { title, trialReel: mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual", sourceFile: video },
+    briefId: brief.id, brandId: brand.id, channel: "instagram", format: modeDetails(mode).format, caption: story ? "" : caption, status: "scheduled", reviewedAt: new Date(),
+    metaJson: { title, ...modeMeta(mode), sourceFile: video },
   }).returning({ id: schema.drafts.id });
-  const [coverAsset] = await db.insert(schema.assets).values({
-    brandId: brand.id, kind: "image", label: `${title} cover`, tags: ["reel-cover"], storageUrl: hostedCover.url, thumbnailUrl: hostedThumb.url,
-    width, height, mimeType: "image/jpeg", sizeBytes: statSync(cover).size, source: "uploaded", section: "finished_edits", notes: `frame at ${at}s of ${video}`,
-  }).returning({ id: schema.assets.id });
-  await db.insert(schema.draftAssets).values([
-    { draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" },
-    { draftId: draft.id, assetId: coverAsset.id, slotIndex: 1, role: "cover" },
-  ]);
+  const links: Array<{ draftId: string; assetId: string; slotIndex: number; role: "primary" | "cover" }> = [{ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" }];
+  if (!story) {
+    const [coverAsset] = await db.insert(schema.assets).values({
+      brandId: brand.id, kind: "image", label: `${title} cover`, tags: ["reel-cover"], storageUrl: hostedCover.url, thumbnailUrl: hostedThumb.url,
+      width, height, mimeType: "image/jpeg", sizeBytes: statSync(cover).size, source: "uploaded", section: "finished_edits", notes: `frame at ${at}s of ${video}`,
+    }).returning({ id: schema.assets.id });
+    links.push({ draftId: draft.id, assetId: coverAsset.id, slotIndex: 1, role: "cover" });
+  }
+  await db.insert(schema.draftAssets).values(links);
   const [post] = await db.insert(schema.posts).values({
     draftId: draft.id, brandId: brand.id, channel: "instagram", status: "queued", scheduledFor: when,
   }).returning({ id: schema.posts.id });

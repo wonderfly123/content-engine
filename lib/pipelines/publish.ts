@@ -196,6 +196,7 @@ async function publishQueuedPost(
     scheduled_for: post.scheduledFor.toISOString(),
     external_container_id: post.externalContainerId,
     trial: draft.trial,
+    reels_only: draft.reelsOnly,
     thumb_offset_ms: draft.thumbOffsetMs,
   };
   const pubAssets: PubAsset[] = draft.assets.map((a) => ({
@@ -394,6 +395,8 @@ interface DraftWithAssets {
   caption: string;
   /** Instagram trial Reel mode, from `drafts.meta_json.trialReel`. */
   trial: "manual" | "auto" | null;
+  /** A Reel that stays off the profile grid, from `drafts.meta_json.reelsOnly`. */
+  reelsOnly: boolean;
   /** Cover frame for a Reel with no cover image, from `drafts.meta_json.coverAtMs`. */
   thumbOffsetMs: number | null;
   assets: Array<{
@@ -457,6 +460,7 @@ async function loadDraftWithAssets(
       draft.metaJson?.trialReel === 'manual' || draft.metaJson?.trialReel === 'auto'
         ? draft.metaJson.trialReel
         : null,
+    reelsOnly: draft.metaJson?.reelsOnly === true,
     thumbOffsetMs:
       typeof draft.metaJson?.coverAtMs === "number" && Number.isFinite(draft.metaJson.coverAtMs)
         ? draft.metaJson.coverAtMs

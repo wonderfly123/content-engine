@@ -44,6 +44,8 @@ export interface ReelCut {
   /** Light edits from cut review (trim, sections cut out), for the editor to apply. The voice-over is timed to the edited cut. */
   edits?: ReelEdits;
   trial?: "manual" | "auto" | null;
+  /** Where an approved Reel goes besides the default (Reels and grid): the Reels tab only, or a Story. Unset = Reels and grid. */
+  placement?: "reels-only" | "story" | null;
   /** Cover (thumbnail) frame, in seconds into the final video. Suggested by the editor, confirmed by the reviewer. */
   coverAt?: number;
   /** Opening on-screen text: drafts from the editor, the reviewer's pick (made in cut review, changeable in final review), and what is currently in the final file. */
@@ -54,7 +56,7 @@ export interface ReelCut {
   hookSeconds?: number;
   hookPos?: { x: number; y: number };
   /** Set when the reviewer approved with opening text that is not on the video yet: the editor adds the text, then schedules with exactly these details. */
-  approval?: { when: string; mode: "trial-manual" | "trial-auto" | "normal"; coverAt: number };
+  approval?: { when: string; mode: "trial-manual" | "trial-auto" | "normal" | "reels-only" | "story"; coverAt?: number };
   scheduledFor?: string;
   postId?: string;
   updatedAt?: string;

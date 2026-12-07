@@ -43,7 +43,8 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const num = (name: string) => (text(name).trim() === "" ? undefined : text(name));
   const access = await requireOwned(schema.reelCuts, text("ref"));
   const fields = fieldsSchema.safeParse({
-    ref: text("ref"), voice: text("voice"), hook: text("hook").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY"),
+    // A form sends a line break as "\r\n": keep it as the plain "\n" the render worker accepts.
+    ref: text("ref"), voice: text("voice"), hook: text("hook").replace(/\r\n?/g, "\n").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY"),
     hookSize: num("hookSize"), hookColor: num("hookColor"),
   });
   if (!fields.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });

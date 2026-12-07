@@ -19,7 +19,7 @@
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { cancelScheduledPost } from "@/lib/editor/schedule";
-import { REEL_MODES, type ReelMode } from "@/lib/reels/schedule";
+import { cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
@@ -38,9 +38,9 @@ export class CloudScheduleError extends Error {
 export interface ScheduleUploadedInput {
   caption: string;
   when: Date;
-  /** Required for a video; a picture piece has no trial mode. */
+  /** Required for a video (where it goes: Reel, Reels tab only, trial Reel or Story); a picture piece has no mode. */
   mode?: ReelMode;
-  /** Seconds into the video of the frame the reviewer confirmed as the cover. Required for a video. */
+  /** Seconds into the video of the frame the reviewer confirmed as the cover. Required for a video, except a Story (it has no cover). */
   coverAt?: number;
   /** Opening text the reviewer chose; from here it can only be the text already on the video. */
   hook?: string;
@@ -49,7 +49,8 @@ export interface ScheduleUploadedInput {
 export async function scheduleUploadedCut(scope: CutScope, ref: string, input: ScheduleUploadedInput): Promise<ReelCutView> {
   const caption = input.caption.trim();
   const { when, mode, coverAt } = input;
-  if (!caption) throw new CloudScheduleError("caption is empty");
+  // A Story has no caption on Instagram.
+  if (!caption && mode !== "story") throw new CloudScheduleError("caption is empty");
   if (Number.isNaN(when.getTime())) throw new CloudScheduleError("cannot read the scheduled time");
   if (when.getTime() < Date.now() + 60_000) throw new CloudScheduleError("the scheduled time is in the past; scheduled posts publish as soon as they are due");
   if (mode !== undefined && !REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
@@ -73,11 +74,18 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
     if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when);
-    if (mode === undefined || coverAt === undefined) throw new CloudScheduleError("a video needs a mode and a cover frame");
+    if (mode === undefined || (coverAt === undefined && mode !== "story")) throw new CloudScheduleError("a video needs a mode and a cover frame");
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
     if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
     if (cut.cloudStale?.final) throw new CloudScheduleError("The finished file in the cloud is older than the one on the editing computer. Schedule it from that computer, or sync it first.");
-    if (!Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5) throw new CloudScheduleError("the cover frame is outside the video");
+    if (mode !== "story" && (coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5)) throw new CloudScheduleError("the cover frame is outside the video");
+    // A Story must fit Instagram's limits (length and file size): refused here in plain words, not when it fails to post.
+    if (mode === "story") {
+      const fileId = cut.finalMediaId ?? cut.mediaId;
+      const [file] = fileId ? await tx.select({ sizeBytes: schema.mediaObjects.sizeBytes }).from(schema.mediaObjects).where(eq(schema.mediaObjects.id, fileId)).limit(1) : [];
+      const tooBig = modeProblem(mode, { seconds: cut.seconds, sizeBytes: file?.sizeBytes });
+      if (tooBig) throw new CloudScheduleError(tooBig);
+    }
 
     const title = `${row.job} · ${cut.title}`;
     const [asset] = await tx
@@ -98,7 +106,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
       .returning({ id: assets.id });
     const [brief] = await tx
       .insert(briefs)
-      .values({ brandId: brand.id, channel: "instagram", format: "reel", title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
+      .values({ brandId: brand.id, channel: "instagram", format: modeDetails(mode).format, title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
       .returning({ id: briefs.id });
     const [draft] = await tx
       .insert(drafts)
@@ -106,16 +114,17 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
         briefId: brief.id,
         brandId: brand.id,
         channel: "instagram",
-        format: "reel",
-        caption,
+        format: modeDetails(mode).format,
+        caption: mode === "story" ? "" : caption,
         status: "scheduled",
         reviewedAt: new Date(),
         metaJson: {
           title,
           reelCutId: row.id,
           version: row.version,
-          coverAtMs: Math.round(Math.max(0, coverAt) * 1000),
-          trialReel: mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual",
+          // A Story has no cover frame.
+          ...(mode === "story" || coverAt === undefined ? {} : { coverAtMs: Math.round(Math.max(0, coverAt) * 1000) }),
+          ...modeMeta(mode),
         },
       })
       .returning({ id: drafts.id });
@@ -129,9 +138,9 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     cut.caption = caption;
     cut.scheduledFor = when.toISOString();
     cut.postId = post.id;
-    cut.coverAt = coverAt;
+    if (mode !== "story" && coverAt !== undefined) cut.coverAt = coverAt;
     cut.hook = cut.hookBurned ?? "";
-    cut.trial = mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual";
+    Object.assign(cut, cutFieldsFor(mode));
     const now = new Date();
     cut.updatedAt = now.toISOString();
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
