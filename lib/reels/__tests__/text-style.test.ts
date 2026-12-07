@@ -101,6 +101,9 @@ describe("the render job and the older render service", () => {
 
   it("sends a hex the server looked up, and the look only when it is not the house one", () => {
     expect(jobText(cutText("Hi", placement))).toEqual({ value: "Hi", ...placement });
+    // A line break saved from a form ("\r\n" or "\r") goes to the worker as "\n", the only control character it accepts.
+    expect(jobText(cutText("The cup is\r\na real pumpkin", placement)).value).toBe("The cup is\na real pumpkin");
+    expect(jobText(cutText("One\rtwo", placement)).value).toBe("One\ntwo");
     expect(jobText(cutText("Hi", placement, { size: 12, color: "white" }))).toEqual({ value: "Hi", ...placement, sizePct: 12, color: "#FFFFFF" });
     expect(jobText(cutText("Hi", placement, { size: 7, color: "black" }))).toEqual({ value: "Hi", ...placement, color: "#111111" });
     // A stored name the palette no longer has falls back to the default's hex, never passes through.
