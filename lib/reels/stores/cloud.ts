@@ -19,7 +19,7 @@ import type { ReelCut, ReelStage } from "@/lib/reels/store";
 import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
 import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
 import { captionStyleOf, captionWindows, resolveCaptions, sameCaptions } from "@/lib/reels/captions";
-import { hasCloudClips, renderState } from "@/lib/reels/cloud-clips";
+import { hasCloudClips, liveRender, renderState, toClip } from "@/lib/reels/cloud-clips";
 import { presignGet } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { HOUSE_PALETTE, type TextPalette } from "@/lib/reels/text-style";
@@ -103,7 +103,9 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
   const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions, ...rest } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
   const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
-  const render = cloudClips ? renderState(row.cut, new Date()) : { rendering: null, renderError: null };
+  const now = new Date();
+  const render = cloudClips ? renderState(row.cut, now) : { rendering: null, renderError: null };
+  const live = cloudClips ? liveRender(row.cut, now) : null;
   const cloudExtras = cloudClips && !isPictureKind(kind) && Boolean(row.cut.preview) && renderTarget() !== null;
   const edited = Boolean(local?.original) || Boolean(cloud?.original);
   // A clip edit re-renders without the editor's text (so `edited` hides it), unless a cloud render burned it in (`clips.burned`).
@@ -134,6 +136,10 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     captions: captionsView(row.cut, palette),
     textColor: palette.fallback,
     rendering: render.rendering,
+    // The shots and burned-in extras of the render in flight: asset ids and timings only (keys stay on the row).
+    pendingClips: live ? live.list.map(toClip) : null,
+    pendingEdit: live ? { text: live.text ?? null, captions: live.captions ?? null, accept: Boolean(live.accept) } : null,
+    cloudSound: cloudClips ? { bed: Boolean(cloud?.bed), voice: Boolean(live ? live.voice : cloud?.voice) } : null,
     renderError: render.renderError,
     clipsReady: preparing === 0,
     clipsPreparing: preparing,

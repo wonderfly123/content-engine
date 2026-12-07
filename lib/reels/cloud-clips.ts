@@ -7,12 +7,12 @@
  * `render.voice`). Whatever it carried becomes the cut's `clips.burned` / `clips.burnedCaptions` / `clips.voice` when it
  * lands; one started by Accept (`render.accept`) also sets the cut's opening text and mode and moves it to Final review.
  */
-import { resolveCaptions, type ResolvedCaptions } from "./captions";
+import { resolveCaptions, sameCaptions, type ResolvedCaptions } from "./captions";
 import { totalSeconds, type Clip } from "./clips";
 import { clampHookSeconds, placementOf, samePlacement, type HookPlacement } from "./hook-placement";
 import { DEFAULT_HOOK_STYLE, hookStyleOf, isDefaultHookStyle, sameHookStyle, type HookStyle, type TextPalette } from "./text-style";
 import { inFirstReview } from "./stores/refusals";
-import type { CloudClip, CloudRender, CutText, CutVersion, CutVoice, UploadedCut } from "./stores/types";
+import type { CloudClip, CloudRender, CutText, CutVersion, CutVoice, PlaybackAudio, UploadedCut } from "./stores/types";
 
 /** A render still in flight after this long counts as failed (cleared on the next save; shown as failed on read). */
 export const RENDER_TIMEOUT_MS = 30 * 60 * 1000;
@@ -237,4 +237,28 @@ export function revertToOriginal(input: RowState, now: Date): RowState {
  */
 export function renderAudioKey(cut: Pick<UploadedCut, "clips" | "preview">): string | null {
   return cut.clips?.bed?.key ?? cut.clips?.original?.key ?? (cut.preview || null);
+}
+
+/**
+ * The file behind a live preview's `audio` / `voice` (media route): what a render started now would play. `audio` is
+ * renderAudioKey. `voice` is the voice-over of the render in flight if there is one (its own, or none), else the one in
+ * the current video. Null when the cut has no cloud clips or no such file.
+ */
+export function playbackAudioKey(cut: Pick<UploadedCut, "clips" | "preview">, which: PlaybackAudio, now: Date): string | null {
+  if (!hasCloudClips(cut)) return null;
+  if (which === "audio") return renderAudioKey(cut);
+  const live = liveRender(cut, now);
+  return (live ? live.voice : cut.clips?.voice)?.key ?? null;
+}
+
+/**
+ * Whether what the reviewer wants on the video (a voice-over taken, the opening text, the captions) differs from what a
+ * render in flight carries, so accepting needs another render. A voice-over in that render counts: accepting with No
+ * voice-over takes it out.
+ */
+export function needsOtherRender(
+  burned: { text?: CutText | null; voice?: unknown; captions?: ResolvedCaptions | null },
+  want: { voice: boolean; text: CutText | null; captions: ResolvedCaptions | null },
+): boolean {
+  return want.voice || Boolean(burned.voice) || textDiffers(want.text, burned.text ?? null) || !sameCaptions(want.captions, burned.captions ?? null);
 }
