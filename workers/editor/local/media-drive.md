@@ -68,8 +68,8 @@ chosen file is read from.
 ## Rules for the drive
 
 - Read only. Never create, change, rename, move or delete anything on the drive, and never try to get around a
-  refusal to write there. New footage reaches the library through "Put these clips (or photos) in Assets" in
-  `SKILL.md`, never by copying files onto the drive.
+  refusal to write there. New footage reaches the library through "Put these clips (or photos) in Assets"
+  (`library.md`), never by copying files onto the drive.
 - Only the asset ids you chose through `search_assets` for this job's brand. Never list the drive's folder, and
   never open a file to see what it is.
 - Link, never copy. Originals stay on the drive; nothing from it is copied to another folder, another drive or
