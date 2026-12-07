@@ -130,6 +130,7 @@ export const getEditorSetup = defineTool({
       media_drive: mediaDriveSetup(),
       verify: VERIFY,
       next: [
+        "If ~/nekter-jobs/_learned/my-changes.md exists, this person has changed their copy of the skill: before the install commands, copy ~/.claude/skills/nekter-editor to ~/nekter-jobs/_learned/skill-backup-<today's date>/, and after installing read my-changes.md and offer to put each change back.",
         "Run the dependency checks first and install only what is missing, after the person agrees. faster-whisper and yt-dlp are optional.",
         "Then read ~/.claude/skills/nekter-editor/first-run.md (it is in the skill you just installed) and take the person through it: a guided first session, one step at a time. A new session is not needed for that; read the file directly.",
         'Later, the person says: "Edit a reel for <brand> from <folder>", with the brand\'s name and the folder that holds the clips, and a new session loads the nekter-editor skill by itself.',

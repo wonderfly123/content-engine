@@ -41,6 +41,8 @@ describe("setup tools", () => {
     expect(ytdlp.check).toContain("yt-dlp --version");
     expect(ytdlp.installMac).toEqual(["brew install yt-dlp"]);
     expect(ytdlp.installDebian).toEqual(['"$HOME/.cache/nekter/venv/bin/pip" install yt-dlp']);
+    expect(out.next[0]).toContain("my-changes.md");
+    expect(out.next[0]).toContain("skill-backup-");
     expect(out.next.join(" ")).toContain("first-run.md");
     for (const d of out.dependencies) expect(d.windows).toMatch(/WSL/);
     const ffmpeg = DEPENDENCIES[0];

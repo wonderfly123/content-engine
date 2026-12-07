@@ -1,7 +1,7 @@
 # A video over the person's own voice
 
 The person records their own voice. Never generate, clone or imitate a voice. You write prompts, they speak.
-`SK` is `~/.claude/skills/nekter-editor/scripts`, as in SKILL.md.
+`SK` is `~/.claude/skills/nekter-editor/scripts`, as in `editing.md`.
 
 ## 1. Draft prompts, not a script
 
@@ -29,7 +29,7 @@ When they give you the file, copy it into `work/vo/` as `voice-original.<ext>` a
 2. Get the length: `ffprobe -v error -show_entries format=duration -of csv=p=0 work/vo/voice.mp4`. The video
    runs about that long, plus a second at most at the end.
 3. Build the shots so the picture changes when the topic changes, choosing from `moments.py` windows as in
-   SKILL.md. The cuts follow the voice here, not the beat: skip `beatfit.py`. Fit to the recording's length:
+   `editing.md`. The cuts follow the voice here, not the beat: skip `beatfit.py`. Fit to the recording's length:
    `python3 $SK/fit.py footage work/edl/<id>.draft.tsv <seconds> work/edl/<id>.tsv held`. Pictures that fit
    what is being said beat pretty ones.
 4. Render, then add the voice. `render.sh` clears the voice file, so do this after it:
@@ -39,7 +39,7 @@ When they give you the file, copy it into `work/vo/` as `voice-original.<ext>` a
    music under the voice by itself and evens out the voice), or `bash $SK/mix.sh out/previews/<id>.mp4 none 0`
    for the voice alone. Then `python3 $SK/soundcheck.py out/previews/<id>.mp4`: it must end in PASS, with the
    voice clear over the music. If it says the music is too loud, run `mix.sh` again with the number it gives.
-6. Review as in SKILL.md, then upload with `mode` `voice` (and `"mode": "voice"` in the manifest cut). When the
+6. Review as in `editing.md`, then upload (`upload.md`) with `mode` `voice` (and `"mode": "voice"` in the manifest cut). When the
    track is not from the brand's library or Epidemic Sound, send no `music` object.
 
 ## Worked example
