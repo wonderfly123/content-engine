@@ -249,6 +249,8 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   slides: string[];
   job: string;
   brand: string;
+  /** The brand's default text colour (a palette name; yellow when it has none): used for opening text and captions with no colour of their own. */
+  textColor: string;
   /** The `reel_cuts` row id: every request about the cut names it. */
   ref: string;
   /** Which version of the cloud file this is (1, 2, ...). */

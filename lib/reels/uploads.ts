@@ -43,6 +43,7 @@ import { BED_CONTENT_TYPES, buildReelBedKey, buildReelCutKey, type BedContentTyp
 import { headObject, presignPut } from "@/lib/storage/r2";
 import { postStates, type ReelCutRow, type Tx } from "./stores/cloud";
 import { isPictureKind, type CloudClip, type CutVersion, type PendingUpload, type UploadedCut } from "./stores/types";
+import { brandTextPalette } from "./brand-text-color";
 import { checkUploadClips } from "./upload-clips";
 import { checkUploadCaptions, checkUploadHook, type UploadHookInput } from "./upload-text";
 import { DEFAULT_HOOK_PLACEMENT, clampHookSeconds } from "./hook-placement";
@@ -226,7 +227,7 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
   const hasCaptions = extras.captions !== undefined && extras.captions !== null;
   if (!clips && (hook || hasCaptions || (extras.captionsStyle !== undefined && extras.captionsStyle !== null))) throw refuse(TEXT_NEEDS_CLIPS);
   const list: CloudClip[] | null = clips === undefined || clips === null ? null : await checkUploadClips(access, clips, pending.seconds, Boolean(pending.bed));
-  const captions = list && hasCaptions ? checkUploadCaptions(extras.captions, extras.captionsStyle, list) : null;
+  const captions = list && hasCaptions ? checkUploadCaptions(extras.captions, extras.captionsStyle, list, await brandTextPalette(access.brandId)) : null;
 
   const head = await withStorage(() => headObject(pending.key));
   const again = "Upload it with the curl command from start_cut_upload (the link lasts an hour; start again if it ran out), then call finish_cut_upload again.";

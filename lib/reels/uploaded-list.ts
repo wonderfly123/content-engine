@@ -11,7 +11,8 @@
 import { burnedTextOf, textStyleOf } from "./cloud-clips";
 import { captionStyleOf } from "./captions";
 import { placementOf } from "./hook-placement";
-import { hookStyleOf, sameHookStyle } from "./text-style";
+import { brandTextPalette } from "./brand-text-color";
+import { hookStyleOf, sameHookStyle, type TextPalette } from "./text-style";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { BrandAccess } from "@/lib/editor/external-cut";
@@ -135,21 +136,21 @@ export const listedClips = (list: CloudClip[]): ListedClip[] =>
   list.map((c) => ({ asset_id: c.assetId, in: c.in, dur: c.dur, speed: c.speed, crop_x: c.cropX ?? null, sound: Boolean(c.sound) }));
 
 /** The opening text settings of a cut with cloud clips (null for none). */
-export function listedOpeningText(cut: UploadedCut): ListedOpeningText | null {
+export function listedOpeningText(cut: UploadedCut, palette?: TextPalette): ListedOpeningText | null {
   const text = (cut.hook ?? "").trim();
   if (!text) return null;
   const placement = placementOf(cut, cut.seconds);
-  const style = hookStyleOf(cut);
+  const style = hookStyleOf(cut, palette);
   const burned = burnedTextOf(cut);
   const same = Boolean(burned) && burned!.value === text && burned!.seconds === placement.seconds && burned!.x === placement.x && burned!.y === placement.y &&
     sameHookStyle(textStyleOf(burned!), style);
   return { text, seconds: placement.seconds, pos: { x: placement.x, y: placement.y }, size: style.size, color: style.color, width: style.width, burned: same };
 }
 
-export function listedCaptions(cut: UploadedCut): ListedCaptions | undefined {
+export function listedCaptions(cut: UploadedCut, palette?: TextPalette): ListedCaptions | undefined {
   const c = cut.captions;
   if (!c?.lines.length) return undefined;
-  return { on: c.on, style: captionStyleOf(c.style), lines: c.lines.map((l) => ({ asset_id: l.assetId, from: l.from, to: l.to, text: l.text })) };
+  return { on: c.on, style: captionStyleOf(c.style, palette), lines: c.lines.map((l) => ({ asset_id: l.assetId, from: l.from, to: l.to, text: l.text })) };
 }
 
 export function statusOf(stage: ReelStage, changesRequested: boolean | undefined): UploadedCutStatus {
@@ -168,6 +169,7 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
     .orderBy(desc(schema.reelCuts.updatedAt))
     .limit(limit);
   const states = await postStates(access.brandId, rows.map((r) => r.cut.postId ?? ""));
+  const palette = await brandTextPalette(access.brandId);
   return rows.map((r) => {
     const stage = effectiveStage(r.cut, states);
     const picture = isPictureKind(r.cut.kind);
@@ -187,8 +189,8 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       note: notesText(r.cut.note, r.cut.clipNotes, Boolean(r.cut.clips?.list.length)),
       ...(picture ? {} : { trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null }),
       clips: r.cut.clips?.list.length ? listedClips(r.cut.clips.list) : null,
-      ...(r.cut.clips?.list.length && !picture ? { opening_text: listedOpeningText(cut) } : {}),
-      ...(listedCaptions(cut) ? { captions: listedCaptions(cut) } : {}),
+      ...(r.cut.clips?.list.length && !picture ? { opening_text: listedOpeningText(cut, palette) } : {}),
+      ...(listedCaptions(cut, palette) ? { captions: listedCaptions(cut, palette) } : {}),
       scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),

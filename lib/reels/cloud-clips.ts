@@ -10,7 +10,7 @@
 import { resolveCaptions, type ResolvedCaptions } from "./captions";
 import { totalSeconds, type Clip } from "./clips";
 import { clampHookSeconds, placementOf, samePlacement, type HookPlacement } from "./hook-placement";
-import { DEFAULT_HOOK_STYLE, hookStyleOf, isDefaultHookStyle, sameHookStyle, type HookStyle } from "./text-style";
+import { DEFAULT_HOOK_STYLE, hookStyleOf, isDefaultHookStyle, sameHookStyle, type HookStyle, type TextPalette } from "./text-style";
 import { inFirstReview } from "./stores/refusals";
 import type { CloudClip, CloudRender, CutText, CutVersion, CutVoice, UploadedCut } from "./stores/types";
 
@@ -103,10 +103,10 @@ export const styledText = (t: CutText | null | undefined): boolean => Boolean(t)
  * What a clip edit renders besides the clips: the text burned in now (timed to fit the new length), the voice-over in the
  * video, and the cut's captions worked out again for the new list (lines follow their shots; nothing to move by hand).
  */
-export function carriedExtras(cut: Pick<UploadedCut, "clips" | "captions">, list: readonly CloudClip[]): { text: CutText | null; voice: CutVoice | null; captions: ResolvedCaptions | null } {
+export function carriedExtras(cut: Pick<UploadedCut, "clips" | "captions">, list: readonly CloudClip[], palette?: TextPalette): { text: CutText | null; voice: CutVoice | null; captions: ResolvedCaptions | null } {
   const burned = cut.clips?.burned;
   const text = burned ? { ...burned, seconds: clampHookSeconds(burned.seconds, totalSeconds(list.map(toClip))) } : null;
-  return { text, voice: cut.clips?.voice ?? null, captions: resolveCaptions(cut.captions, list) };
+  return { text, voice: cut.clips?.voice ?? null, captions: resolveCaptions(cut.captions, list, palette) };
 }
 
 /** What the view says about rendering: since when, and why the last one failed. */

@@ -37,7 +37,7 @@ const hookInput = {
   hook_seconds: z.number().optional().describe("How long the opening text shows from the start, 0.5 to 10 seconds (default 3)."),
   hook_pos: z.object({ x: z.number(), y: z.number() }).optional().describe("The opening text's centre in percent of the frame: x 10 to 90, y 5 to 95 (default 50, 20)."),
   hook_size: z.number().optional().describe("The opening text's font size in percent of the video's width, 3 to 14 (default 7)."),
-  hook_color: z.enum(COLORS).optional().describe(`The opening text's colour by name: ${COLORS.join(", ")} (default yellow).`),
+  hook_color: z.enum(COLORS).optional().describe(`The opening text's colour by name: ${COLORS.join(", ")} (default: the brand's text colour, else yellow).`),
   hook_width: z.number().optional().describe("The opening text box's width: the longest line in percent of the video's width, 30 to 95 (default 88). Narrower puts fewer words on each line."),
 };
 const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: { x: number; y: number }; hook_size?: number; hook_color?: string; hook_width?: number }) => ({
@@ -160,7 +160,7 @@ export const finishCutUpload = defineTool({
       ),
     captions_style: uploadCaptionsStyleSchema
       .optional()
-      .describe(`Only with captions: y (centre in percent of the height, 5 to 95, default 70), size (percent of the width, 3 to 14, default 6), color (${COLORS.join(", ")}, default yellow), width (the longest line in percent of the width, 30 to 95, default 88).`),
+      .describe(`Only with captions: y (centre in percent of the height, 5 to 95, default 70), size (percent of the width, 3 to 14, default 6), color (${COLORS.join(", ")}, default: the brand's text colour, else yellow), width (the longest line in percent of the width, 30 to 95, default 88).`),
     conversation_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
     job_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
   },

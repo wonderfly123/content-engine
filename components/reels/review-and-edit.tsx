@@ -11,7 +11,7 @@ import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, samePlacement, type HookPlacement } from "@/lib/reels/hook-placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { hookStyleOf, sameHookStyle, type HookStyle } from "@/lib/reels/text-style";
+import { hookStyleOf, sameHookStyle, textPalette, type HookStyle } from "@/lib/reels/text-style";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step";
@@ -86,14 +86,16 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
-  const [hookStyle, setHookStyle] = useState<HookStyle>(() => hookStyleOf(cut));
+  // The brand's default text colour is what new opening text starts with; a colour stored on the cut wins.
+  const brandPalette = textPalette(cut.brand, cut.textColor);
+  const [hookStyle, setHookStyle] = useState<HookStyle>(() => hookStyleOf(cut, brandPalette));
   // The text box selected on the video. Selecting one pauses the video, so the words stay on screen while they change.
   const boxes = useTextBoxSelection(() => videoRef.current?.pause());
   const changeHookStyle = (s: Partial<HookStyle>) => setHookStyle((h) => ({ ...h, ...s }));
   const captions = useCaptionsDraft(cut);
   const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
   // The video has exactly this text, look and place burned in: the box over it is a ghost (moving or changing it brings it back).
-  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned && sameHookStyle(hookStyle, hookStyleOf(cut)) && samePlacement(placement, placementOf(cut, cut.seconds));
+  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned && sameHookStyle(hookStyle, hookStyleOf(cut, brandPalette)) && samePlacement(placement, placementOf(cut, cut.seconds));
   const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);

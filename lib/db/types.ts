@@ -68,6 +68,8 @@ export interface BrandSettings {
   importSkipPaths?: string[];
   /** MD5s (lib/assets/md5.ts) of the contents of assets deleted for good; hints only (lib/assets/import-skip.ts). Newest last, at most 20,000. */
   importSkipHashes?: string[];
+  /** The brand's default colour for opening text and captions (a palette name, lib/reels/text-style.ts). Absent = yellow. */
+  textColor?: string;
   [key: string]: unknown;
 }
 

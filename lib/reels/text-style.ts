@@ -32,12 +32,22 @@ export const HOUSE_PALETTE: TextPalette = {
   fallback: "yellow",
 };
 
-/** The palette for a brand (by slug). Every brand has the house palette for now. */
-export function textPalette(_brand?: string | null): TextPalette {
-  return HOUSE_PALETTE;
+/**
+ * The palette for a brand (by slug). Every brand has the house colours for now. `defaultColor` is the brand's own
+ * default text colour (brands.settings_json `textColor`, see `brandTextColor`): the colour used when nothing was chosen.
+ * A name that is not in the palette is ignored, so a brand without one keeps the house fallback (yellow).
+ */
+export function textPalette(_brand?: string | null, defaultColor?: string | null): TextPalette {
+  return isTextColor(defaultColor) && defaultColor !== HOUSE_PALETTE.fallback ? { ...HOUSE_PALETTE, fallback: defaultColor } : HOUSE_PALETTE;
 }
 
 export const DEFAULT_TEXT_COLOR = HOUSE_PALETTE.fallback;
+
+/** The brand's default text colour from its settings JSON: a palette name, or undefined (use the house yellow). */
+export function brandTextColor(settings: { textColor?: unknown } | null | undefined): string | undefined {
+  const c = settings?.textColor;
+  return isTextColor(c) ? c : undefined;
+}
 
 /** Whether `name` is a colour of the palette. */
 export const isTextColor = (name: unknown, palette: TextPalette = HOUSE_PALETTE): name is string =>
@@ -91,9 +101,9 @@ export interface HookStyle {
 export const DEFAULT_HOOK_STYLE: HookStyle = { size: DEFAULT_HOOK_SIZE, color: DEFAULT_TEXT_COLOR, width: DEFAULT_TEXT_WIDTH };
 
 /** The style stored on a cut, with the defaults for whatever was never set (or is no longer valid). */
-export const hookStyleOf = (cut: { hookSize?: number; hookColor?: string; hookWidth?: number }): HookStyle => ({
+export const hookStyleOf = (cut: { hookSize?: number; hookColor?: string; hookWidth?: number }, palette: TextPalette = HOUSE_PALETTE): HookStyle => ({
   size: clampTextSize(cut.hookSize, DEFAULT_HOOK_SIZE),
-  color: colorName(cut.hookColor),
+  color: colorName(cut.hookColor, palette),
   width: clampTextWidth(cut.hookWidth),
 });
 
