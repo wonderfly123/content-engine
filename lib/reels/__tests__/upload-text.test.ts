@@ -73,7 +73,7 @@ describe("finish_cut_upload with captions", () => {
     expect(cut.captions).toEqual({
       lines: [{ assetId: clip, from: 2.2, to: 3.4, text: "We poured it" }, { assetId: clip, from: 3.6, to: 4.8, text: "in one day" }],
       on: true,
-      style: { y: 80, size: 6, color: "white" },
+      style: { y: 80, size: 6, color: "white", width: 88 },
     });
     // Nothing is burned in: the video has none, so the first Accept renders them.
     expect(cut.clips!.burnedCaptions).toBeUndefined();
@@ -92,6 +92,16 @@ describe("finish_cut_upload with captions", () => {
     expect(new Set(messages).size).toBe(1);
     expect(messages[0]).toBe("Caption 1 names asset <id>, which no clip of this cut uses. A caption belongs to the clip it is spoken in.");
     expect((await rowOf(ref)).status).toBe("pending");
+  });
+
+  it("takes captions_style.width (30 to 95) and refuses anything else", async () => {
+    const ref = await started();
+    const bad = (captionsStyle: unknown) => refusal(finishUpload(accessOf(a), ref, shots(), { captions: lines(), captionsStyle }));
+    expect(await bad({ width: 29 })).toMatch(/^captions_style.width is 30 to 95/);
+    expect(await bad({ width: 100 })).toMatch(/^captions_style.width is 30 to 95/);
+    expect(await bad({ width: "50" })).toBeTruthy();
+    await finishCutUpload.handler({ cut_ref: ref, clips: shots(), captions: lines(), captions_style: { width: 45 } }, ctxOf(a));
+    expect((await rowOf(ref)).cut.captions!.style).toEqual({ y: 70, size: 6, color: "yellow", width: 45 });
   });
 
   it("refuses bad ranges, empty or long words, line breaks, too many lines and a colour that is not in the palette", async () => {
@@ -123,9 +133,9 @@ describe("finish_cut_upload with captions", () => {
 
 describe("the suggested opening text", () => {
   it("from start_cut_upload is the reviewer's starting choice, not burned, first in the options", async () => {
-    const out = (await startCutUpload.handler({ title: "Talk", seconds: 6, size_bytes: 5000, mode: "music", job: "talk", cut_id: "cut-a", hook_options: ["Day one"], hook: "  Watch this\nslab  ", hook_seconds: 4, hook_pos: { x: 40, y: 30 }, hook_size: 10, hook_color: "white" }, ctxOf(a))) as { cut_ref: string };
+    const out = (await startCutUpload.handler({ title: "Talk", seconds: 6, size_bytes: 5000, mode: "music", job: "talk", cut_id: "cut-a", hook_options: ["Day one"], hook: "  Watch this\nslab  ", hook_seconds: 4, hook_pos: { x: 40, y: 30 }, hook_size: 10, hook_color: "white", hook_width: 60 }, ctxOf(a))) as { cut_ref: string };
     await finishUpload(accessOf(a), out.cut_ref, shots());
-    expect((await rowOf(out.cut_ref)).cut).toMatchObject({ hook: "Watch this\nslab", hookBurned: "", hookSeconds: 4, hookPos: { x: 40, y: 30 }, hookSize: 10, hookColor: "white", hookOptions: ["Watch this\nslab", "Day one"] });
+    expect((await rowOf(out.cut_ref)).cut).toMatchObject({ hook: "Watch this\nslab", hookBurned: "", hookSeconds: 4, hookPos: { x: 40, y: 30 }, hookSize: 10, hookColor: "white", hookWidth: 60, hookOptions: ["Watch this\nslab", "Day one"] });
   });
 
   it("from finish_cut_upload wins over start's; its seconds are capped to the cut; an option already there is not repeated", async () => {
@@ -134,6 +144,7 @@ describe("the suggested opening text", () => {
     const { cut } = await rowOf(ref);
     expect(cut).toMatchObject({ hook: "Day one", hookSeconds: 6, hookOptions: ["Day one"] });
     expect(cut.hookSize).toBeUndefined();
+    expect(cut.hookWidth).toBeUndefined();
     expect(cut.hookPos).toBeUndefined();
   });
 
@@ -145,7 +156,11 @@ describe("the suggested opening text", () => {
     expect(await bad({ hook: "Hi", hook_pos: { x: 95, y: 50 } })).toMatch(/^hook_pos.x is 10 to 90/);
     expect(await bad({ hook: "x".repeat(121) })).toBe("Keep hook under 120 characters.");
     expect(await bad({ hook: "a\tb" })).toMatch(/only use line breaks/);
-    expect(await bad({ hook_size: 9 })).toMatch(/^hook_seconds, hook_pos, hook_size and hook_color go with hook/);
+    expect(await bad({ hook_size: 9 })).toMatch(/^hook_seconds, hook_pos, hook_size, hook_color and hook_width go with hook/);
+    expect(await bad({ hook_width: 50 })).toMatch(/go with hook/);
+    expect(await bad({ hook: "Hi", hook_width: 29 })).toMatch(/^hook_width is 30 to 95/);
+    expect(await bad({ hook: "Hi", hook_width: 96 })).toMatch(/^hook_width is 30 to 95/);
+    expect(await bad({ hook: "Hi", hook_width: "50" })).toMatch(/hook_width|number/i);
     const ref = await started({ hook: { hook: "Hi" } });
     expect(await refusal(finishUpload(accessOf(a), ref))).toMatch(/only with clips/);
     const plain = await started({ cutId: "cut-b" });
@@ -170,10 +185,10 @@ describe("list_cuts", () => {
     await db.update(schema.reelCuts).set({ cut: { ...row.cut, captions: { ...row.cut.captions!, on: false, lines: [{ ...row.cut.captions!.lines[0], text: "We poured it all" }, row.cut.captions!.lines[1]] } } }).where(eq(schema.reelCuts.id, ref));
     const { cuts } = (await listCutsTool.handler({}, ctxOf(a))) as { cuts: Array<Record<string, unknown>> };
     const cut = cuts.find((c) => c.cutRef === ref)!;
-    expect(cut.opening_text).toEqual({ text: "Watch this", seconds: 3, pos: { x: 50, y: 20 }, size: 7, color: "black", burned: false });
+    expect(cut.opening_text).toEqual({ text: "Watch this", seconds: 3, pos: { x: 50, y: 20 }, size: 7, color: "black", width: 88, burned: false });
     expect(cut.captions).toEqual({
       on: false,
-      style: { y: 70, size: 6, color: "yellow" },
+      style: { y: 70, size: 6, color: "yellow", width: 88 },
       lines: [{ asset_id: clip, from: 2.2, to: 3.4, text: "We poured it all" }, { asset_id: clip, from: 3.6, to: 4.8, text: "in one day" }],
     });
     // Another workspace's list never shows them.

@@ -301,6 +301,7 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
         ...(hook.pos ? { hookPos: hook.pos } : {}),
         ...(hook.size !== undefined ? { hookSize: hook.size } : {}),
         ...(hook.color !== undefined ? { hookColor: hook.color } : {}),
+        ...(hook.width !== undefined ? { hookWidth: hook.width } : {}),
       } : {}),
       caption: pending.caption.trim() || old.caption || "",
       coverAt: pending.coverAt ?? (locked.version > 0 ? old.coverAt : undefined) ?? 0,

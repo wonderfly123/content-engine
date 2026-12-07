@@ -1,6 +1,6 @@
 "use client";
 
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 /** One tile per cut: every cut is one row, named by its `ref`. */
@@ -64,12 +64,14 @@ export function HookPicker({ options, value, onChange }: { options: string[]; va
       <div className="flex flex-col gap-1" role="radiogroup" aria-label="Opening text">
         {["", ...options].map((o, i) => (
           <button key={o || "none"} type="button" role="radio" aria-checked={value.trim() === o} onClick={() => onChange(o)}
-            className={`rounded-md border px-3 py-1.5 text-left text-sm ${value.trim() === o ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted"}`}>
+            className={`whitespace-pre-line rounded-md border px-3 py-1.5 text-left text-sm ${value.trim() === o ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted"}`}>
             {o ? <><span className="mr-2 text-muted-foreground">{i}</span>{o}</> : <span className="text-muted-foreground">No opening text</span>}
           </button>
         ))}
       </div>
-      <Input value={value} onChange={(e) => onChange(e.target.value)} maxLength={120} placeholder="Or write your own" aria-label="Write your own opening text" />
+      {/* A text box, not a one-line field: a line break in the text shows as a new line here (a one-line field drops it). */}
+      <Textarea value={value} onChange={(e) => onChange(e.target.value)} maxLength={120} rows={Math.min(4, Math.max(1, value.split("\n").length))} placeholder="Or write your own"
+        aria-label="Write your own opening text" className="min-h-9 resize-none py-1.5" />
     </>
   );
 }

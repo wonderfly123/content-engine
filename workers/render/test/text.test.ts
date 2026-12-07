@@ -9,8 +9,8 @@ import { HOUSE_PALETTE } from "@/lib/reels/text-style";
 import { DEFAULT_CAPTION_STYLE } from "@/lib/reels/captions";
 import { HEIGHT, WIDTH } from "../src/plan.ts";
 import {
-  CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, drawtextColor, drawtextFilters, fontPxOf, layoutCaption, layoutText, TEXT_BASELINE_PX, TEXT_COLOR, TEXT_DEFAULT_COLOR, TEXT_FONT_PX, TEXT_FRAME_HEIGHT,
-  TEXT_FRAME_WIDTH, TEXT_LINE_PX, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PX, TEXT_MIN_SIZE_PCT, textWidth, wrapText, type ShotText,
+  CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, drawtextColor, drawtextFilters, fontPxOf, layoutCaption, layoutText, TEXT_BASELINE_PX, TEXT_COLOR, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_WIDTH_PCT, TEXT_FONT_PX, TEXT_FRAME_HEIGHT,
+  TEXT_FRAME_WIDTH, TEXT_LINE_PX, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PCT, TEXT_MAX_WIDTH_PX, TEXT_MIN_SIZE_PCT, TEXT_MIN_WIDTH_PCT, textWidth, widthPxOf, wrapText, type ShotText,
 } from "../src/text.ts";
 
 describe("text geometry matches the preview's CSS", () => {
@@ -189,6 +189,38 @@ describe("captions", () => {
   });
 });
 
+describe("line width", () => {
+  const value = "We poured the whole slab in one day and it nearly broke us";
+
+  it("turns a width in percent of the frame into whole pixels, 88% being today's 950 px", () => {
+    expect(widthPxOf(88)).toBe(950);
+    expect(widthPxOf(30)).toBe(324);
+    expect(widthPxOf(95)).toBe(1026);
+    expect([TEXT_DEFAULT_WIDTH_PCT, TEXT_MIN_WIDTH_PCT, TEXT_MAX_WIDTH_PCT]).toEqual([88, 30, 95]);
+  });
+
+  it("wraps at a narrower width into more, shorter lines, each within that width", () => {
+    const wide = wrapText(value, TEXT_FONT_PX);
+    const narrow = wrapText(value, TEXT_FONT_PX, widthPxOf(45));
+    expect(narrow.length).toBeGreaterThan(wide.length);
+    for (const line of narrow) expect(textWidth(line)).toBeLessThanOrEqual(widthPxOf(45));
+    expect(narrow.join(" ")).toBe(value);
+    expect(wrapText(value, TEXT_FONT_PX, widthPxOf(95)).length).toBeLessThanOrEqual(wide.length);
+  });
+
+  it("lays out the opening text and a caption at their own width, and 88 when absent is exactly as before", () => {
+    const base = { value, seconds: 3, x: 50, y: 40 };
+    expect(layoutText({ ...base, widthPct: 88 }, 10)).toEqual(layoutText(base, 10));
+    const narrow = layoutText({ ...base, widthPct: 40 }, 10);
+    expect(narrow.lines.map((l) => l.text)).toEqual(wrapText(value, TEXT_FONT_PX, widthPxOf(40)));
+    expect(narrow.lines.length).toBeGreaterThan(layoutText(base, 10).lines.length);
+    const style = { y: 70, sizePct: 6, color: "#E3A838" };
+    const line = { from: 0, to: 2, text: value };
+    expect(layoutCaption(line, { ...style, widthPct: 88 }, 10)).toEqual(layoutCaption(line, style, 10));
+    expect(layoutCaption(line, { ...style, widthPct: 35 }, 10).lines.length).toBeGreaterThan(layoutCaption(line, style, 10).lines.length);
+  });
+});
+
 describe("text that ffmpeg could misread never reaches a filter string", () => {
   const tricky = ["It's 100% done: yes, really", "back\\slash \\n not a break", "a,b;c[d]e{f}", "'quoted' \"double\"", "emoji \u{1F525}\u{1F600} ok", "%{pts} %{localtime}", "Day one\nof the build"];
 
@@ -232,6 +264,23 @@ describe("the app's copy of the wrapping (lib/reels/text-layout.ts)", () => {
     expect(app.TEXT_FRAME_HEIGHT).toBe(TEXT_FRAME_HEIGHT);
     expect(app.TEXT_MAX_WIDTH_PX).toBe(TEXT_MAX_WIDTH_PX);
     for (const size of sizes) expect(app.fontPxOf(size)).toBe(fontPxOf(size));
+  });
+
+  it("has the same line widths", () => {
+    expect([app.TEXT_DEFAULT_WIDTH_PCT, app.TEXT_MIN_WIDTH_PCT, app.TEXT_MAX_WIDTH_PCT]).toEqual([TEXT_DEFAULT_WIDTH_PCT, TEXT_MIN_WIDTH_PCT, TEXT_MAX_WIDTH_PCT]);
+    for (let w = 30; w <= 95; w += 0.5) expect(app.widthPxOf(w)).toBe(widthPxOf(w));
+  });
+
+  it("wraps every text exactly as the render does at every width, for several sizes", () => {
+    const widths = [30, 35, 42.5, 50, 61, 70, 75.5, 88, 90, 95];
+    for (const size of [3, 5, 6, 7, 9.5, 12, 14]) {
+      const px = fontPxOf(size);
+      for (const w of widths) {
+        for (const t of texts) expect(app.wrapText(t, px, app.widthPxOf(w)), `${size}% at ${w}% ${t}`).toEqual(wrapText(t, px, widthPxOf(w)));
+        expect(app.previewLayout(texts[8], size, w).lines, `${size}% at ${w}%`).toEqual(layoutText({ value: texts[8], seconds: 3, x: 50, y: 50, sizePct: size, widthPct: w }, 10).lines.map((l) => l.text));
+        expect(app.previewLayout(texts[8], size, w).lines).toEqual(layoutCaption({ from: 0, to: 1, text: texts[8] }, { y: 70, sizePct: size, widthPct: w, color: "#E3A838" }, 10).lines.map((l) => l.text));
+      }
+    }
   });
 
   it("wraps every text exactly as the render does, at every size from 3 to 14", () => {

@@ -228,6 +228,8 @@ export async function runJob(job: Job, opts: RunOptions = {}): Promise<JobResult
             text: done.text === true, voice: done.voice === true, captions: done.captions === true,
             // What the opening text was burned with, so the app can tell this worker from one that ignores size and colour.
             textSizePct: done.text === true && job.text ? job.text.sizePct : null, textColor: done.text === true && job.text ? job.text.color : null,
+            // And the line widths, so the app can tell it from one that wraps everything at 88%.
+            textWidthPct: done.text === true && job.text ? job.text.widthPct : null, captionsWidthPct: done.captions === true && job.captions ? job.captions.widthPct : null,
           }
         : {}),
     };

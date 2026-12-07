@@ -1,7 +1,7 @@
 /**
  * The words a connector upload may send as SETTINGS instead of burning them into the video, for a cut sent with its
  * library clip list (lib/reels/upload-clips.ts): a suggested opening text with its timing, place, size and colour
- * (start_cut_upload or finish_cut_upload `hook`, `hook_seconds`, `hook_pos`, `hook_size`, `hook_color`), and the caption
+ * (start_cut_upload or finish_cut_upload `hook`, `hook_seconds`, `hook_pos`, `hook_size`, `hook_color`, `hook_width`), and the caption
  * lines, each tied to a moment of a library video's own source (finish_cut_upload `captions`, `captions_style`).
  * The reviewer sees the text pre-selected and the captions drawn over the video; Accept burns them in (lib/reels/cloud-accept.ts).
  *
@@ -14,12 +14,16 @@ import { AccessError } from "@/lib/auth/workspace";
 import { CAPTION_CONTROL, CAPTION_MAX_CHARS, MAX_CAPTION_LINES, captionStyleOf, DEFAULT_CAPTION_STYLE, type CaptionLine, type CutCaptions } from "./captions";
 import { HOOK_MAX_SECONDS, HOOK_MIN_SECONDS } from "./hook-placement";
 import type { CloudClip, HookChoice } from "./stores/types";
-import { HOUSE_PALETTE, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "./text-style";
+import { HOUSE_PALETTE, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_WIDTH_MAX, TEXT_WIDTH_MIN } from "./text-style";
 
 const refuse = (message: string) => new AccessError(403, message);
 const COLOR_NAMES = HOUSE_PALETTE.colors.map((c) => c.name) as [string, ...string[]];
 const colorSchema = (what: string) => z.enum(COLOR_NAMES, { message: `${what} must be one of ${COLOR_NAMES.join(", ")}.` });
 const sizeSchema = (what: string) => z.number().min(TEXT_SIZE_MIN, `${what} is ${TEXT_SIZE_MIN} to ${TEXT_SIZE_MAX} (percent of the video's width; 7 is the usual opening text).`).max(TEXT_SIZE_MAX, `${what} is ${TEXT_SIZE_MIN} to ${TEXT_SIZE_MAX} (percent of the video's width; 7 is the usual opening text).`);
+const widthSchema = (what: string) => {
+  const message = `${what} is ${TEXT_WIDTH_MIN} to ${TEXT_WIDTH_MAX} (percent of the video's width the longest line may take; 88 is the usual).`;
+  return z.number().min(TEXT_WIDTH_MIN, message).max(TEXT_WIDTH_MAX, message);
+};
 /** Control characters other than a line break. */
 const HOOK_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 
@@ -41,6 +45,7 @@ export const uploadHookSchema = z.object({
     .optional(),
   hook_size: sizeSchema("hook_size").optional(),
   hook_color: colorSchema("hook_color").optional(),
+  hook_width: widthSchema("hook_width").optional(),
 });
 export type UploadHookInput = z.input<typeof uploadHookSchema>;
 
@@ -48,7 +53,7 @@ export type UploadHookInput = z.input<typeof uploadHookSchema>;
 export function checkUploadHook(raw: Partial<Record<keyof UploadHookInput, unknown>>): HookChoice | null {
   const given = Object.entries(raw).filter(([, v]) => v !== undefined && v !== null);
   if (given.length === 0) return null;
-  if (raw.hook === undefined || raw.hook === null) throw refuse("hook_seconds, hook_pos, hook_size and hook_color go with hook (the opening text). Pass hook too, or leave them out.");
+  if (raw.hook === undefined || raw.hook === null) throw refuse("hook_seconds, hook_pos, hook_size, hook_color and hook_width go with hook (the opening text). Pass hook too, or leave them out.");
   const parsed = uploadHookSchema.safeParse(Object.fromEntries(given));
   if (!parsed.success) throw refuse(parsed.error.issues[0]?.message ?? "The opening text settings are not valid.");
   const d = parsed.data;
@@ -58,6 +63,7 @@ export function checkUploadHook(raw: Partial<Record<keyof UploadHookInput, unkno
     ...(d.hook_pos ? { pos: { x: d.hook_pos.x, y: d.hook_pos.y } } : {}),
     ...(d.hook_size !== undefined ? { size: d.hook_size } : {}),
     ...(d.hook_color !== undefined ? { color: d.hook_color } : {}),
+    ...(d.hook_width !== undefined ? { width: d.hook_width } : {}),
   };
 }
 
@@ -73,6 +79,7 @@ export const uploadCaptionsStyleSchema = z
     y: z.number().min(5, "captions_style.y is 5 to 95 (percent of the height).").max(95, "captions_style.y is 5 to 95 (percent of the height).").optional(),
     size: sizeSchema("captions_style.size").optional(),
     color: colorSchema("captions_style.color").optional(),
+    width: widthSchema("captions_style.width").optional(),
   })
   .strict();
 export type UploadCaptionInput = z.input<typeof uploadCaptionSchema>;

@@ -4,7 +4,7 @@
  * type stripping).
  *
  * The look matches the browser preview (components/reels/text-block.tsx): font size a percentage of the frame width
- * (7% by default: 76 px), line height 1.25, at most 88% of the frame wide, centred on (x%, y%). drawtext does not wrap,
+ * (7% by default: 76 px), line height 1.25, at most `widthPct` of the frame wide (88% by default), centred on (x%, y%). drawtext does not wrap,
  * so the words are wrapped here with Helvetica Bold's advance widths (Nimbus Sans Bold, the font the image ships, has
  * the same metrics), and each line is drawn by its own drawtext so it is centred on x. The app wraps the preview with a
  * copy of the same table (lib/reels/text-layout.ts; test/text.test.ts pins both to the same output). Text reaches ffmpeg
@@ -26,6 +26,10 @@ export const TEXT_DEFAULT_COLOR = "#E3A838";
 /** Captions when the job does not say: centred at 70% of the height, 6% of the width, house yellow. */
 export const CAPTION_DEFAULT_Y = 70;
 export const CAPTION_DEFAULT_SIZE_PCT = 6;
+/** The widest a line may be, as a percentage of the frame width: 88 when the job does not say, 30 to 95 when it does. */
+export const TEXT_DEFAULT_WIDTH_PCT = 88;
+export const TEXT_MIN_WIDTH_PCT = 30;
+export const TEXT_MAX_WIDTH_PCT = 95;
 
 /** A whole pixel size for a size in percent of the frame width (7% of 1080 is 75.6: 76). */
 export const fontPxOf = (sizePct: number): number => Math.round((TEXT_FRAME_WIDTH * sizePct) / 100);
@@ -37,8 +41,10 @@ export const baselinePxOf = (fontPx: number): number => Math.round((fontPx * 74)
 export const TEXT_FONT_PX = fontPxOf(TEXT_DEFAULT_SIZE_PCT);
 export const TEXT_LINE_PX = linePxOf(TEXT_FONT_PX);
 export const TEXT_BASELINE_PX = baselinePxOf(TEXT_FONT_PX);
-/** max-width 88% of the frame. */
-export const TEXT_MAX_WIDTH_PX = Math.round(TEXT_FRAME_WIDTH * 0.88);
+/** A whole pixel line width for a width in percent of the frame width (88% of 1080 is 950.4: 950). */
+export const widthPxOf = (widthPct: number): number => Math.round((TEXT_FRAME_WIDTH * widthPct) / 100);
+/** max-width 88% of the frame, when the job does not say. */
+export const TEXT_MAX_WIDTH_PX = widthPxOf(TEXT_DEFAULT_WIDTH_PCT);
 /** drawtext's form of a #RRGGBB colour. */
 export const drawtextColor = (hex: string): string => `0x${hex.replace(/^#/, "").toUpperCase()}`;
 export const TEXT_COLOR = drawtextColor(TEXT_DEFAULT_COLOR);
@@ -73,10 +79,10 @@ export const textWidth = (s: string, fontPx: number = TEXT_FONT_PX): number => (
 
 /**
  * The lines of the block, as the preview wraps `white-space: pre-line` text: hard breaks at "\n", then greedy wrapping of
- * each paragraph at the words to TEXT_MAX_WIDTH_PX. A word wider than the line stays alone on its line. Runs of spaces
- * collapse; an empty paragraph is one empty line (it keeps its height, nothing is drawn for it).
+ * each paragraph at the words to `maxWidthPx` (TEXT_MAX_WIDTH_PX, 88%, by default). A word wider than the line stays alone
+ * on its line. Runs of spaces collapse; an empty paragraph is one empty line (it keeps its height, nothing is drawn for it).
  */
-export function wrapText(value: string, fontPx: number = TEXT_FONT_PX): string[] {
+export function wrapText(value: string, fontPx: number = TEXT_FONT_PX, maxWidthPx: number = TEXT_MAX_WIDTH_PX): string[] {
   const lines: string[] = [];
   for (const paragraph of value.split("\n")) {
     const words = paragraph.split(/[ \t]+/).filter(Boolean);
@@ -86,7 +92,7 @@ export function wrapText(value: string, fontPx: number = TEXT_FONT_PX): string[]
     }
     let line = words[0];
     for (const word of words.slice(1)) {
-      if (textWidth(`${line} ${word}`, fontPx) <= TEXT_MAX_WIDTH_PX) line = `${line} ${word}`;
+      if (textWidth(`${line} ${word}`, fontPx) <= maxWidthPx) line = `${line} ${word}`;
       else {
         lines.push(line);
         line = word;
@@ -117,12 +123,13 @@ export interface TextLayout {
   color: string;
 }
 
-/** A block of text to place: the words, its centre in percent of the frame, size in percent of the width and #RRGGBB colour. */
+/** A block of text to place: the words, its centre in percent of the frame, size and line width in percent of the width and #RRGGBB colour. */
 interface Block {
   value: string;
   x: number;
   y: number;
   sizePct?: number;
+  widthPct?: number;
   color?: string;
 }
 
@@ -130,7 +137,7 @@ interface Block {
 function place(b: Block, from: number, until: number): TextLayout {
   const fontPx = fontPxOf(b.sizePct ?? TEXT_DEFAULT_SIZE_PCT);
   const linePx = linePxOf(fontPx);
-  const wrapped = wrapText(b.value, fontPx);
+  const wrapped = wrapText(b.value, fontPx, widthPxOf(b.widthPct ?? TEXT_DEFAULT_WIDTH_PCT));
   const top = (b.y / 100) * TEXT_FRAME_HEIGHT - (wrapped.length * linePx) / 2;
   const lines: TextLine[] = [];
   wrapped.forEach((t, i) => {
@@ -139,14 +146,14 @@ function place(b: Block, from: number, until: number): TextLayout {
   return { lines, cx: Math.round((b.x / 100) * TEXT_FRAME_WIDTH), from, until, fontPx, color: drawtextColor(b.color ?? TEXT_DEFAULT_COLOR) };
 }
 
-/** Where every line of the opening text goes: shown from 0 until `seconds` (capped to the cut). Size and colour default to the house look. */
-export function layoutText(text: Pick<RenderText, "value" | "seconds" | "x" | "y"> & Partial<Pick<RenderText, "sizePct" | "color">>, cutSeconds: number): TextLayout {
+/** Where every line of the opening text goes: shown from 0 until `seconds` (capped to the cut). Size, width and colour default to the house look. */
+export function layoutText(text: Pick<RenderText, "value" | "seconds" | "x" | "y"> & Partial<Pick<RenderText, "sizePct" | "widthPct" | "color">>, cutSeconds: number): TextLayout {
   return place(text, 0, Math.min(text.seconds, cutSeconds));
 }
 
 /** One caption line: centred on the frame's width at the captions' y, shown for its window (capped to the cut). */
-export function layoutCaption(line: RenderCaptionLine, style: Pick<RenderCaptions, "y" | "sizePct" | "color">, cutSeconds: number): TextLayout {
-  return place({ value: line.text, x: 50, y: style.y, sizePct: style.sizePct, color: style.color }, line.from, Math.min(line.to, cutSeconds));
+export function layoutCaption(line: RenderCaptionLine, style: Pick<RenderCaptions, "y" | "sizePct" | "color"> & Partial<Pick<RenderCaptions, "widthPct">>, cutSeconds: number): TextLayout {
+  return place({ value: line.text, x: 50, y: style.y, sizePct: style.sizePct, widthPct: style.widthPct, color: style.color }, line.from, Math.min(line.to, cutSeconds));
 }
 
 /** What shotArgs needs for one block in one shot: the layout, the file holding each line's text, the font, and where the shot sits. */

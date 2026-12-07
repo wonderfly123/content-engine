@@ -11,7 +11,7 @@
  * by a trim shows only for the part left, and not at all when less than 0.3 s is left. Only shots at speed 0.5 to 2
  * show captions (faster or slower, the words no longer match anyone's mouth).
  */
-import { DEFAULT_TEXT_COLOR, clampTextSize, colorName } from "./text-style";
+import { DEFAULT_TEXT_COLOR, DEFAULT_TEXT_WIDTH, clampTextSize, clampTextWidth, colorName } from "./text-style";
 
 export interface CaptionLine {
   /** The library video the words are spoken in (lowercase id). */
@@ -31,6 +31,8 @@ export interface CaptionStyle {
   size: number;
   /** A palette colour name (lib/reels/text-style.ts). */
   color: string;
+  /** The box's width (the longest line), percent of the frame width; 88 when never set. */
+  width: number;
 }
 
 /** A cut's captions as stored (`cut.captions`, jsonb). */
@@ -62,6 +64,8 @@ export interface ResolvedCaptions {
   y: number;
   size: number;
   color: string;
+  /** Percent of the frame width; absent on captions burned before the width could be set (they were wrapped at 88). */
+  width?: number;
 }
 
 export const MAX_CAPTION_LINES = 200;
@@ -73,7 +77,7 @@ export const CAPTION_MAX_SPEED = 2;
 /** The most windows one render job takes (the worker's limit): lines repeated by duplicated shots count once each. */
 export const MAX_JOB_CAPTION_LINES = 400;
 export const CAPTION_Y_RANGE = [5, 95] as const;
-export const DEFAULT_CAPTION_STYLE: CaptionStyle = { y: 70, size: 6, color: DEFAULT_TEXT_COLOR };
+export const DEFAULT_CAPTION_STYLE: CaptionStyle = { y: 70, size: 6, color: DEFAULT_TEXT_COLOR, width: DEFAULT_TEXT_WIDTH };
 
 const FPS = 30;
 const ms = (n: number) => Math.round(n * 1000) / 1000;
@@ -128,13 +132,17 @@ export function playOrder(count: number, windows: readonly CaptionWindow[]): { l
   return [...played, ...rest];
 }
 
-/** A stored style made safe: y within 5..95, a size 3..14, a palette colour (defaults for anything missing). */
+/** The captions' y kept within 5..95 and rounded to 0.1. */
+export const clampCaptionY = (y: number): number => Math.round(Math.min(CAPTION_Y_RANGE[1], Math.max(CAPTION_Y_RANGE[0], y)) * 10) / 10;
+
+/** A stored style made safe: y within 5..95, a size 3..14, a palette colour, a width 30..95 (defaults for anything missing). */
 export function captionStyleOf(style: Partial<CaptionStyle> | undefined): CaptionStyle {
   const y = typeof style?.y === "number" && Number.isFinite(style.y) ? style.y : DEFAULT_CAPTION_STYLE.y;
   return {
-    y: Math.round(Math.min(CAPTION_Y_RANGE[1], Math.max(CAPTION_Y_RANGE[0], y)) * 10) / 10,
+    y: clampCaptionY(y),
     size: clampTextSize(style?.size, DEFAULT_CAPTION_STYLE.size),
     color: colorName(style?.color),
+    width: clampTextWidth(style?.width),
   };
 }
 
@@ -156,7 +164,7 @@ export function resolveCaptions(captions: CutCaptions | undefined | null, shots:
 export function sameCaptions(a: ResolvedCaptions | null | undefined, b: ResolvedCaptions | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   return (
-    a.y === b.y && a.size === b.size && a.color === b.color && a.lines.length === b.lines.length &&
+    a.y === b.y && a.size === b.size && a.color === b.color && (a.width ?? DEFAULT_TEXT_WIDTH) === (b.width ?? DEFAULT_TEXT_WIDTH) && a.lines.length === b.lines.length &&
     a.lines.every((l, i) => l.text === b.lines[i].text && ms(l.from) === ms(b.lines[i].from) && ms(l.to) === ms(b.lines[i].to))
   );
 }

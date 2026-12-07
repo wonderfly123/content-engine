@@ -87,11 +87,11 @@ describe("play order and the line at a time", () => {
 });
 
 describe("resolveCaptions and the stale-video rule", () => {
-  const cut = (over: Partial<CutCaptions> = {}): CutCaptions => ({ lines, on: true, style: { y: 70, size: 6, color: "yellow" }, ...over });
+  const cut = (over: Partial<CutCaptions> = {}): CutCaptions => ({ lines, on: true, style: { y: 70, size: 6, color: "yellow", width: 88 }, ...over });
   const shots = [shot(A, 0, 8)];
 
   it("is the lines with words, their windows and the style; null when off, empty or nothing plays", () => {
-    expect(resolveCaptions(cut(), shots)).toEqual({ lines: [{ from: 1, to: 2, text: "one" }, { from: 3, to: 4.5, text: "two" }, { from: 6, to: 7, text: "three" }], y: 70, size: 6, color: "yellow" });
+    expect(resolveCaptions(cut(), shots)).toEqual({ lines: [{ from: 1, to: 2, text: "one" }, { from: 3, to: 4.5, text: "two" }, { from: 6, to: 7, text: "three" }], y: 70, size: 6, color: "yellow", width: 88 });
     expect(resolveCaptions(cut({ on: false }), shots)).toBe(null);
     expect(resolveCaptions(undefined, shots)).toBe(null);
     expect(resolveCaptions(cut(), [shot(B, 0, 8)])).toBe(null);
@@ -107,20 +107,28 @@ describe("resolveCaptions and the stale-video rule", () => {
     expect(sameCaptions(now, resolveCaptions(cut({ on: false }), shots))).toBe(false);
     expect(sameCaptions(now, resolveCaptions(cut({ lines: [{ ...lines[0], text: "One" }, lines[1], lines[2]] }), shots))).toBe(false);
     expect(sameCaptions(now, resolveCaptions(cut(), [shot(A, 0.5, 7.5)]))).toBe(false);
-    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 71, size: 6, color: "yellow" } }), shots))).toBe(false);
-    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 70, size: 7, color: "yellow" } }), shots))).toBe(false);
-    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 70, size: 6, color: "white" } }), shots))).toBe(false);
+    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 71, size: 6, color: "yellow", width: 88 } }), shots))).toBe(false);
+    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 70, size: 7, color: "yellow", width: 88 } }), shots))).toBe(false);
+    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 70, size: 6, color: "white", width: 88 } }), shots))).toBe(false);
+    expect(sameCaptions(now, resolveCaptions(cut({ style: { y: 70, size: 6, color: "yellow", width: 50 } }), shots))).toBe(false);
+    // Captions burned before the width existed were wrapped at 88: the same as 88 now.
+    const { width: _w, ...older } = now!;
+    expect(sameCaptions(older, now)).toBe(true);
+    expect(sameCaptions(older, resolveCaptions(cut({ style: { y: 70, size: 6, color: "yellow", width: 50 } }), shots))).toBe(false);
   });
 
   it("makes any stored style safe: y 5 to 95, size 3 to 14, a palette colour", () => {
-    expect(captionStyleOf({ y: 120, size: 40, color: "#ff0000" })).toEqual({ y: 95, size: 14, color: "yellow" });
-    expect(captionStyleOf(undefined)).toEqual({ y: 70, size: 6, color: "yellow" });
-    expect(captionStyleOf({ y: 12.345, size: 2, color: "black" })).toEqual({ y: 12.3, size: 3, color: "black" });
+    expect(captionStyleOf({ y: 120, size: 40, color: "#ff0000" })).toEqual({ y: 95, size: 14, color: "yellow", width: 88 });
+    expect(captionStyleOf(undefined)).toEqual({ y: 70, size: 6, color: "yellow", width: 88 });
+    expect(captionStyleOf({ y: 12.345, size: 2, color: "black" })).toEqual({ y: 12.3, size: 3, color: "black", width: 88 });
+    expect(captionStyleOf({ width: 12 }).width).toBe(30);
+    expect(captionStyleOf({ width: 120 }).width).toBe(95);
+    expect(captionStyleOf({ width: 47.2 }).width).toBe(47);
   });
 
   it("takes at most 400 windows into one job", () => {
     const many = Array.from({ length: 200 }, (_, i) => line(A, i * 0.4, i * 0.4 + 0.35, `w${i}`));
-    const r = resolveCaptions({ lines: many, on: true, style: { y: 70, size: 6, color: "yellow" } }, [shot(A, 0, 80), shot(A, 0, 80), shot(A, 0, 20)]);
+    const r = resolveCaptions({ lines: many, on: true, style: { y: 70, size: 6, color: "yellow", width: 88 } }, [shot(A, 0, 80), shot(A, 0, 80), shot(A, 0, 20)]);
     expect(r?.lines).toHaveLength(400);
   });
 });

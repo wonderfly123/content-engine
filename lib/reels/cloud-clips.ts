@@ -68,14 +68,15 @@ export function liveRender(cut: Pick<UploadedCut, "clips">, now: Date): CloudRen
 /** A render was recorded but is older than 30 minutes: it counts as failed. */
 export const renderTimedOut = (cut: Pick<UploadedCut, "clips">, now: Date): boolean => Boolean(cut.clips?.render) && !liveRender(cut, now);
 
-/** The look of burned or wanted text: the defaults (7, yellow) for whatever it does not say. */
-export const textStyleOf = (t: Pick<CutText, "size" | "color">): HookStyle => hookStyleOf({ hookSize: t.size, hookColor: t.color });
+/** The look of burned or wanted text: the defaults (7, yellow, 88 wide) for whatever it does not say. */
+export const textStyleOf = (t: Pick<CutText, "size" | "color" | "width">): HookStyle => hookStyleOf({ hookSize: t.size, hookColor: t.color, hookWidth: t.width });
 
 /** Opening text to burn: the words, placement and look, the look only stored where it is not the default. */
 export function cutText(value: string, placement: HookPlacement, style: HookStyle = DEFAULT_HOOK_STYLE): CutText {
   const text: CutText = { value, seconds: placement.seconds, x: placement.x, y: placement.y };
   if (style.size !== DEFAULT_HOOK_STYLE.size) text.size = style.size;
   if (style.color !== DEFAULT_HOOK_STYLE.color) text.color = style.color;
+  if (style.width !== DEFAULT_HOOK_STYLE.width) text.width = style.width;
   return text;
 }
 
@@ -89,7 +90,7 @@ export function burnedTextOf(cut: Pick<UploadedCut, "clips" | "hookBurned" | "ho
   return { value: cut.hookBurned, ...placementOf(cut, cut.seconds) };
 }
 
-/** Whether the text wanted on the video (null for none) differs from what is in it: other words, or the same words moved, timed, sized or coloured differently. */
+/** Whether the text wanted on the video (null for none) differs from what is in it: other words, or the same words moved, timed, sized, coloured or wrapped to another width. */
 export function textDiffers(wanted: CutText | null, burned: CutText | null): boolean {
   if ((wanted?.value ?? "") !== (burned?.value ?? "")) return true;
   return Boolean(wanted && burned && (!samePlacement(wanted, burned) || !sameHookStyle(textStyleOf(wanted), textStyleOf(burned))));
@@ -177,6 +178,7 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
       const style = textStyleOf(text);
       cut.hookSize = style.size;
       cut.hookColor = style.color;
+      cut.hookWidth = style.width;
     }
     if (voice) cut.mode = "voice";
     else if (clips.voice) cut.mode = "music";
