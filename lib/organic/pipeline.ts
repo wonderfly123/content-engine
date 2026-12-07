@@ -16,7 +16,7 @@ export interface PipelineCard {
 }
 
 export interface PipelineColumn {
-  key: "review" | "final" | "scheduled" | "published";
+  key: "review" | "claude" | "final" | "scheduled" | "published";
   label: string;
   hint: string;
   /** The existing page the column header links to. */
@@ -99,7 +99,10 @@ function cutCard(cut: ReelCutView, href: string): PipelineCard {
   };
 }
 
-/** Reels waiting in "Review and edit" and "Final review" (the data behind /instagram/cuts and /instagram/final). */
+/** A cut the reviewer sent back from the first review: it is in Claude's queue until the changes are made. */
+const isSentBack = (c: ReelCutView) => (c.stage === "cut_review" || c.stage === "voiceover") && Boolean(c.changesRequested);
+
+/** Reels waiting in "Review and edit", the Claude queue and "Final review" (the data behind /instagram/cuts and /instagram/final). */
 export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
   const available = cuts !== null;
   const all = cuts ?? [];
@@ -111,7 +114,15 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       hint: "Cuts and posts waiting on you",
       href: "/instagram/cuts",
       available,
-      cards: all.filter((c) => c.stage === "cut_review" || c.stage === "voiceover").sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
+      cards: all.filter((c) => (c.stage === "cut_review" || c.stage === "voiceover") && !isSentBack(c)).sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
+    },
+    {
+      key: "claude",
+      label: "Claude queue",
+      hint: "Sent back, Claude is making the changes",
+      href: "/instagram/claude",
+      available,
+      cards: all.filter(isSentBack).sort(byJob).map((c) => cutCard(c, "/instagram/claude")),
     },
     {
       key: "final",

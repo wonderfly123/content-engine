@@ -36,7 +36,10 @@ export function NeedsReviewCard({ brandSlug }: { brandSlug: string }) {
     retry: 1,
     refetchInterval: 30_000,
   });
-  const count = (...stages: ReelStage[]) => cutsQ.data?.filter((c) => stages.includes(c.stage)).length;
+  // A cut sent back from the first review is in Claude's queue, not waiting on you.
+  const sentBack = (c: ReelCutView) => (c.stage === "cut_review" || c.stage === "voiceover") && Boolean(c.changesRequested);
+  const count = (...stages: ReelStage[]) => cutsQ.data?.filter((c) => stages.includes(c.stage) && !sentBack(c)).length;
+  const inClaudeQueue = cutsQ.data?.filter(sentBack).length ?? 0;
   const withEditor = count("editing") ?? 0;
   const nothingWaiting = cutsQ.isSuccess && WAITING_ON_YOU.every((w) => count(...w.stages) === 0);
 
@@ -67,6 +70,11 @@ export function NeedsReviewCard({ brandSlug }: { brandSlug: string }) {
               />
             ))}
           </ul>
+        )}
+        {inClaudeQueue > 0 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            <Link href="/instagram/claude" className="underline-offset-2 hover:underline">{inClaudeQueue} in the Claude queue</Link>
+          </p>
         )}
         {withEditor > 0 && (
           <p className="mt-3 text-xs text-muted-foreground">
