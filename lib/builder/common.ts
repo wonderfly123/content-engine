@@ -1,6 +1,6 @@
 /** What the builder cloud jobs (lib/builder) share: the caller's scope, the plain refusals, and the keys of a job's files. */
 import { AccessError } from "@/lib/auth/workspace";
-import { RENDER_NOT_SET_UP, renderTarget, type RenderTarget } from "@/lib/media/render-worker";
+import { RENDER_NOT_SET_UP, builderRenderTarget, type RenderTarget } from "@/lib/media/render-worker";
 import { buildBuilderJobKey } from "@/lib/storage/keys";
 import { StorageNotConfiguredError, StorageRequestError } from "@/lib/storage/r2";
 
@@ -24,7 +24,7 @@ export const refuse = (message: string) => new AccessError(403, message);
 
 /** The render service's address and key, or the plain refusal when cloud rendering is not set up. */
 export function requireTarget(): RenderTarget {
-  const target = renderTarget();
+  const target = builderRenderTarget();
   if (!target) throw refuse(RENDER_NOT_SET_UP);
   return target;
 }

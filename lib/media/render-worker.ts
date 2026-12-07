@@ -58,6 +58,18 @@ export function renderTarget(env: Env = process.env): RenderTarget | null {
   return url && secret && url.startsWith("https://") ? { url, secret } : null;
 }
 
+/**
+ * The service builder jobs (lib/builder) go to: its own copy of workers/render (deployed as nekter-render-builder) when
+ * CF_BUILDER_RENDER_URL and CF_BUILDER_RENDER_SECRET are both set, so builders never queue behind or change the
+ * worker the app's Accept uses; otherwise the app's own (renderTarget).
+ */
+export function builderRenderTarget(env: Env = process.env): RenderTarget | null {
+  const url = env.CF_BUILDER_RENDER_URL?.trim();
+  const secret = env.CF_BUILDER_RENDER_SECRET?.trim();
+  if (url && secret && url.startsWith("https://")) return { url, secret };
+  return renderTarget(env);
+}
+
 /** The callback address, or null when it is not https (a container cannot call back to http://localhost). */
 export function renderCallbackUrl(origin?: string | null, env: Env = process.env): string | null {
   const url = `${appUrl(origin, env)}${RENDER_CALLBACK_PATH}`;
