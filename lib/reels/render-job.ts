@@ -13,7 +13,8 @@ import { colorHex, textPalette, DEFAULT_HOOK_SIZE } from "./text-style";
 export function jobText(text: CutText, brand?: string | null): RenderJobText {
   const style = textStyleOf(text);
   return {
-    value: text.value, seconds: text.seconds, x: text.x, y: text.y,
+    // Line breaks stored as "\r\n" (from a form) are sent as "\n": the worker refuses any other control character.
+    value: text.value.replace(/\r\n?/g, "\n"), seconds: text.seconds, x: text.x, y: text.y,
     ...(text.size !== undefined ? { sizePct: style.size } : {}),
     ...(text.color !== undefined ? { color: colorHex(style.color, textPalette(brand)) } : {}),
   };
