@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronsUpDown, LogOut, Plug, Plus, Settings } from "lucide-react";
+import { ChevronsUpDown, LogOut, Plug, Settings } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,7 +16,7 @@ import { createClient } from "@/lib/supabase/browser";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
 import { ROLE_LABEL } from "@/lib/auth/roles";
-import { useBrandStore, useIsOrganizationAdmin, useRole } from "@/lib/stores/brand-store";
+import { useBrandStore, useRole } from "@/lib/stores/brand-store";
 
 /** The signed-in user, for display only. Authorization happens on the server. */
 export interface CurrentUser extends Access {
@@ -58,9 +58,8 @@ const initials = (user: CurrentUser) => {
   return ((parts[0]?.[0] ?? "") + (user.name ? parts[1]?.[0] ?? "" : "")).toUpperCase() || "?";
 };
 
-/** Your name at the bottom of the sidebar; click it for the Claude connector, settings, adding a brand, admin and signing out. */
+/** Your name at the bottom of the sidebar; click it for your role, the Claude connector, settings and signing out. Adding a brand lives in the brand switcher. */
 export function UserMenu({ collapsed, user }: { collapsed: boolean; user: CurrentUser | null }) {
-  const canAddBrands = useIsOrganizationAdmin();
   // The person's role for the brand they are looking at; before a brand is chosen, their role in their own organization.
   const brandRole = useRole();
   const homeRole = useBrandStore((s) => s.workspaceRole);
@@ -102,11 +101,6 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         >
           <Link href="/claude-code"><Plug className="text-orange-600 dark:text-orange-400" aria-hidden="true" />Claude connector</Link>
         </DropdownMenuItem>
-        {canAddBrands && (
-          <DropdownMenuItem asChild>
-            <Link href="/onboarding"><Plus aria-hidden="true" />Add brand</Link>
-          </DropdownMenuItem>
-        )}
         <DropdownMenuItem asChild>
           <Link href="/settings"><Settings aria-hidden="true" />Settings</Link>
         </DropdownMenuItem>
