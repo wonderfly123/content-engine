@@ -400,6 +400,8 @@ function cleanResult(r: JobResult): JobResult {
         text: r.text === true, voice: r.voice === true, captions: r.captions === true,
         textSizePct: typeof r.textSizePct === "number" && Number.isFinite(r.textSizePct) ? r.textSizePct : null,
         textColor: typeof r.textColor === "string" && /^#[0-9A-F]{6}$/.test(r.textColor) ? r.textColor : null,
+        textWidthPct: typeof r.textWidthPct === "number" && Number.isFinite(r.textWidthPct) ? r.textWidthPct : null,
+        captionsWidthPct: typeof r.captionsWidthPct === "number" && Number.isFinite(r.captionsWidthPct) ? r.captionsWidthPct : null,
       }
     : { ok: false, error: safeMessage(String(r.error ?? "Rendering failed.")) || "Rendering failed." };
 }

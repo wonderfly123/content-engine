@@ -28,10 +28,10 @@ This folder has a Wrangler config (`wrangler.jsonc`), so it is deployed with Wra
   "clips":[ { "url":"<https presigned GET of the ORIGINAL>", "in":<sec>, "dur":<source sec>, "speed":<number>, "cropX":<0..1|null>, "sound":<bool> } ... ],   // play order, 1..200
   "audio": { "url":"<https presigned GET of the cut's current video>" } | null,
   "text": { "value":"<1..120 chars, \n = line break>", "seconds":<0.5..10>, "x":<10..90>, "y":<5..95>,
-            "sizePct":<3..14, default 7>, "color":"<#RRGGBB, default #E3A838>" } | null,                             // optional, absent = none
+            "sizePct":<3..14, default 7>, "widthPct":<30..95, default 88>, "color":"<#RRGGBB, default #E3A838>" } | null,                             // optional, absent = none
   "voice": { "url":"<https presigned GET of an audio-only recording>" } | null,                                      // optional, absent = none
   "captions": { "lines":[ { "from":<sec in the cut>, "to":<sec, after from>, "text":"<1..200 chars, no control chars>" } ... ],  // 1..400, any order
-                "y":<5..95, default 70>, "sizePct":<3..14, default 6>, "color":"<#RRGGBB, default #E3A838>" } | null,  // optional, absent = none
+                "y":<5..95, default 70>, "sizePct":<3..14, default 6>, "widthPct":<30..95, default 88>, "color":"<#RRGGBB, default #E3A838>" } | null,  // optional, absent = none
   "output": { "url":"<presigned PUT>", "contentType":"video/mp4" },
   "callbackUrl":"<https>" }
 ```
@@ -47,21 +47,22 @@ about 8 dB under them; with `audio` null and no sound shots, the file gets a sil
 Opening text (`text`): shown from 0 until `seconds` into the cut (capped to the cut's length), burned into the shot encodes (no second
 encode, so the frame counts stay exact). `x` and `y` are the centre of the text block as a percentage of the frame width and height.
 Bold, centred lines, no outline, shadow or box, Nimbus Sans Bold (a free Helvetica Bold clone; the house font cannot ship in a Linux
-image), line height 1.25, at most 950 px wide (88%), hard breaks at `\n`. `sizePct` is the font size as a percentage of the frame
+image), line height 1.25, at most `widthPct` of the frame wide (88% = 950 px by default, rounded to whole pixels), hard breaks at `\n`. `sizePct` is the font size as a percentage of the frame
 width, rounded to whole pixels (7 = 76 px, today's look), `color` any `#RRGGBB` (the app only sends its palette's colours). Both are
 optional and default to today's look, so a job from an app that does not know them renders exactly as before. `src/text.ts` wraps the
 words with Helvetica Bold's advance widths at the job's size and draws one `drawtext` per line, reading the line from a file in the
 job's scratch folder (`textfile=`, `expansion=none`), so the text never enters a filter string (quotes, `%`, `:`, `\`, commas and
 emoji are drawn as they are; the font has no emoji glyphs). Validation: value 1 to 120 characters after trimming, no control character
-but `\n`; seconds, x, y and sizePct in the ranges above; color exactly `#` and six hex digits.
+but `\n`; seconds, x, y, sizePct and widthPct in the ranges above; color exactly `#` and six hex digits. `widthPct` is the text box
+the reviewer drew: narrower puts fewer words on each line. Absent, it is 88, so older jobs wrap exactly as before.
 
 Captions (`captions`): each line is shown from `from` to `to` seconds into the cut (capped to the cut's length), centred across the
-frame with its block centred at `y` percent of the height, in the same bold font, wrapped to 88% of the width, no outline or shadow,
+frame with its block centred at `y` percent of the height, in the same bold font, wrapped to `widthPct` of the width (88 by default), no outline or shadow,
 all lines in one size and colour. They are burned in the same shot encodes, after the opening text, so where a caption and the
 opening text overlap in time and place the caption is drawn over it (the reviewer positions them; nothing is moved automatically).
 Each shot draws only the lines whose window overlaps it, with the window moved into the shot's own time. Validation: 1 to 400 lines,
 any order (overlapping lines are allowed and both drawn), text 1 to 200 characters after trimming with no control character at all,
-`from` 0 to 180, `to` after `from` and at most 180; y, sizePct and color as above. The app works out each line's window from
+`from` 0 to 180, `to` after `from` and at most 180; y, sizePct, widthPct and color as above. The app works out each line's window from
 captions tied to the library clips' own seconds (`lib/reels/captions.ts`).
 
 Voice-over (`voice`): an audio-only recording (webm/opus, m4a/aac, ogg or wav) that plays from 0 of the cut, padded with silence or
@@ -84,14 +85,16 @@ secret as the bearer token, as in the frames service). Body
 
 ```
 { "jobId","kind","ok":true,"seconds":<float>,"sizeBytes":<int>,"width":<int>,"height":<int>,"computeSeconds":<float wall time> }
-{ ...the same for kind "render", then "text":<bool>,"voice":<bool>,"captions":<bool>,"textSizePct":<number|null>,"textColor":"<#RRGGBB>"|null }
-// whether the opening text / the voice-over / the captions were really applied, and the size and colour the text was burned with
+{ ...the same for kind "render", then "text":<bool>,"voice":<bool>,"captions":<bool>,"textSizePct":<number|null>,"textColor":"<#RRGGBB>"|null,
+  "textWidthPct":<number|null>,"captionsWidthPct":<number|null> }
+// whether the opening text / the voice-over / the captions were really applied, the size and colour the text was burned with,
+// and the line width each was wrapped to
 { "jobId","kind","ok":false,"error":"<one plain sentence>" }
 ```
 
-A render callback always carries `text`, `voice` and `captions` (false when the job had none) and `textSizePct` / `textColor` (null without
-text), so the app can tell a worker that applied them from an old deployed one that ignored the fields: an app that sent captions, or a
-size or colour other than today's, counts a render whose callback does not confirm them as failed. Proxy callbacks do not have them. A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
+A render callback always carries `text`, `voice` and `captions` (false when the job had none), `textSizePct` / `textColor` / `textWidthPct`
+(null without text) and `captionsWidthPct` (null without captions), so the app can tell a worker that applied them from an old deployed one that ignored the fields: an app that sent captions, or a
+size, colour or width other than today's, counts a render whose callback does not confirm them as failed. Proxy callbacks do not have them. A callback is always sent: on success, on a bad or unreadable clip, on timeout. Links and secrets never appear in logs, errors or callbacks.
 
 Answers: `202 { accepted: true, jobId }` once accepted, `400 { error: "<plain sentence>" }` for an invalid job (types, ranges, https-only
 links with no credentials, local names or bare IPs, 1 to 200 clips, total output at most 180 s, speed above 0 and at most 2000),

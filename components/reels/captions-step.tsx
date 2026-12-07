@@ -3,13 +3,12 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { CAPTION_MAX_CHARS, CAPTION_Y_RANGE, playOrder, windowAt, type CaptionStyle, type CaptionWindow } from "@/lib/reels/captions";
+import { CAPTION_MAX_CHARS, DEFAULT_CAPTION_STYLE, captionStyleOf, clampCaptionY, playOrder, windowAt, type CaptionStyle, type CaptionWindow } from "@/lib/reels/captions";
 import type { CaptionsView, ReelCutView } from "@/lib/reels/stores/types";
 import { TextBlock } from "./hook-overlay";
 import { keyOf, patch } from "./shared";
-import { TextStyleControls } from "./text-style-controls";
+import { TextBox } from "./text-box";
 
 /** The reviewer's captions as edited here: on or off, one style, the words of each stored line (timing is never edited). */
 export interface CaptionsState {
@@ -30,7 +29,7 @@ export interface CaptionsDraft extends CaptionsState {
   saveQuietly: () => void;
 }
 
-const stateOf = (c: CaptionsView | null): CaptionsState => ({ on: c?.on ?? false, style: c?.style ?? { y: 70, size: 6, color: "yellow" }, texts: (c?.lines ?? []).map((l) => l.text) });
+const stateOf = (c: CaptionsView | null): CaptionsState => ({ on: c?.on ?? false, style: captionStyleOf(c?.style ?? DEFAULT_CAPTION_STYLE), texts: (c?.lines ?? []).map((l) => l.text) });
 const same = (a: CaptionsState, b: CaptionsState) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -79,25 +78,34 @@ export function useCaptionsDraft(cut: ReelCutView): CaptionsDraft {
 }
 
 interface CaptionsOverlayProps {
-  draft: Pick<CaptionsState, "on" | "style" | "texts">;
+  draft: Pick<CaptionsState, "on" | "style" | "texts"> & Partial<Pick<CaptionsDraft, "set" | "setText" | "saveQuietly">>;
   windows: readonly CaptionWindow[];
   /** Seconds into the cut the player is at. */
   time: number;
-  /** When given, the caption can be dragged up or down: all lines share the height. */
-  onMoveY?: (y: number) => void;
-  onMoveDone?: () => void;
+  /**
+   * When given (with a draft that can be set), the caption is a box on the video: it moves up and down (every line
+   * shares the height), and its size, width, colour and the words of the line showing change there. Saved as it goes.
+   */
+  box?: { selected: boolean; onSelect: (on: boolean) => void; brand?: string; ghost?: boolean };
 }
 
-/** The caption line playing now, drawn over the player exactly as it will be burned in (TextBlock). */
-export function CaptionsOverlay({ draft, windows, time, onMoveY, onMoveDone }: CaptionsOverlayProps) {
+/** The caption line playing now, drawn over the player exactly as it will be burned in. */
+export function CaptionsOverlay({ draft, windows, time, box }: CaptionsOverlayProps) {
   if (!draft.on) return null;
   const w = windowAt(windows, time);
   const text = w ? draft.texts[w.line]?.trim() : "";
-  if (!text) return null;
-  const clampY = (y: number) => Math.round(Math.min(CAPTION_Y_RANGE[1], Math.max(CAPTION_Y_RANGE[0], y)) * 10) / 10;
+  if (!w || !text) return null;
+  const { set, setText, saveQuietly } = draft;
+  if (!box || !set || !setText) return <TextBlock text={text} x={50} y={draft.style.y} size={draft.style.size} width={draft.style.width} color={draft.style.color} />;
   return (
-    <TextBlock text={text} x={50} y={draft.style.y} size={draft.style.size} color={draft.style.color} axis="y" label="Caption. Drag up or down to move every caption."
-      onMove={onMoveY ? (_x, y) => onMoveY(clampY(y)) : undefined} onDone={onMoveDone} />
+    <TextBox
+      text={text} x={50} y={draft.style.y} size={draft.style.size} width={draft.style.width} color={draft.style.color} axis="y" what="captions"
+      multiline={false} maxLength={CAPTION_MAX_CHARS} brand={box.brand} ghost={box.ghost} selected={box.selected} onSelect={box.onSelect}
+      onMove={(_x, y) => set({ style: { ...draft.style, y: clampCaptionY(y) } })}
+      onStyle={(s) => set({ style: { ...draft.style, ...s } })}
+      onEditText={(words) => setText(w.line, words.trim())}
+      onDone={saveQuietly}
+    />
   );
 }
 
@@ -105,8 +113,9 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padSta
 
 /**
  * The Captions step: the words people say on camera, one line per phrase, each tied to its moment in the clip. The
- * reviewer turns them on or off, fixes words, and sets one position, size and colour for all of them; the timing comes
- * from the speech and is not edited here. Lines are listed in play order; clicking a line's time shows it on the player.
+ * reviewer turns them on or off and fixes words here; one position, size, width and colour for all of them is set on the
+ * video itself (CaptionsOverlay). The timing comes from the speech and is not edited. Lines are listed in play order;
+ * clicking a line's time shows it on the player.
  */
 export function CaptionsStep({ cut, draft, onSeek, disabled }: { cut: ReelCutView; draft: CaptionsDraft; onSeek: (t: number) => void; disabled?: boolean }) {
   const view = cut.captions;
@@ -119,18 +128,7 @@ export function CaptionsStep({ cut, draft, onSeek, disabled }: { cut: ReelCutVie
         <Switch checked={draft.on} onCheckedChange={(on) => { draft.set({ on }); draft.saveQuietly(); }} disabled={disabled} aria-label="Show captions on the video" />
         {draft.on ? "Captions on" : "Captions off"}
       </label>
-      {draft.on && (
-        <>
-          <TextStyleControls what="captions" size={draft.style.size} color={draft.style.color} brand={cut.brand} disabled={disabled}
-            onChange={(s) => draft.set({ style: { ...draft.style, ...s } })} onCommit={draft.saveQuietly} />
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">Higher</span>
-            <Slider min={CAPTION_Y_RANGE[0]} max={CAPTION_Y_RANGE[1]} step={1} value={[draft.style.y]} onValueChange={([y]) => draft.set({ style: { ...draft.style, y } })} onValueCommit={draft.saveQuietly} disabled={disabled} aria-label="Height of the captions on the video" className="flex-1" />
-            <span className="text-xs text-muted-foreground">Lower</span>
-          </div>
-          <p className="text-xs text-muted-foreground">Drag a caption on the video up or down to move them all. Click a time to see that line.</p>
-        </>
-      )}
+      {draft.on && <p className="text-xs text-muted-foreground">Click the text on the video to move it, resize it or change its colour. Click a time to see that line.</p>}
       <ol className={`flex flex-col gap-1 ${draft.on ? "" : "opacity-60"}`}>
         {order.map(({ line, at }) => (
           <li key={line} className="flex items-center gap-2">

@@ -4,20 +4,21 @@
  *
  *   POST CF_RENDER_URL, Authorization: Bearer CF_RENDER_SECRET
  *     { kind: "render", jobId, clips: [{ url, in, dur, speed, cropX, sound }], audio: { url } | null, output: { url, contentType }, callbackUrl,
- *       text?: { value, seconds, x, y, sizePct?, color? } | null, voice?: { url } | null,
- *       captions?: { lines: [{ from, to, text }], y, sizePct, color } | null }
+ *       text?: { value, seconds, x, y, sizePct?, color?, widthPct? } | null, voice?: { url } | null,
+ *       captions?: { lines: [{ from, to, text }], y, sizePct, color, widthPct? } | null }
  *       -> a 1080x1920 30 fps H.264 mp4 of the clips (a cut's new version, lib/reels/cloud-render.ts), with the opening
  *          text burned in from 0 for `seconds` (centre x, y in percent; size in percent of the width, #RRGGBB colour, both
- *          sent only when not the house look), each caption line for its window (seconds of the cut), and the voice-over
+ *          sent only when not the house look; widthPct, the longest line in percent of the width, only when not 88),
+ *          each caption line for its window (seconds of the cut), and the voice-over
  *          played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
  *   answers 202 (accepted; a repeated jobId too), 400 (a plain sentence), 401 (wrong secret), 500 (its secret unset)
  *   later: POST callbackUrl, signed (renderSignatureValid below)
- *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor? }
- *       | { jobId, kind, ok: false, error }
- *     `text` / `voice` / `captions` (booleans) say whether each was applied, and `textSizePct` / `textColor` what the text
- *     was burned with. A container older than those fields drops them and answers without them, so a render that asked
+ *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor?,
+ *       textWidthPct?, captionsWidthPct? } | { jobId, kind, ok: false, error }
+ *     `text` / `voice` / `captions` (booleans) say whether each was applied, `textSizePct` / `textColor` what the text
+ *     was burned with, and `textWidthPct` / `captionsWidthPct` the line width each was wrapped to. A container older than those fields drops them and answers without them, so a render that asked
  *     for any of them counts as failed unless it is confirmed (lib/reels/cloud-render.ts notConfirmed).
  *
  * Every link handed to the container is presigned here for LINK_SECONDS and never stored. Storage keys are derived
@@ -86,6 +87,8 @@ export interface RenderJobText {
   y: number;
   sizePct?: number;
   color?: string;
+  /** 30 to 95, percent of the width: the longest line. Only when not 88. */
+  widthPct?: number;
 }
 
 /** Captions to burn in: each line's words and window in seconds of the cut, centred across the frame at y percent. */
@@ -94,6 +97,8 @@ export interface RenderJobCaptions {
   y: number;
   sizePct: number;
   color: string;
+  /** 30 to 95, percent of the width. Only when not 88. */
+  widthPct?: number;
 }
 
 export interface RenderJob {
@@ -113,8 +118,8 @@ export interface RenderJob {
 
 /** What a render that asked for text or a voice-over says when the container did not confirm it applied them. */
 export const RENDER_NEEDS_NEW_VERSION = "The render service needs its new version before it can add opening text or a voice-over.";
-/** The same for captions, or the opening text's size and colour (a container from before those burns the text in the house look). */
-export const RENDER_NEEDS_NEWER_VERSION = "The render service needs its new version before it can add captions or change the opening text's size and colour.";
+/** The same for captions, the opening text's size and colour, or a text box's width (a container from before those burns the text in the house look). */
+export const RENDER_NEEDS_NEWER_VERSION = "The render service needs its new version before it can add captions or change the size, colour or width of the text.";
 
 export interface ProxyJob {
   kind: "proxy";
@@ -166,6 +171,9 @@ export const renderCallbackSchema = z.discriminatedUnion("ok", [
     /** The size and colour the opening text was burned with (absent from older containers, null without text). */
     textSizePct: z.number().finite().nullable().optional(),
     textColor: z.string().max(16).nullable().optional(),
+    /** The line width the opening text and the captions were wrapped to (absent from older containers, null without each). */
+    textWidthPct: z.number().finite().nullable().optional(),
+    captionsWidthPct: z.number().finite().nullable().optional(),
   }),
   z.object({
     jobId: z.string().uuid(),

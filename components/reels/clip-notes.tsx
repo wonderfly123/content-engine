@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, X } from "lucide-react";
+import { X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT, clipNoteLabel, overallNotes, type ClipNoteDraft } from "@/lib/reels/clip-notes";
+import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT, clipNoteLabel, overallNotes, stripPick, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { clipAt, clipStarts, outSeconds, type Clip } from "@/lib/reels/clips";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { patch, thumbUrl } from "./shared";
@@ -33,9 +33,11 @@ interface ClipNotesProps {
 }
 
 /**
- * Notes for the editor pinned to clips of the cut. Pick a clip from the strip (or the one playing now), narrow it to a
- * section if the note is about part of it, then tap a quick note or write one. Nothing is sent from here: the notes go
- * with "Send back".
+ * Notes for the editor pinned to clips of the cut. The strip follows the video: the clip playing is the one picked, and
+ * the strip scrolls to keep it in view. Clicking a clip shows it in the video and picks it. While the reviewer writes a
+ * note their clip stays picked and the playing one only gets a lighter mark; once the note is added or cleared the strip
+ * follows the video again. Narrow the clip to a section if the note is about part of it, then tap a quick note or write
+ * one. Nothing is sent from here: the notes go with "Send back".
  */
 export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNotesProps) {
   const clipsQ = useQuery({
@@ -63,9 +65,31 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
   }, [videoRef, cut.preview, cut.final]);
   const playing = clipAt(clips, time)?.index ?? -1;
 
-  const [selected, setSelected] = useState<number | null>(null);
-  const [range, setRange] = useState<[number, number]>([0, 0]);
+  const [picked, setSelected] = useState<number | null>(null);
+  const [pickedRange, setRange] = useState<[number, number]>([0, 0]);
   const [text, setText] = useState("");
+  // The reviewer is writing a note: the picked clip stays put while the video moves on.
+  const [holding, setHolding] = useState(false);
+  const { picked: selected, marked } = stripPick(playing, picked, holding);
+  // Until the effect below catches up, a clip just reached by playback shows its whole length.
+  const range: [number, number] = selected !== null && selected !== picked && clips[selected] ? [starts[selected], starts[selected] + outSeconds(clips[selected])] : pickedRange;
+  // Following the video: the picked clip becomes the playing one, with its whole length as the section.
+  useEffect(() => {
+    if (selected === null || selected === picked || !clips[selected]) return;
+    setSelected(selected);
+    setRange([starts[selected], starts[selected] + outSeconds(clips[selected])]);
+  }, [selected, picked, clips, starts]);
+  // Keep the picked clip (and a playing one marked beside it) in view: the strip scrolls on its own, never the page.
+  const strip = useRef<HTMLDivElement | null>(null);
+  const inView = marked ?? selected;
+  useEffect(() => {
+    const box = strip.current;
+    const item = inView === null ? null : (box?.children[inView] as HTMLElement | undefined);
+    if (!box || !item) return;
+    const left = item.offsetLeft - box.offsetLeft;
+    if (left >= box.scrollLeft && left + item.offsetWidth <= box.scrollLeft + box.clientWidth) return;
+    box.scrollTo({ left: left - (box.clientWidth - item.offsetWidth) / 2, behavior: "smooth" });
+  }, [inView]);
   const seek = (t: number) => { const video = videoRef.current; if (video) { video.pause(); video.currentTime = t; } };
   const select = (index: number) => {
     const start = starts[index];
@@ -85,6 +109,7 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
     if (selected === null || !noteText.trim() || full) return;
     onChange([...notes, { clip: selected + 1, from: whole ? start : range[0], to: whole ? end : range[1], text: noteText.trim() }]);
     setText("");
+    setHolding(false);
   };
   const thumb = (c: Clip) => thumbUrl(cut, c.file, Math.round((c.in + c.dur / 2) * 2) / 2);
   const labelOf = (n: ClipNoteDraft) => {
@@ -95,21 +120,17 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <p className="mr-auto text-xs text-muted-foreground">Pick the clip a note is about.</p>
-        <Button size="sm" variant="outline" disabled={disabled || playing < 0} onClick={() => select(playing)}>
-          <MapPin className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Clip playing now
-        </Button>
-      </div>
-      <div className="flex gap-1.5 overflow-x-auto p-1" role="listbox" aria-label="Clips in this cut">
+      <p className="text-xs text-muted-foreground">The clip playing is picked. Click another clip to pick it instead.</p>
+      <div ref={strip} className="flex gap-1.5 overflow-x-auto p-1" role="listbox" aria-label="Clips in this cut">
         {clips.map((c, i) => {
           const count = notes.filter((n) => n.clip === i + 1).length;
           return (
-            <button key={i} type="button" role="option" aria-selected={selected === i} aria-label={`Clip ${i + 1}${count ? `, ${count} note${count > 1 ? "s" : ""}` : ""}`} disabled={disabled} onClick={() => select(i)}
-              className={`relative aspect-[9/16] w-11 shrink-0 overflow-hidden rounded-md border-2 bg-muted ${selected === i ? "border-orange-500 ring-2 ring-orange-500/50" : playing === i ? "border-foreground/40" : "border-transparent opacity-80"}`}>
+            <button key={i} type="button" role="option" aria-selected={selected === i} aria-label={`Clip ${i + 1}${marked === i ? ", playing now" : ""}${count ? `, ${count} note${count > 1 ? "s" : ""}` : ""}`} disabled={disabled} onClick={() => select(i)}
+              className={`relative aspect-[9/16] w-11 shrink-0 overflow-hidden rounded-md border-2 bg-muted ${selected === i ? "border-orange-500 ring-2 ring-orange-500/50" : marked === i ? "border-orange-500/50 border-dashed" : "border-transparent opacity-80"}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={thumb(c)} alt="" loading="lazy" className="h-full w-full object-cover" />
               <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[10px] leading-4 text-white tabular-nums">{i + 1}</span>
+              {marked === i && <span className="absolute inset-x-0 top-0 bg-orange-500/80 text-center text-[9px] leading-3 text-white">now</span>}
               {count > 0 && <span className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground">{count}</span>}
             </button>
           );
@@ -140,7 +161,8 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
             ))}
           </div>
           <div className="flex gap-2">
-            <Input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(text); } }}
+            <Input value={text} onFocus={() => setHolding(true)} onBlur={() => { if (!text.trim()) setHolding(false); }}
+              onChange={(e) => { setText(e.target.value); setHolding(e.target.value !== ""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(text); } }}
               maxLength={MAX_CLIP_NOTE_TEXT} placeholder="Or write what should change here" aria-label={`Note on clip ${selected + 1}`} disabled={disabled} />
             <Button variant="outline" disabled={disabled || full || !text.trim()} onClick={() => add(text)}>Add note</Button>
           </div>

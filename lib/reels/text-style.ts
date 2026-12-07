@@ -64,29 +64,51 @@ export function clampTextSize(size: unknown, fallback: number): number {
   return Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, Math.round(n * 10) / 10));
 }
 
+/**
+ * The text box's width: the widest a line may be, as a percentage of the frame WIDTH. Narrower puts fewer words on each
+ * line. 88 is what the overlay and the render have always used; the render worker accepts 30 to 95.
+ */
+export const TEXT_WIDTH_MIN = 30;
+export const TEXT_WIDTH_MAX = 95;
+export const DEFAULT_TEXT_WIDTH = 88;
+
+/** A width snapped to 0.5 and kept from 30 to 95; `fallback` for anything that is not a finite number. */
+export function clampTextWidth(width: unknown, fallback: number = DEFAULT_TEXT_WIDTH): number {
+  const n = typeof width === "number" && Number.isFinite(width) ? width : fallback;
+  return Math.min(TEXT_WIDTH_MAX, Math.max(TEXT_WIDTH_MIN, Math.round(n * 2) / 2));
+}
+
 /** The opening text's look. */
 export interface HookStyle {
   /** Percent of the frame width. */
   size: number;
   /** A palette colour name. */
   color: string;
+  /** The box's width (the longest line), percent of the frame width. */
+  width: number;
 }
 
-export const DEFAULT_HOOK_STYLE: HookStyle = { size: DEFAULT_HOOK_SIZE, color: DEFAULT_TEXT_COLOR };
+export const DEFAULT_HOOK_STYLE: HookStyle = { size: DEFAULT_HOOK_SIZE, color: DEFAULT_TEXT_COLOR, width: DEFAULT_TEXT_WIDTH };
 
 /** The style stored on a cut, with the defaults for whatever was never set (or is no longer valid). */
-export const hookStyleOf = (cut: { hookSize?: number; hookColor?: string }): HookStyle => ({
+export const hookStyleOf = (cut: { hookSize?: number; hookColor?: string; hookWidth?: number }): HookStyle => ({
   size: clampTextSize(cut.hookSize, DEFAULT_HOOK_SIZE),
   color: colorName(cut.hookColor),
+  width: clampTextWidth(cut.hookWidth),
 });
 
-/** A style from untrusted input: a finite size (clamped) and a palette name, otherwise null. */
-export function parseHookStyle(input: unknown): HookStyle | null {
+/**
+ * A style from untrusted input: a finite size (clamped) and a palette name, otherwise null. The width is optional (a
+ * page from before it existed does not send it): `fallbackWidth`, the stored one, when it is missing; clamped when sent,
+ * and null when it is sent but not a finite number.
+ */
+export function parseHookStyle(input: unknown, fallbackWidth: number = DEFAULT_TEXT_WIDTH): HookStyle | null {
   if (typeof input !== "object" || input === null) return null;
-  const { size, color } = input as Record<string, unknown>;
+  const { size, color, width } = input as Record<string, unknown>;
   if (typeof size !== "number" || !Number.isFinite(size) || !isTextColor(color)) return null;
-  return { size: clampTextSize(size, DEFAULT_HOOK_SIZE), color };
+  if (width !== undefined && (typeof width !== "number" || !Number.isFinite(width))) return null;
+  return { size: clampTextSize(size, DEFAULT_HOOK_SIZE), color, width: clampTextWidth(width, fallbackWidth) };
 }
 
-export const sameHookStyle = (a: HookStyle, b: HookStyle): boolean => a.size === b.size && a.color === b.color;
+export const sameHookStyle = (a: HookStyle, b: HookStyle): boolean => a.size === b.size && a.color === b.color && a.width === b.width;
 export const isDefaultHookStyle = (s: HookStyle): boolean => sameHookStyle(s, DEFAULT_HOOK_STYLE);

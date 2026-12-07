@@ -15,6 +15,7 @@ import { CaptionsOverlay, type CaptionsDraft } from "./captions-step";
 import { ClipTimeline } from "./clip-timeline";
 import { HookOverlay } from "./hook-overlay";
 import { footageUrl, thumbUrl } from "./shared";
+import { useTextBoxSelection } from "./text-box";
 import { useClipPlayer } from "./use-clip-player";
 
 interface ClipEditorProps {
@@ -27,8 +28,12 @@ interface ClipEditorProps {
   hook: string;
   placement: HookPlacement;
   onPlacement: (placement: HookPlacement) => void;
-  /** The opening text's size and colour. */
+  /** The opening text's size, width and colour. */
   hookStyle?: HookStyle;
+  /** Changes the size, width or colour on the video (cloud cuts); without it the text only moves. */
+  onHookStyle?: (style: Partial<HookStyle>) => void;
+  /** New words typed on the video; without it they cannot change here. */
+  onHookText?: (text: string) => void;
   /** The cut's caption lines and the reviewer's draft of them: drawn over the clips where they will show, as the clips change. */
   captions?: { lines: CaptionLine[]; draft: CaptionsDraft };
 }
@@ -39,6 +44,8 @@ interface Overlays {
   placement: HookPlacement;
   onPlacement: (p: HookPlacement) => void;
   hookStyle: HookStyle;
+  onHookStyle?: (style: Partial<HookStyle>) => void;
+  onHookText?: (text: string) => void;
   captions?: { lines: CaptionLine[]; draft: CaptionsDraft };
 }
 
@@ -53,7 +60,7 @@ interface ClipsAnswer {
 const playing = (a: ClipsAnswer) => (a.footage ?? []).filter((f) => a.clips.some((c) => c.file === f.id));
 const waiting = (a: ClipsAnswer) => playing(a).filter((f) => !f.ready);
 
-export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement, hookStyle = DEFAULT_HOOK_STYLE, captions }: ClipEditorProps) {
+export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement, hookStyle = DEFAULT_HOOK_STYLE, onHookStyle, onHookText, captions }: ClipEditorProps) {
   const clipsQ = useQuery({
     queryKey: ["reel-clips", cut.ref, cut.version, cut.updatedAt],
     queryFn: async (): Promise<ClipsAnswer> => {
@@ -82,7 +89,7 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
       >
         <DialogDescription className="sr-only">Trim, extend, reorder, split and delete the clips in this cut.</DialogDescription>
         {clipsQ.data && preparing === 0 ? (
-          <EditorBody cut={cut} initial={clipsQ.data.clips} onClose={onClose} onSaved={onSaved} overlays={{ hook, placement, onPlacement, hookStyle, captions }} />
+          <EditorBody cut={cut} initial={clipsQ.data.clips} onClose={onClose} onSaved={onSaved} overlays={{ hook, placement, onPlacement, hookStyle, onHookStyle, onHookText, captions }} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
             <DialogTitle className="text-base">Edit clips · {cut.title}</DialogTitle>
@@ -104,7 +111,7 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
 interface History { past: CutState[]; present: CutState; future: CutState[] }
 
 function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void; overlays: Overlays }) {
-  const { hook, placement, onPlacement, hookStyle, captions } = overlays;
+  const { hook, placement, onPlacement, hookStyle, onHookStyle, onHookText, captions } = overlays;
   const [hist, setHist] = useState<History>({ past: [], present: { main: initial, over: [] }, future: [] });
   // A drag in progress: shown and played, but not in the undo history until it lands.
   const [draft, setDraft] = useState<CutState | null>(null);
@@ -121,6 +128,10 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const srcOf = useCallback((file: string) => footageUrl(cut, file), [cut.ref]);
   const player = useClipPlayer(clips, srcOf);
+  // The text box selected on the video; selecting one pauses playback. A click on the video with a box selected only
+  // deselects it (the press is seen before the box lets go), it does not also start playback.
+  const boxes = useTextBoxSelection(() => player.pause());
+  const swallowClick = useRef(false);
   // A frame to show once an edit has been applied (the edge being dragged).
   const showAfterEdit = useRef<number | null>(null);
   useEffect(() => {
@@ -245,11 +256,16 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
       </header>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
-        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" style={{ containerType: "inline-size" }} onClick={player.toggle} role="presentation">
+        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" style={{ containerType: "inline-size" }} role="presentation"
+          onPointerDown={() => { swallowClick.current = boxes.selected !== null; }}
+          onClick={() => { if (swallowClick.current) swallowClick.current = false; else player.toggle(); }}>
           <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
           <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
-          {hook && player.time < placement.seconds && <HookOverlay text={hook} x={placement.x} y={placement.y} size={hookStyle.size} color={hookStyle.color} onMove={(x, y) => onPlacement({ ...placement, x, y })} />}
-          {captions && <CaptionsOverlay draft={captions.draft} windows={windows} time={player.time} onMoveY={(y) => captions.draft.set({ style: { ...captions.draft.style, y } })} onMoveDone={captions.draft.saveQuietly} />}
+          {hook && player.time < placement.seconds && (
+            <HookOverlay text={hook} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color} onMove={(x, y) => onPlacement({ ...placement, x, y })}
+              edit={{ ...boxes.of("hook"), brand: cut.brand, onStyle: onHookStyle, onText: onHookText }} />
+          )}
+          {captions && <CaptionsOverlay draft={captions.draft} windows={windows} time={player.time} box={{ ...boxes.of("captions"), brand: cut.brand }} />}
         </div>
         {save.isPending && !cut.cloudClips && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-center text-sm text-white">

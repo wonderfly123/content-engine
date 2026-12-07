@@ -114,7 +114,7 @@ describe("validateJob: opening text and voice-over", () => {
 
   it("keeps only the known text fields, with the value trimmed and line breaks kept", () => {
     // A job from an app that does not send size or colour gets today's look: 7% of the width, the house yellow.
-    expect(job({ text: text({ value: "  Day one\nof the build  ", extra: 1 }) })?.text).toEqual({ value: "Day one\nof the build", seconds: 3, x: 50, y: 40, sizePct: 7, color: "#E3A838" });
+    expect(job({ text: text({ value: "  Day one\nof the build  ", extra: 1 }) })?.text).toEqual({ value: "Day one\nof the build", seconds: 3, x: 50, y: 40, sizePct: 7, widthPct: 88, color: "#E3A838" });
     expect(job({ voice: { url: VOICE, extra: 1 } })?.voice).toEqual({ url: VOICE });
   });
 
@@ -176,6 +176,14 @@ describe("validateJob: opening text and voice-over", () => {
     }
   });
 
+  it("takes the text's line width (30 to 95 percent of the frame), 88 when absent", () => {
+    expect(job({ text: text() })?.text).toMatchObject({ widthPct: 88 });
+    expect(job({ text: text({ widthPct: 30 }) })?.text).toMatchObject({ widthPct: 30 });
+    expect(job({ text: text({ widthPct: 95 }) })?.text).toMatchObject({ widthPct: 95 });
+    expect(job({ text: text({ widthPct: 52.5 }) })?.text).toMatchObject({ widthPct: 52.5 });
+    for (const widthPct of [29.9, 95.1, 0, -50, 100, "60", NaN, Infinity, null, {}]) expect(error(render({ text: text({ widthPct }) })), String(widthPct)).toMatch(/"text.widthPct" must be from 30 to 95/);
+  });
+
   it("leaves a proxy job alone", () => {
     const v = validateJob(proxy({ text: text(), voice: { url: VOICE } }));
     expect(v.ok && Object.keys(v.job)).toEqual(["kind", "jobId", "source", "output", "callbackUrl"]);
@@ -192,11 +200,16 @@ describe("validateJob: captions", () => {
   it("takes captions absent or null as none, and keeps only the known fields", () => {
     expect(job(undefined)?.captions).toBeNull();
     expect(job(null)?.captions).toBeNull();
-    expect(job({ lines: [line({ extra: 1, text: "  Hi  " })], y: 80, sizePct: 5, color: "#111111", junk: true })?.captions).toEqual({ lines: [{ from: 1, to: 2.5, text: "Hi" }], y: 80, sizePct: 5, color: "#111111" });
+    expect(job({ lines: [line({ extra: 1, text: "  Hi  " })], y: 80, sizePct: 5, color: "#111111", junk: true })?.captions).toEqual({ lines: [{ from: 1, to: 2.5, text: "Hi" }], y: 80, sizePct: 5, widthPct: 88, color: "#111111" });
   });
 
   it("gives a style left out the defaults: y 70, 6% of the width, the house yellow", () => {
-    expect(job({ lines: [line()] })?.captions).toMatchObject({ y: 70, sizePct: 6, color: "#E3A838" });
+    expect(job({ lines: [line()] })?.captions).toMatchObject({ y: 70, sizePct: 6, widthPct: 88, color: "#E3A838" });
+  });
+
+  it("takes the captions' line width (30 to 95) and refuses anything else", () => {
+    expect(job({ lines: [line()], widthPct: 40 })?.captions).toMatchObject({ widthPct: 40 });
+    for (const widthPct of [29, 96, "40", NaN, null]) expect(error(render({ captions: { lines: [line()], widthPct } })), String(widthPct)).toMatch(/"captions.widthPct" must be from 30 to 95/);
   });
 
   it("does not need the lines in order, and allows lines that overlap", () => {
@@ -273,15 +286,15 @@ describe("secrets and the callback", () => {
 
   it("builds the contract's callback bodies in a fixed key order", () => {
     const job = { jobId: "11111111-1111-4111-8111-111111111111", kind: "render" as const };
-    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1658944, width: 1080, height: 1920, computeSeconds: 6.2, text: true, voice: false, captions: true, textSizePct: 9.5, textColor: "#FFFFFF" })).toBe(
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1658944, width: 1080, height: 1920, computeSeconds: 6.2, text: true, voice: false, captions: true, textSizePct: 9.5, textColor: "#FFFFFF", textWidthPct: 60, captionsWidthPct: 88 })).toBe(
       '{"jobId":"11111111-1111-4111-8111-111111111111","kind":"render","ok":true,"seconds":5.2,"sizeBytes":1658944,"width":1080,"height":1920,"computeSeconds":6.2,' +
-        '"text":true,"voice":false,"captions":true,"textSizePct":9.5,"textColor":"#FFFFFF"}',
+        '"text":true,"voice":false,"captions":true,"textSizePct":9.5,"textColor":"#FFFFFF","textWidthPct":60,"captionsWidthPct":88}',
     );
     // A result that does not say (an old container) reports nothing as applied, so the app can tell.
-    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2 })).toMatch(/"computeSeconds":6.2,"text":false,"voice":false,"captions":false,"textSizePct":null,"textColor":null}$/);
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2 })).toMatch(/"computeSeconds":6.2,"text":false,"voice":false,"captions":false,"textSizePct":null,"textColor":null,"textWidthPct":null,"captionsWidthPct":null}$/);
     expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2, text: true, voice: true })).toMatch(/"text":true,"voice":true,"captions":false/);
     // No text burned: no size or colour is reported, whatever the result held.
-    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2, text: false, textSizePct: 7, textColor: "#E3A838" })).toMatch(/"textSizePct":null,"textColor":null}$/);
+    expect(callbackBody(job, { ok: true, seconds: 5.2, sizeBytes: 1, width: 1080, height: 1920, computeSeconds: 6.2, text: false, textSizePct: 7, textColor: "#E3A838", textWidthPct: 50, captions: false, captionsWidthPct: 50 })).toMatch(/"textSizePct":null,"textColor":null,"textWidthPct":null,"captionsWidthPct":null}$/);
     expect(callbackBody({ ...job, kind: "proxy" }, { ok: true, seconds: 4, sizeBytes: 9, width: 960, height: 540, computeSeconds: 2, text: true, voice: true })).toBe(
       '{"jobId":"11111111-1111-4111-8111-111111111111","kind":"proxy","ok":true,"seconds":4,"sizeBytes":9,"width":960,"height":540,"computeSeconds":2}',
     );

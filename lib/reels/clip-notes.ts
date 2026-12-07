@@ -107,3 +107,13 @@ export function addClipNotes(pending: ClipNote[], added: ClipNote[]): ClipNote[]
 export function clipNoteLabel(note: Pick<ClipNote, "clip" | "at" | "until" | "whole">): string {
   return note.whole ? `Clip ${note.clip}` : `Clip ${note.clip}, ${note.at.toFixed(1)}s to ${note.until.toFixed(1)}s`;
 }
+
+/**
+ * Which clip the review strip has picked for a note. It follows the clip playing (`playing`, -1 when none is known)
+ * unless the reviewer is writing a note (`holding`): then their pick stays and the playing clip only gets a lighter
+ * "now playing" mark (`marked`, null when it is the picked one or nothing plays).
+ */
+export function stripPick(playing: number, picked: number | null, holding: boolean): { picked: number | null; marked: number | null } {
+  const next = holding || playing < 0 ? picked : playing;
+  return { picked: next, marked: playing >= 0 && playing !== next ? playing : null };
+}

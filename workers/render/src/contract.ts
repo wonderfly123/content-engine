@@ -8,7 +8,9 @@
  * (README.md, "Using this in another app").
  */
 import { MAX_OUTPUT_SECONDS, shotFrames, FPS } from "./plan.ts";
-import { CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_MAX_SIZE_PCT, TEXT_MIN_SIZE_PCT } from "./text.ts";
+import {
+  CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_DEFAULT_WIDTH_PCT, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PCT, TEXT_MIN_SIZE_PCT, TEXT_MIN_WIDTH_PCT,
+} from "./text.ts";
 
 // ---- the jobs ----------------------------------------------------------------------------------------------
 
@@ -45,6 +47,8 @@ export interface RenderText {
   y: number;
   /** Font size as a percentage of the frame width (3 to 14); absent in the job means 7. */
   sizePct: number;
+  /** The widest a line may be, as a percentage of the frame width (30 to 95); absent in the job means 88. */
+  widthPct: number;
   /** #RRGGBB; absent in the job means the house yellow #E3A838. */
   color: string;
 }
@@ -53,7 +57,7 @@ export interface RenderText {
 export interface RenderCaptionLine {
   from: number;
   to: number;
-  /** 1 to 200 characters after trimming, no control character (one paragraph; it is wrapped to 88% of the width). */
+  /** 1 to 200 characters after trimming, no control character (one paragraph; it is wrapped to the captions' width). */
   text: string;
 }
 
@@ -65,6 +69,8 @@ export interface RenderCaptions {
   y: number;
   /** Font size as a percentage of the frame width (3 to 14); absent means 6. */
   sizePct: number;
+  /** The widest a line may be, as a percentage of the frame width (30 to 95); absent means 88. */
+  widthPct: number;
   /** #RRGGBB; absent means #E3A838. */
   color: string;
 }
@@ -166,13 +172,15 @@ const BAD_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 const ANY_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
-/** An optional size (percent of the width) and #RRGGBB colour, with the defaults when absent. */
-function validStyle(v: Record<string, unknown>, at: string, defaults: { sizePct: number; color: string }): { sizePct: number; color: string } | { error: string } {
+/** An optional size and line width (percent of the frame width) and #RRGGBB colour, with the defaults when absent. */
+function validStyle(v: Record<string, unknown>, at: string, defaults: { sizePct: number; color: string }): { sizePct: number; widthPct: number; color: string } | { error: string } {
   const sizePct = v.sizePct === undefined ? defaults.sizePct : v.sizePct;
   if (!finite(sizePct) || sizePct < TEXT_MIN_SIZE_PCT || sizePct > TEXT_MAX_SIZE_PCT) return { error: `"${at}.sizePct" must be from ${TEXT_MIN_SIZE_PCT} to ${TEXT_MAX_SIZE_PCT}.` };
+  const widthPct = v.widthPct === undefined ? TEXT_DEFAULT_WIDTH_PCT : v.widthPct;
+  if (!finite(widthPct) || widthPct < TEXT_MIN_WIDTH_PCT || widthPct > TEXT_MAX_WIDTH_PCT) return { error: `"${at}.widthPct" must be from ${TEXT_MIN_WIDTH_PCT} to ${TEXT_MAX_WIDTH_PCT}.` };
   const color = v.color === undefined ? defaults.color : v.color;
   if (typeof color !== "string" || !HEX_COLOR.test(color)) return { error: `"${at}.color" must be a colour like #E3A838.` };
-  return { sizePct, color: color.toUpperCase() };
+  return { sizePct, widthPct, color: color.toUpperCase() };
 }
 
 function validText(v: unknown): { text: RenderText | null } | { error: string } {
@@ -293,6 +301,8 @@ export type JobResult =
       text?: boolean; voice?: boolean; captions?: boolean;
       /** Render jobs: the opening text's size and colour as burned (null without text). */
       textSizePct?: number | null; textColor?: string | null;
+      /** Render jobs: the line width the opening text and the captions were wrapped to (null without each). */
+      textWidthPct?: number | null; captionsWidthPct?: number | null;
     }
   | { ok: false; error: string };
 
@@ -309,9 +319,11 @@ export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: JobResult
   // The app reads these to tell a worker that applied them from an old one that ignored the fields.
   if (job.kind !== "render") return JSON.stringify(base);
   const text = result.text === true;
+  const captions = result.captions === true;
   return JSON.stringify({
-    ...base, text, voice: result.voice === true, captions: result.captions === true,
+    ...base, text, voice: result.voice === true, captions,
     textSizePct: text && finite(result.textSizePct) ? result.textSizePct : null, textColor: text && typeof result.textColor === "string" ? result.textColor : null,
+    textWidthPct: text && finite(result.textWidthPct) ? result.textWidthPct : null, captionsWidthPct: captions && finite(result.captionsWidthPct) ? result.captionsWidthPct : null,
   });
 }
 

@@ -311,17 +311,17 @@ async function main(): Promise<void> {
       return a?.codec_name === "aac" && a.sample_rate === "48000" && a.channels === 2 && Math.abs(Number(probe(textFile, "format=duration").format.duration) - 3) < 0.1;
     })());
     const tBody = JSON.parse(textJob.body);
-    check("text render callback says text: true, voice: true, in the house look", tBody.ok === true && tBody.text === true && tBody.voice === true && tBody.captions === false && tBody.textSizePct === 7 && tBody.textColor === "#E3A838" && Object.keys(tBody).slice(-6).join() === "computeSeconds,text,voice,captions,textSizePct,textColor", textJob.body);
+    check("text render callback says text: true, voice: true, in the house look", tBody.ok === true && tBody.text === true && tBody.voice === true && tBody.captions === false && tBody.textSizePct === 7 && tBody.textColor === "#E3A838" && tBody.textWidthPct === 88 && tBody.captionsWidthPct === null && Object.keys(tBody).slice(-8).join() === "computeSeconds,text,voice,captions,textSizePct,textColor,textWidthPct,captionsWidthPct", textJob.body);
 
-    // The same job spelling out today's size and colour renders the very same frames: absent fields mean today's look.
+    // The same job spelling out today's size, colour and line width renders the very same frames: absent fields mean today's look.
     const explicit = await runAndCallback({
       kind: "render", jobId: "e2e-render-0005", clips: flat, audio: { url: src("bed.mp4") },
-      text: { value: "Day one\nHELLO", seconds: 2.5, x: 50, y: 40, sizePct: 7, color: "#E3A838" }, voice: { url: src("voice.webm") },
+      text: { value: "Day one\nHELLO", seconds: 2.5, x: 50, y: 40, sizePct: 7, widthPct: 88, color: "#E3A838" }, voice: { url: src("voice.webm") },
       output: { url: `${base}/put/text-explicit.mp4`, contentType: "video/mp4" }, callbackUrl,
     });
     const explicitFile = join(dir, "text-explicit.mp4");
     writeFileSync(explicitFile, puts.get("/put/text-explicit.mp4") ?? Buffer.alloc(0));
-    check("text render: a job without size and colour draws frame for frame what one with 7 and #E3A838 draws", explicit.result.ok && frameHashes(textFile) === frameHashes(explicitFile));
+    check("text render: a job without size, colour and width draws frame for frame what one with 7, #E3A838 and 88 draws", explicit.result.ok && frameHashes(textFile) === frameHashes(explicitFile));
   }
 
   // ---- render with a larger white opening text and a near-black caption over two blue shots ----
@@ -357,6 +357,32 @@ async function main(): Promise<void> {
     const sBody = JSON.parse(styled.body);
     check("styled render callback confirms captions, size 12 and #FFFFFF", sBody.text === true && sBody.captions === true && sBody.textSizePct === 12 && sBody.textColor === "#FFFFFF", styled.body);
     if (process.env.E2E_FRAME_OUT) ff("-ss", "1.0", "-i", styledFile, "-frames:v", "1", "-q:v", "2", process.env.E2E_FRAME_OUT.replace(/(\.\w+)?$/, "-styled$1"));
+  }
+
+  // ---- the same opening text and caption at the usual width and in a narrow box: fewer words per line, so narrower and taller ----
+  const boxed = async (name: string, widths: { text?: number; captions?: number }) => {
+    const r = await runAndCallback({
+      kind: "render", jobId: `e2e-width-${name}`, clips: [blue[0]], audio: null,
+      text: { value: "HELLO THERE", seconds: 1, x: 50, y: 30, ...(widths.text ? { widthPct: widths.text } : {}) },
+      captions: { lines: [{ from: 0, to: 1, text: "WE POURED THE WHOLE SLAB IN ONE DAY" }], y: 75, sizePct: 6, color: "#111111", ...(widths.captions ? { widthPct: widths.captions } : {}) },
+      output: { url: `${base}/put/width-${name}.mp4`, contentType: "video/mp4" }, callbackUrl,
+    });
+    const file = join(dir, `width-${name}.mp4`);
+    writeFileSync(file, puts.get(`/put/width-${name}.mp4`) ?? Buffer.alloc(0));
+    const yellowInk = (r0: number, g: number, b: number) => Math.abs(r0 - 0xe3) < 40 && Math.abs(g - 0xa8) < 40 && Math.abs(b - 0x38) < 50;
+    return { r, body: JSON.parse(r.body), text: pixels(file, 0.5, yellowInk), caption: pixels(file, 0.5, (r0, g, b) => r0 < 45 && g < 45 && b < 45) };
+  };
+  const wideBox = await boxed("wide", {});
+  const narrowBox = await boxed("narrow", { text: 30, captions: 40 });
+  check("width: both renders ok", wideBox.r.result.ok && narrowBox.r.result.ok);
+  if (wideBox.r.result.ok && narrowBox.r.result.ok) {
+    const t = `wide ${wideBox.text.w}x${wideBox.text.h}, narrow ${narrowBox.text.w}x${narrowBox.text.h}`;
+    // "HELLO THERE" is 536 px at 76 px: one line at 950 px, two at 324 px.
+    check("width: the opening text in a 30% box is narrower and taller (two lines)", narrowBox.text.w < wideBox.text.w * 0.7 && narrowBox.text.h > wideBox.text.h * 1.8 && narrowBox.text.w <= 324, t);
+    check("width: and still centred on x 50%", Math.abs(narrowBox.text.cx - 540) < 25 && Math.abs(wideBox.text.cx - 540) < 25, t);
+    const c = `wide ${wideBox.caption.w}x${wideBox.caption.h}, narrow ${narrowBox.caption.w}x${narrowBox.caption.h}`;
+    check("width: the caption in a 40% box is narrower and taller", narrowBox.caption.w < wideBox.caption.w * 0.75 && narrowBox.caption.h > wideBox.caption.h * 1.5 && narrowBox.caption.w <= 432, c);
+    check("width: the callbacks echo the widths applied (88 when the job did not say)", wideBox.body.textWidthPct === 88 && wideBox.body.captionsWidthPct === 88 && narrowBox.body.textWidthPct === 30 && narrowBox.body.captionsWidthPct === 40, `${wideBox.r.body} ${narrowBox.r.body}`);
   }
 
   // ---- a voice-over that cannot be used fails the job before anything is cut ----
