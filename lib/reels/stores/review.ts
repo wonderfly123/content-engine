@@ -50,7 +50,8 @@ export type PatchInput =
  */
 export interface CaptionsEdit {
   on: boolean;
-  style: { y: number; size: number; color: string };
+  /** `width` (the box, percent of the frame width) is optional: a page from before it sends none, and the stored one stays. */
+  style: { y: number; size: number; color: string; width?: number };
   texts: string[];
 }
 
@@ -67,7 +68,8 @@ export function applyCaptionsEdit(c: UploadedCut, edit: CaptionsEdit | undefined
   if (texts.some((t) => [...t].length > CAPTION_MAX_CHARS)) throw new Error(`Keep each caption line under ${CAPTION_MAX_CHARS} characters.`);
   if (texts.some((t) => CAPTION_CONTROL.test(t))) throw new Error("A caption line cannot hold a line break.");
   if (!isTextColor(edit.style.color)) throw new Error("Pick one of the colours shown.");
-  c.captions = { lines: stored.lines.map((l, i) => ({ ...l, text: texts[i] })), on: edit.on, style: captionStyleOf(edit.style) };
+  const width = edit.style.width ?? stored.style?.width;
+  c.captions = { lines: stored.lines.map((l, i) => ({ ...l, text: texts[i] })), on: edit.on, style: captionStyleOf({ ...edit.style, width }) };
 }
 
 /**
@@ -154,8 +156,8 @@ export interface AcceptInput {
   hook: string;
   /** Opening text timing and position as sent (clamped here); null when not sent. */
   placement: { seconds: number; x: number; y: number } | null;
-  /** Opening text size and colour name as sent (cloud cuts only; checked there); null when not sent. */
-  style?: { size: number; color: string } | null;
+  /** Opening text size, colour name and box width as sent (cloud cuts only; checked there); null when not sent. */
+  style?: { size: number; color: string; width?: number } | null;
   /** The voice-over recording and its file extension, when `voice` (local files only; a cloud cut's recording is on R2). */
   audio: { bytes: Uint8Array; ext: string } | null;
 }

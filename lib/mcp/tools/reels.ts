@@ -38,9 +38,10 @@ const hookInput = {
   hook_pos: z.object({ x: z.number(), y: z.number() }).optional().describe("The opening text's centre in percent of the frame: x 10 to 90, y 5 to 95 (default 50, 20)."),
   hook_size: z.number().optional().describe("The opening text's font size in percent of the video's width, 3 to 14 (default 7)."),
   hook_color: z.enum(COLORS).optional().describe(`The opening text's colour by name: ${COLORS.join(", ")} (default yellow).`),
+  hook_width: z.number().optional().describe("The opening text box's width: the longest line in percent of the video's width, 30 to 95 (default 88). Narrower puts fewer words on each line."),
 };
-const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: { x: number; y: number }; hook_size?: number; hook_color?: string }) => ({
-  hook: args.hook, hook_seconds: args.hook_seconds, hook_pos: args.hook_pos, hook_size: args.hook_size, hook_color: args.hook_color,
+const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: { x: number; y: number }; hook_size?: number; hook_color?: string; hook_width?: number }) => ({
+  hook: args.hook, hook_seconds: args.hook_seconds, hook_pos: args.hook_pos, hook_size: args.hook_size, hook_color: args.hook_color, hook_width: args.hook_width,
 });
 
 /** The caller and the brand their switch was checked against: the only brand these tools touch. */
@@ -129,7 +130,7 @@ export const finishCutUpload = defineTool({
     "With it the reviewer can edit the clips and pin notes to them in the app, with no computer involved. The shots must add up to the video's length. " +
     "If any shot keeps its own sound (sound: true), the cut must have been started with `bed` (its music and voice-over without the clips' own sound) and the bed uploaded; otherwise clips is refused. " +
     "Leave clips out when any shot is not in the library (a re-upload without clips drops the earlier list). " +
-    "A cut sent with clips is uploaded with NO opening text and NO captions burned in: send the suggested opening text as `hook` (with hook_seconds, hook_pos, hook_size, hook_color) " +
+    "A cut sent with clips is uploaded with NO opening text and NO captions burned in: send the suggested opening text as `hook` (with hook_seconds, hook_pos, hook_size, hook_color, hook_width) " +
     "and the spoken words as `captions`, each line tied to the clip's library asset and its seconds in that asset's own source (not the cut's timeline), with one `captions_style`. " +
     "The reviewer corrects them in the app and Accept renders them in. Without clips, burn both into the video and leave these out. " +
     "Safe to call again. (An upload started before cut_ref existed is finished with its conversation_id and job_id instead.)",
@@ -159,7 +160,7 @@ export const finishCutUpload = defineTool({
       ),
     captions_style: uploadCaptionsStyleSchema
       .optional()
-      .describe(`Only with captions: y (centre in percent of the height, 5 to 95, default 70), size (percent of the width, 3 to 14, default 6), color (${COLORS.join(", ")}, default yellow).`),
+      .describe(`Only with captions: y (centre in percent of the height, 5 to 95, default 70), size (percent of the width, 3 to 14, default 6), color (${COLORS.join(", ")}, default yellow), width (the longest line in percent of the width, 30 to 95, default 88).`),
     conversation_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
     job_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
   },
@@ -190,7 +191,7 @@ export const listCutsTool = defineTool({
     "or library asset id, and seconds), the trim they asked for " +
     "(`trim`: start, end and removed sections in seconds into the uploaded video, plus a one-line summary) and when it is scheduled. " +
     "A cut uploaded with `clips` lists its current shots (`clips`, the finish_cut_upload shape), including any clip edit the reviewer made and rendered in the app, " +
-    "its opening text settings (`opening_text`: text, seconds, pos, size, color, and whether the current video has it burned in) and its captions " +
+    "its opening text settings (`opening_text`: text, seconds, pos, size, color, width, and whether the current video has it burned in) and its captions " +
     "(`captions`: on, style, and every line with asset_id, from, to in the asset's own seconds and the reviewer's current text). " +
     "A carousel or single picture post shows `slideCount` instead of `seconds` and has no trim or clips; for those make the change the note asks for and send the pictures again with start_carousel_upload, same job and cut_id. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +

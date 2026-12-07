@@ -5,14 +5,20 @@
  * differently. With the same lines, the preview breaks lines exactly where the burned-in video does.
  *
  * Words are measured with Helvetica Bold's advance widths (Nimbus Sans Bold, the font the render image ships, has the
- * same metrics) in a 1080 px wide frame, and wrapped greedily at 88% of the width; "\n" is a hard break. Pure: no node
- * imports, bundled for the browser.
+ * same metrics) in a 1080 px wide frame, and wrapped greedily at the block's line width (88% of the frame unless the
+ * reviewer narrowed or widened the box, 30 to 95%); "\n" is a hard break. Pure: no node imports, bundled for the browser.
  */
 
 export const TEXT_FRAME_WIDTH = 1080;
 export const TEXT_FRAME_HEIGHT = 1920;
-/** max-width 88% of the frame. */
-export const TEXT_MAX_WIDTH_PX = Math.round(TEXT_FRAME_WIDTH * 0.88);
+/** The widest a line may be, in percent of the frame width: 88 unless set, 30 to 95 when set (the render worker's range). */
+export const TEXT_DEFAULT_WIDTH_PCT = 88;
+export const TEXT_MIN_WIDTH_PCT = 30;
+export const TEXT_MAX_WIDTH_PCT = 95;
+/** A whole pixel line width for a width in percent of the frame width (88% of 1080 is 950.4: 950). */
+export const widthPxOf = (widthPct: number): number => Math.round((TEXT_FRAME_WIDTH * widthPct) / 100);
+/** max-width 88% of the frame, when the block does not say. */
+export const TEXT_MAX_WIDTH_PX = widthPxOf(TEXT_DEFAULT_WIDTH_PCT);
 
 /** A whole pixel size for a size in percent of the frame width (7% of 1080 is 75.6: 76). */
 export const fontPxOf = (sizePct: number): number => Math.round((TEXT_FRAME_WIDTH * sizePct) / 100);
@@ -48,10 +54,11 @@ function advance(ch: string): number {
 export const textWidth = (s: string, fontPx: number): number => ([...s].reduce((sum, ch) => sum + advance(ch), 0) * fontPx) / 1000;
 
 /**
- * The lines of the block: hard breaks at "\n", then greedy wrapping of each paragraph at the words to 88% of the width.
- * A word wider than the line stays alone on its line. Runs of spaces collapse; an empty paragraph is one empty line.
+ * The lines of the block: hard breaks at "\n", then greedy wrapping of each paragraph at the words to `maxWidthPx` (88%
+ * of the width by default). A word wider than the line stays alone on its line. Runs of spaces collapse; an empty
+ * paragraph is one empty line.
  */
-export function wrapText(value: string, fontPx: number): string[] {
+export function wrapText(value: string, fontPx: number, maxWidthPx: number = TEXT_MAX_WIDTH_PX): string[] {
   const lines: string[] = [];
   for (const paragraph of value.split("\n")) {
     const words = paragraph.split(/[ \t]+/).filter(Boolean);
@@ -61,7 +68,7 @@ export function wrapText(value: string, fontPx: number): string[] {
     }
     let line = words[0];
     for (const word of words.slice(1)) {
-      if (textWidth(`${line} ${word}`, fontPx) <= TEXT_MAX_WIDTH_PX) line = `${line} ${word}`;
+      if (textWidth(`${line} ${word}`, fontPx) <= maxWidthPx) line = `${line} ${word}`;
       else {
         lines.push(line);
         line = word;
@@ -72,8 +79,12 @@ export function wrapText(value: string, fontPx: number): string[] {
   return lines;
 }
 
-/** What the overlay draws for a block at `sizePct`: the wrapped lines, the font size and line height in container width units. */
-export function previewLayout(value: string, sizePct: number): { lines: string[]; fontCqw: number; lineCqw: number } {
+/**
+ * What the overlay draws for a block at `sizePct` wrapped to `widthPct`: the wrapped lines, the font size, line height
+ * and box width in container width units (1cqw is 1% of the frame width).
+ */
+export function previewLayout(value: string, sizePct: number, widthPct: number = TEXT_DEFAULT_WIDTH_PCT): { lines: string[]; fontCqw: number; lineCqw: number; widthCqw: number } {
   const fontPx = fontPxOf(sizePct);
-  return { lines: wrapText(value, fontPx), fontCqw: (fontPx / TEXT_FRAME_WIDTH) * 100, lineCqw: (linePxOf(fontPx) / TEXT_FRAME_WIDTH) * 100 };
+  const widthPx = widthPxOf(widthPct);
+  return { lines: wrapText(value, fontPx, widthPx), fontCqw: (fontPx / TEXT_FRAME_WIDTH) * 100, lineCqw: (linePxOf(fontPx) / TEXT_FRAME_WIDTH) * 100, widthCqw: (widthPx / TEXT_FRAME_WIDTH) * 100 };
 }

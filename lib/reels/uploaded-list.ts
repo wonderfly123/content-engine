@@ -11,7 +11,7 @@
 import { burnedTextOf, textStyleOf } from "./cloud-clips";
 import { captionStyleOf } from "./captions";
 import { placementOf } from "./hook-placement";
-import { hookStyleOf } from "./text-style";
+import { hookStyleOf, sameHookStyle } from "./text-style";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { BrandAccess } from "@/lib/editor/external-cut";
@@ -59,6 +59,8 @@ export interface ListedOpeningText {
   pos: { x: number; y: number };
   size: number;
   color: string;
+  /** The text box's width (the longest line), percent of the video's width. */
+  width: number;
   /** The current video has exactly this text burned in. */
   burned: boolean;
 }
@@ -66,7 +68,7 @@ export interface ListedOpeningText {
 /** A cut's caption lines with the reviewer's current words, tied to the asset's own seconds. */
 export interface ListedCaptions {
   on: boolean;
-  style: { y: number; size: number; color: string };
+  style: { y: number; size: number; color: string; width: number };
   lines: Array<{ asset_id: string; from: number; to: number; text: string }>;
 }
 
@@ -140,8 +142,8 @@ export function listedOpeningText(cut: UploadedCut): ListedOpeningText | null {
   const style = hookStyleOf(cut);
   const burned = burnedTextOf(cut);
   const same = Boolean(burned) && burned!.value === text && burned!.seconds === placement.seconds && burned!.x === placement.x && burned!.y === placement.y &&
-    textStyleOf(burned!).size === style.size && textStyleOf(burned!).color === style.color;
-  return { text, seconds: placement.seconds, pos: { x: placement.x, y: placement.y }, size: style.size, color: style.color, burned: same };
+    sameHookStyle(textStyleOf(burned!), style);
+  return { text, seconds: placement.seconds, pos: { x: placement.x, y: placement.y }, size: style.size, color: style.color, width: style.width, burned: same };
 }
 
 export function listedCaptions(cut: UploadedCut): ListedCaptions | undefined {

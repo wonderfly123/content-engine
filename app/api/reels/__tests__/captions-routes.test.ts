@@ -95,7 +95,7 @@ describe("the view", () => {
   it("carries the lines, where each shows in the current video, and whether they are burned in; no key", async () => {
     await withCaptions();
     const cut = await viewOf();
-    expect(cut.captions).toEqual({ on: true, style: { y: 70, size: 6, color: "yellow" }, lines: lines(), windows: [{ line: 0, from: 1, to: 2 }, { line: 1, from: 3.5, to: 5 }], burned: false });
+    expect(cut.captions).toEqual({ on: true, style: { y: 70, size: 6, color: "yellow", width: 88 }, lines: lines(), windows: [{ line: 0, from: 1, to: 2 }, { line: 1, from: 3.5, to: 5 }], burned: false });
     await setCut({ clips: { ...(await rowOf()).cut.clips!, burnedCaptions: resolved } });
     expect((await viewOf()).captions.burned).toBe(true);
     expect(JSON.stringify(await viewOf())).not.toContain("ws/");
@@ -117,8 +117,30 @@ describe("PATCH save_captions", () => {
     expect((await rowOf()).cut.captions).toEqual({
       lines: [{ ...lines()[0], text: "One!" }, lines()[1], { ...lines()[2], text: "" }],
       on: false,
-      style: { y: 82.3, size: 14, color: "white" },
+      style: { y: 82.3, size: 14, color: "white", width: 88 },
     });
+  });
+
+  it("saves the box width (clamped to 30..95), and keeps the stored one when a page sends none", async () => {
+    await withCaptions();
+    expect((await saveCaptions(edit({ style: { y: 70, size: 6, color: "yellow", width: 52.2 } }))).status).toBe(200);
+    expect((await rowOf()).cut.captions!.style).toEqual({ y: 70, size: 6, color: "yellow", width: 52 });
+    // An older page: no width in the style, the reviewer's stays.
+    expect((await saveCaptions(edit({ style: { y: 60, size: 6, color: "yellow" } }))).status).toBe(200);
+    expect((await rowOf()).cut.captions!.style).toEqual({ y: 60, size: 6, color: "yellow", width: 52 });
+    expect((await saveCaptions(edit({ style: { y: 60, size: 6, color: "yellow", width: 3 } }))).status).toBe(200);
+    expect((await rowOf()).cut.captions!.style.width).toBe(30);
+    expect((await saveCaptions(edit({ style: { y: 60, size: 6, color: "yellow", width: 400 } }))).status).toBe(200);
+    expect((await rowOf()).cut.captions!.style.width).toBe(95);
+    expect((await viewOf()).captions.style.width).toBe(95);
+  });
+
+  it("refuses a width that is not a number, and never takes pixels", async () => {
+    await withCaptions();
+    const before = await rowOf();
+    for (const width of ["60", null, true, { px: 400 }, [60]]) expect((await saveCaptions(edit({ style: { y: 70, size: 6, color: "yellow", width } }))).status, JSON.stringify(width)).toBe(400);
+    expect((await saveCaptions(edit({ style: { y: 70, size: 6, color: "yellow", width: 60, widthPx: 600 } }))).status).toBe(400);
+    expect(await rowOf()).toEqual(before);
   });
 
   it("refuses a hex colour, a timing, the wrong number of lines, a line break, a cut without captions, and a cut not in review", async () => {
@@ -173,6 +195,35 @@ describe("Accept builds the job from stored settings", () => {
     expect(lastJob().text).toEqual({ value: "Watch this", seconds: 4, x: 40, y: 30 });
   });
 
+  it("takes the opening text's box width: clamped, stored, sent only when not 88; a page that sends none keeps the stored one", async () => {
+    expect((await accept({ hook: "Hi", hookSize: "7", hookColor: "yellow", hookWidth: "40" })).status).toBe(200);
+    expect(lastJob().text).toEqual({ value: "Hi", seconds: 3, x: 50, y: 20, widthPct: 40 });
+    expect((await rowOf()).cut).toMatchObject({ hookWidth: 40 });
+    await setCut({ clips: { list: (await rowOf()).cut.clips!.list } });
+    expect((await accept({ hook: "Hi", hookSize: "8", hookColor: "yellow" })).status).toBe(200);
+    expect(lastJob().text).toMatchObject({ sizePct: 8, widthPct: 40 });
+    await setCut({ clips: { list: (await rowOf()).cut.clips!.list } });
+    expect((await accept({ hook: "Hi", hookSize: "8", hookColor: "yellow", hookWidth: "5" })).status).toBe(200);
+    expect(lastJob().text).toMatchObject({ widthPct: 30 });
+    await setCut({ clips: { list: (await rowOf()).cut.clips!.list } });
+    expect((await accept({ hook: "Hi", hookSize: "8", hookColor: "yellow", hookWidth: "88" })).status).toBe(200);
+    expect(lastJob().text).not.toHaveProperty("widthPct");
+  });
+
+  it("keeps a line break the reviewer typed in the opening text, through the save and into the job", async () => {
+    const words = "Hot apple cider,\nserved in real pumpkins";
+    expect((await accept({ hook: words, hookSize: "7", hookColor: "yellow" })).status).toBe(200);
+    expect(lastJob().text.value).toBe(words);
+    expect((await rowOf()).cut.hook).toBe(words);
+  });
+
+  it("refuses a width that is not a number before anything is saved or sent", async () => {
+    const before = await rowOf();
+    for (const hookWidth of ["abc", "Infinity", "NaN", "40px", "1e999"]) expect((await accept({ hook: "Hi", hookSize: "8", hookColor: "yellow", hookWidth })).status, hookWidth).toBe(400);
+    expect(await rowOf()).toEqual(before);
+    expect(worker.fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses a hex or unknown colour from the browser, and clamps a size out of range", async () => {
     expect(await errorOf(await accept({ hook: "Hi", hookSize: "9", hookColor: "#FFFFFF" }))).toBe("Pick one of the colours shown.");
     expect(await errorOf(await accept({ hook: "Hi", hookSize: "9", hookColor: "red" }))).toBe("Pick one of the colours shown.");
@@ -185,7 +236,10 @@ describe("Accept builds the job from stored settings", () => {
     await withCaptions();
     const land = async () => {
       const job = lastJob();
-      await callback(ok(job.jobId, { text: Boolean(job.text), captions: Boolean(job.captions), textSizePct: job.text?.sizePct ?? (job.text ? 7 : null), textColor: job.text ? job.text.color ?? "#E3A838" : null }));
+      await callback(ok(job.jobId, {
+        text: Boolean(job.text), captions: Boolean(job.captions), textSizePct: job.text?.sizePct ?? (job.text ? 7 : null), textColor: job.text ? job.text.color ?? "#E3A838" : null,
+        textWidthPct: job.text ? job.text.widthPct ?? 88 : null, captionsWidthPct: job.captions ? job.captions.widthPct ?? 88 : null,
+      }));
       await setCut({ stage: "cut_review" });
     };
     const hook = { hook: "Hi", hookSeconds: "3", hookX: "50", hookY: "20", hookSize: "7", hookColor: "yellow" };
@@ -217,7 +271,19 @@ describe("Accept builds the job from stored settings", () => {
     expect(fixed.captions.lines[0].text).toBe("won");
     expect(fixed.text).toMatchObject({ value: "Hi", sizePct: 9, color: "#111111" });
     expect((await renders(() => saveCaptions(edit({ texts: ["won", "two", "unused"], style: { y: 40, size: 6, color: "yellow" } })), { ...hook, hookSize: "9", hookColor: "black" })).captions).toMatchObject({ y: 40 });
-    const off = await renders(() => saveCaptions(edit({ on: false, texts: ["won", "two", "unused"], style: { y: 40, size: 6, color: "yellow" } })), { ...hook, hookSize: "9", hookColor: "black" });
+    // The boxes' widths: the opening text's and the captions'. Each one render, wrapped at the new width; the same width again is no render.
+    const narrowHook = { ...hook, hookSize: "9", hookColor: "black", hookWidth: "45" };
+    expect((await renders(async () => undefined, narrowHook)).text).toMatchObject({ sizePct: 9, widthPct: 45 });
+    expect((await rowOf()).cut).toMatchObject({ hookWidth: 45 });
+    expect((await rowOf()).cut.clips!.burned).toMatchObject({ width: 45 });
+    await setCut({ stage: "cut_review" });
+    worker.fetch.mockClear();
+    expect((await accept(narrowHook)).status).toBe(200);
+    expect(worker.fetch).not.toHaveBeenCalled();
+    const narrowCaps = await renders(() => saveCaptions(edit({ texts: ["won", "two", "unused"], style: { y: 40, size: 6, color: "yellow", width: 50 } })), narrowHook);
+    expect(narrowCaps.captions).toMatchObject({ y: 40, widthPct: 50 });
+    expect(narrowCaps.text).toMatchObject({ widthPct: 45 });
+    const off = await renders(() => saveCaptions(edit({ on: false, texts: ["won", "two", "unused"], style: { y: 40, size: 6, color: "yellow", width: 50 } })), narrowHook);
     expect(off.captions).toBeUndefined();
     expect((await rowOf()).cut.clips!.burnedCaptions).toBeUndefined();
   });
@@ -226,7 +292,7 @@ describe("Accept builds the job from stored settings", () => {
     await withCaptions();
     const before = await rowOf();
     as(b.user);
-    expect((await accept({ hook: "taken", hookSize: "9", hookColor: "white" })).status).toBe(404);
+    expect((await accept({ hook: "taken", hookSize: "9", hookColor: "white", hookWidth: "40" })).status).toBe(404);
     expect(await rowOf()).toEqual(before);
     expect(worker.fetch).not.toHaveBeenCalled();
     expect((await accept({ hook: "Theirs" }, bRef)).status).toBe(200);
@@ -245,7 +311,7 @@ describe("the callback", () => {
     let row = await rowOf();
     expect(row.version).toBe(1);
     expect(row.cut).toMatchObject({ preview: before.cut.preview, stage: "cut_review", hookSize: 12, hookColor: "white" });
-    expect(row.cut.clips!.lastRender).toMatchObject({ ok: false, error: "The render service needs its new version before it can add captions or change the opening text's size and colour." });
+    expect(row.cut.clips!.lastRender).toMatchObject({ ok: false, error: "The render service needs its new version before it can add captions or change the size, colour or width of the text." });
     expect((await viewOf()).renderError).toMatch(/needs its new version/);
 
     await accept({ hook: "Hi", hookSize: "12", hookColor: "white" });
@@ -255,6 +321,17 @@ describe("the callback", () => {
     expect(row.version).toBe(2);
     expect(row.cut).toMatchObject({ stage: "final_review", hookBurned: "Hi", hookSize: 12, hookColor: "white" });
     expect(row.cut.clips).toMatchObject({ burned: { value: "Hi", size: 12, color: "white" }, burnedCaptions: resolved });
+  });
+
+  it("fails a narrower box that a worker from before the width did not confirm", async () => {
+    await accept({ hook: "Hi", hookSize: "7", hookColor: "yellow", hookWidth: "40" });
+    const job = lastJob();
+    // It burned the text, in the house look, wrapped at 88 (it does not know the width and echoes none).
+    await callback(ok(job.jobId, { text: true, textSizePct: 7, textColor: "#E3A838" }));
+    const row = await rowOf();
+    expect(row.version).toBe(1);
+    expect(row.cut.clips!.lastRender).toMatchObject({ ok: false, error: expect.stringMatching(/width of the text/) });
+    expect(row.cut).toMatchObject({ hookWidth: 40 });
   });
 });
 

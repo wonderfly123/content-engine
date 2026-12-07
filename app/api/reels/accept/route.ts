@@ -29,6 +29,8 @@ const fieldsSchema = z.object({
   /** Opening text size (percent of the frame width; clamped later) and colour by palette name (cloud cuts; checked later). */
   hookSize: z.coerce.number().finite().optional(),
   hookColor: z.string().max(32).optional(),
+  /** Opening text box width (percent of the frame width, the longest line; clamped later). Optional: a page from before it sends none. */
+  hookWidth: z.coerce.number().finite().optional(),
 });
 
 /**
@@ -43,12 +45,13 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const num = (name: string) => (text(name).trim() === "" ? undefined : text(name));
   const access = await requireOwned(schema.reelCuts, text("ref"));
   const fields = fieldsSchema.safeParse({
-    // A form sends a line break as "\r\n": keep it as the plain "\n" the render worker accepts.
-    ref: text("ref"), voice: text("voice"), hook: text("hook").replace(/\r\n?/g, "\n").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY"),
-    hookSize: num("hookSize"), hookColor: num("hookColor"),
+    ref: text("ref"), voice: text("voice"),
+    // A form sends a line break as \r\n: kept as \n, the only control character the opening text may hold.
+    hook: text("hook").replace(/\r\n?/g, "\n").trim(), hookSeconds: num("hookSeconds"), hookX: num("hookX"), hookY: num("hookY"),
+    hookSize: num("hookSize"), hookColor: num("hookColor"), hookWidth: num("hookWidth"),
   });
   if (!fields.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
-  const { ref, hook, hookSeconds, hookX, hookY, hookSize, hookColor } = fields.data;
+  const { ref, hook, hookSeconds, hookX, hookY, hookSize, hookColor, hookWidth } = fields.data;
   const voice = fields.data.voice === "1";
 
   // Edits are only sent when the reviewer changed something.
@@ -75,7 +78,7 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const placement = hookSeconds === undefined || hookX === undefined || hookY === undefined ? null : { seconds: hookSeconds, x: hookX, y: hookY };
   // Only a palette name: a colour the palette does not have is refused, never passed on.
   if (hookColor !== undefined && !isTextColor(hookColor)) return NextResponse.json({ error: "Pick one of the colours shown." }, { status: 400 });
-  const style = hookSize === undefined || hookColor === undefined ? null : { size: hookSize, color: hookColor };
+  const style = hookSize === undefined || hookColor === undefined ? null : { size: hookSize, color: hookColor, ...(hookWidth === undefined ? {} : { width: hookWidth }) };
   try {
     const cut = await acceptCut(access, ref, { keep, voice, hook, placement, style, audio: recording }, await readsLocalReels(), { by: access.user.userId, origin: req.nextUrl.origin });
     return NextResponse.json({ cut });

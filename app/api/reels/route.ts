@@ -35,11 +35,11 @@ const patchSchema = z.object({
   clipNotes: z.array(z.object({ clip: z.number().int().min(1), from: z.number().min(0), to: z.number().min(0), text: z.string().min(1).max(MAX_CLIP_NOTE_TEXT) })).max(MAX_CLIP_NOTES).optional(),
   caption: z.string().max(2200).optional(),
   voiceScript: z.string().max(MAX_SPOKEN_CHARS).optional(),
-  // The reviewer's captions: on or off, one style (a colour by name; y and size are clamped), and the words of each stored line in order.
+  // The reviewer's captions: on or off, one style (a colour by name; y, size and the box width are clamped), and the words of each stored line in order.
   captions: z
     .object({
       on: z.boolean(),
-      style: z.object({ y: z.number().finite(), size: z.number().finite(), color: z.string().max(32) }).strict(),
+      style: z.object({ y: z.number().finite(), size: z.number().finite(), color: z.string().max(32), width: z.number().finite().optional() }).strict(),
       texts: z.array(z.string().max(CAPTION_MAX_CHARS)).max(MAX_CAPTION_LINES),
     })
     .strict()

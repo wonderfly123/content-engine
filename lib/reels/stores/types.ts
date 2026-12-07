@@ -126,8 +126,9 @@ export interface CutVoice {
 
 /**
  * Opening text burned into a video by a cloud render: the words, how long they show from 0, the centre (percent of the
- * frame), and its look: `size` (percent of the frame width) and `color` (a palette name, lib/reels/text-style.ts), each
- * absent when it is the default (7, yellow), so text burned before they existed reads as what it is.
+ * frame), and its look: `size` (percent of the frame width), `color` (a palette name, lib/reels/text-style.ts) and
+ * `width` (the box, percent of the frame width), each absent when it is the default (7, yellow, 88), so text burned
+ * before they existed reads as what it is.
  */
 export interface CutText {
   value: string;
@@ -136,6 +137,8 @@ export interface CutText {
   y: number;
   size?: number;
   color?: string;
+  /** The box's width (the longest line) in percent of the frame width; absent when it is the default 88. */
+  width?: number;
 }
 
 /** The opening text suggested with an upload (start_cut_upload / finish_cut_upload `hook`): the reviewer's starting choice. */
@@ -145,6 +148,7 @@ export interface HookChoice {
   pos?: { x: number; y: number };
   size?: number;
   color?: string;
+  width?: number;
 }
 
 /** A render of a new clip list in the cloud, in flight (lib/reels/cloud-render.ts). */
@@ -216,9 +220,10 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   thumb?: { key: string; mediaId: string | null };
   /** The cut's shots by library asset, when it was uploaded with them. */
   clips?: CloudClips;
-  /** The opening text's size (percent of the frame width) and colour (palette name) the reviewer chose; unset = 7, yellow. */
+  /** The opening text's size (percent of the frame width), colour (palette name) and box width (percent of the frame width) the reviewer chose; unset = 7, yellow, 88. */
   hookSize?: number;
   hookColor?: string;
+  hookWidth?: number;
   /** Caption lines tied to the library videos' own seconds (lib/reels/captions.ts), sent with the clip list. */
   captions?: CutCaptions;
 }

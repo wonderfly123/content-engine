@@ -81,8 +81,8 @@ export interface CloudAcceptInput {
   voice: boolean;
   hook: string;
   placement: { seconds: number; x: number; y: number } | null;
-  /** The opening text's size and colour name as sent (checked here); null when not sent: the stored choice stays. */
-  style?: { size: number; color: string } | null;
+  /** The opening text's size, colour name and box width as sent (checked here); null when not sent: the stored choice stays. */
+  style?: { size: number; color: string; width?: number } | null;
   /** A recording sent in the accept form: never used for a cloud cut. */
   audio: unknown;
 }
@@ -94,7 +94,8 @@ export interface CloudAcceptInput {
 export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView | null> {
   if (input.audio) throw new Error(RECORDING_IN_FORM);
   const placement = parseHookPlacement(input.placement, row.cut.seconds) ?? placementOf(row.cut, row.cut.seconds);
-  const style = parseHookStyle(input.style) ?? hookStyleOf(row.cut);
+  const stored = hookStyleOf(row.cut);
+  const style = parseHookStyle(input.style, stored.width) ?? stored;
   const wanted: CutText | null = input.hook ? cutText(input.hook, placement, style) : null;
   const textChange = textDiffers(wanted, burnedTextOf(row.cut));
   // A voice-over already in the video is taken out by accepting with No voice-over.
@@ -140,6 +141,7 @@ export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutR
       c.hookPos = { x: placement.x, y: placement.y };
       c.hookSize = style.size;
       c.hookColor = style.color;
+      c.hookWidth = style.width;
       c.changesRequested = false;
       c.note = "";
       delete c.clipNotes;
