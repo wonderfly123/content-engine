@@ -48,6 +48,8 @@ export interface ReelCut {
   placement?: "reels-only" | "story" | null;
   /** Cover (thumbnail) frame, in seconds into the final video. Suggested by the editor, confirmed by the reviewer. */
   coverAt?: number;
+  /** Final review choices saved without scheduling: ready to schedule. ISO time of the save; cleared on schedule or send back. */
+  choicesSavedAt?: string;
   /** Opening on-screen text: drafts from the editor, the reviewer's pick (made in cut review, changeable in final review), and what is currently in the final file. */
   hookOptions?: string[];
   hook?: string;

@@ -8,7 +8,7 @@ import type { GridTile, LiveTile } from "@/lib/instagram/grid";
 
 /** Instagram's profile grid: three columns of 3:4 tiles. Scheduled posts are outlined; real posts are not. */
 export function ProfileGrid({
-  tiles, selectedId, onSelect, draftThumbs, liveNote, scheduledCount,
+  tiles, selectedId, onSelect, draftThumbs, liveNote, scheduledCount, maxTiles,
 }: {
   tiles: GridTile[];
   selectedId: string | null;
@@ -17,11 +17,13 @@ export function ProfileGrid({
   /** One line about the live posts when they could not be loaded (shown instead of an error). */
   liveNote: string | null;
   scheduledCount: number;
+  /** Show only the first this many tiles (a compact grid); all of them when left out. */
+  maxTiles?: number;
 }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="grid grid-cols-3 gap-0.5 overflow-hidden rounded-md bg-border">
-        {tiles.map((t) => {
+        {(maxTiles ? tiles.slice(0, maxTiles) : tiles).map((t) => {
           if (t.kind === "live") return <LiveCell key={t.key} m={t.live} />;
           const { post } = t.item;
           const selected = post.id === selectedId;
