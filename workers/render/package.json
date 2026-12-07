@@ -5,6 +5,7 @@
   "scripts": {
     "deploy": "wrangler deploy",
     "e2e": "node test/local-e2e.ts",
+    "e2e:cache": "node test/local-e2e-cache.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p container/tsconfig.json"
   },
   "devDependencies": {

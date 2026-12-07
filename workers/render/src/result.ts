@@ -1,6 +1,7 @@
 /** The result the runner concludes with: the container's answer cut down to the known fields and a link-free message. Pure. */
 import { safeMessage, type AnyResult } from "./contract.ts";
 import { cleanReport } from "./report.ts";
+import { cleanPhases, cleanShotCounts } from "./shot-cache.ts";
 import { cleanTranscriptSegments } from "./transcribe.ts";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -14,7 +15,13 @@ export function cleanResult(r: AnyResult): AnyResult {
       text: typeof r.text === "string" ? r.text : "", segments: cleanTranscriptSegments(r.segments),
     };
   }
+  if ("graded" in r) {
+    const n = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
+    return { ok: true, graded: n(r.graded), cached: n(r.cached), failed: n(r.failed), computeSeconds: Number(r.computeSeconds) };
+  }
   const report = cleanReport(r.report);
+  const phases = cleanPhases(r.phases);
+  const shots = cleanShotCounts(r.shots);
   return {
     ok: true, seconds: Number(r.seconds), sizeBytes: Number(r.sizeBytes), width: Number(r.width), height: Number(r.height), computeSeconds: Number(r.computeSeconds),
     text: r.text === true, voice: r.voice === true, captions: r.captions === true,
@@ -26,5 +33,7 @@ export function cleanResult(r: AnyResult): AnyResult {
     ...(num(r.bedSizeBytes) !== null ? { bedSizeBytes: r.bedSizeBytes } : {}),
     ...(r.luts === true ? { luts: true } : {}),
     ...(report ? { report } : {}),
+    ...(phases ? { phases } : {}),
+    ...(shots ? { shots } : {}),
   };
 }

@@ -279,6 +279,12 @@ export function buildBuilderJobKey(input: { workspaceId: string; brandId: string
   return `${buildBuilderBrandPrefix(input)}${input.jobId.toLowerCase()}/${input.file}`;
 }
 
+/** A cached clean shot of a builder render (lib/builder/shot-cache.ts): `builder/<workspaceId>/<brandId>/shots/<sha256 hex>.mp4`. */
+export function buildBuilderShotKey(input: { workspaceId: string; brandId: string; hash: string }): string {
+  if (typeof input.hash !== "string" || !/^[0-9a-f]{64}$/.test(input.hash)) throw new InvalidMediaKeyError("Invalid shot hash.");
+  return `${buildBuilderBrandPrefix(input)}shots/${input.hash}.mp4`;
+}
+
 /** An audio file a builder uploaded (music track or voice-over): `builder/<workspaceId>/<brandId>/audio/<audioId>.<m4a|mp3|wav>`. */
 export function buildBuilderAudioKey(input: { workspaceId: string; brandId: string; audioId: string; contentType: BuilderAudioType }): string {
   checkIds([["audio", input.audioId]]);

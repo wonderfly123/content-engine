@@ -19,8 +19,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json ./
-COPY src/contract.ts src/limits.ts src/links.ts src/plan.ts src/report.ts src/text.ts src/transcribe.ts ./src/
-COPY container/server.ts container/jobs.ts container/exec.ts container/shared.ts container/report.ts container/transcribe.ts ./container/
+COPY src/contract.ts src/limits.ts src/links.ts src/plan.ts src/report.ts src/shot-cache.ts src/text.ts src/transcribe.ts ./src/
+COPY container/server.ts container/jobs.ts container/cached-shots.ts container/exec.ts container/shared.ts container/report.ts container/transcribe.ts ./container/
 
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
