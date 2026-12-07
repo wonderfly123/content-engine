@@ -13,6 +13,7 @@ import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { RequestedChanges } from "./clip-notes";
 import { pictureAcceptForm } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
+import { useSlideReorder } from "./use-slide-reorder";
 import { Split, cutIds, patch, send } from "./shared";
 
 /**
@@ -23,6 +24,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const caption = useCaptionDraft(cut);
   // A Viewer looks at the pictures: no caption edits, accepting, notes or deleting (the server refuses them either way).
   const canEdit = useCan("edit");
+  const reorder = useSlideReorder(cut);
   const [note, setNote] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -51,7 +53,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const blocked = caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 
   return (
-    <Split video={<SlideViewer cut={cut} />}>
+    <Split video={<SlideViewer cut={cut} onReorder={reorder} />}>
       <RequestedChanges cut={cut} />
       {!canEdit ? <p className="text-sm text-muted-foreground">{VIEWER_READ_ONLY}</p> : <>
       <section className="flex flex-col gap-2">

@@ -13,6 +13,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
 import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
+import { useSlideReorder } from "./use-slide-reorder";
 import { DeleteCut } from "./delete-cut";
 import { Split, cutIds, patch, send } from "./shared";
 
@@ -52,6 +53,7 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
 export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const canApprove = useCan("approve");
   const canEdit = useCan("edit");
+  const reorder = useSlideReorder(cut);
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   const [note, setNote] = useState("");
@@ -72,7 +74,7 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   const busy = schedule.isPending || sendBack.isPending;
 
   return (
-    <Split video={<SlideViewer cut={cut} />}>
+    <Split video={<SlideViewer cut={cut} onReorder={reorder} />}>
       <label htmlFor={`caption-${cut.ref}`} className="text-xs font-medium text-muted-foreground">Post caption</label>
       <Textarea id={`caption-${cut.ref}`} value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
       {canApprove ? (

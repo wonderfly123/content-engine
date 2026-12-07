@@ -4,11 +4,11 @@ import { guard, requireOwned } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
 import { resolveInCuts, resolveInJob } from "@/lib/reels/store";
 import { webCopyLink } from "@/lib/assets/web-copy";
-import { assetIdsOf, hasCloudClips } from "@/lib/reels/cloud-clips";
+import { assetIdsOf, hasCloudClips, playbackAudioKey } from "@/lib/reels/cloud-clips";
 import { MEDIA_LINK_SECONDS, getUploadedRow, isPictureFile, uploadedMediaUrl, type ReelCutRow } from "@/lib/reels/stores/cloud";
 import { capabilityOf, readsLocalReels } from "@/lib/reels/stores/local-files";
-import { MEDIA_FILES, type MediaFile } from "@/lib/reels/stores/types";
-import { StorageNotConfiguredError } from "@/lib/storage/r2";
+import { MEDIA_FILES, PLAYBACK_AUDIO, type MediaFile, type PlaybackAudio } from "@/lib/reels/stores/types";
+import { StorageNotConfiguredError, presignGet } from "@/lib/storage/r2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,11 +47,29 @@ async function cloudFootage(row: ReelCutRow, assetId: string): Promise<Response>
 }
 
 /**
+ * The sound of the live preview of a cut with cloud clips (`file` = audio or voice): a redirect to a short link to the
+ * file a render would play, chosen from the row's own keys (lib/reels/cloud-clips.ts playbackAudioKey). 404 when the cut
+ * has none (no cloud clips, or no voice-over).
+ */
+function cloudSound(row: ReelCutRow, which: PlaybackAudio): Response {
+  const key = playbackAudioKey(row.cut, which, new Date());
+  if (!key) return new Response("not found", { status: 404 });
+  let url: string;
+  try {
+    url = presignGet(key, MEDIA_LINK_SECONDS);
+  } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
+    throw err;
+  }
+  return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
+}
+
+/**
  * A cut's video (`ref`, and `file` = preview or final). When the cut's local files are on this server the local
  * file is streamed (with Range support so the player can seek); otherwise a redirect to a short R2 link.
  * `footage=1&file=<path>` serves a clip's source file from the job folder, for the clip editor; that needs the
  * cut's local files. For a cut with cloud clips, `footage=1&file=<asset id>` redirects to that library video's web copy
- * instead (cloudFootage).
+ * instead (cloudFootage). `file=audio` and `file=voice` give a cloud-clips cut's sound for its live preview (cloudSound).
  */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const ref = req.nextUrl.searchParams.get("ref");
@@ -59,11 +77,13 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const file = req.nextUrl.searchParams.get("file") ?? "";
   const footage = req.nextUrl.searchParams.get("footage") === "1";
   const picture = !footage && isPictureFile(file);
-  if (!footage && !picture && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
+  const sound = !footage && (PLAYBACK_AUDIO as readonly string[]).includes(file);
+  if (!footage && !picture && !sound && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
   const row = await getUploadedRow(access, ref as string);
   if (!row) return new Response("not found", { status: 404 });
   // A picture of a picture piece is only ever served from the key stored on the row (a picture name on a video row is 404).
   if (picture) return cloudMedia(access, row.id, file);
+  if (sound) return cloudSound(row, file as PlaybackAudio);
   if (footage && hasCloudClips(row.cut)) return cloudFootage(row, file);
   // A cut's video with a current copy in R2 plays from there, even where its local files are on this server:
   // streaming from the footage drive through the app is much slower, and the review page loads many at once.

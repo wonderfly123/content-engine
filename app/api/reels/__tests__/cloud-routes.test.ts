@@ -7,7 +7,7 @@
 import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { seedCloudReelCut, seedWorkspace, tableNames, type Seeded, type TestDb } from "@/app/api/__tests__/separation/world";
+import { seedCloudReelCut, seedReelCut, seedWorkspace, tableNames, type Seeded, type TestDb } from "@/app/api/__tests__/separation/world";
 import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
 
@@ -64,6 +64,12 @@ async function saveEdit(): Promise<string> {
   expect(res.status).toBe(200);
   return lastJob().jobId as string;
 }
+const acceptWith = (fields: Record<string, string> = {}) => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ ref, voice: "0", hook: "", ...fields })) form.set(k, v);
+  return acceptRoute(new NextRequest("http://localhost/api/reels/accept", { method: "POST", body: form }));
+};
+const viewOf = async () => ((await (await listRoute(get(`/api/reels?brand=${a.slug}`))).json()) as { cuts: Array<Record<string, any>> }).cuts.find((c) => c.ref === ref)!;
 const ok = (jobId: string, over: Record<string, unknown> = {}) => ({ jobId, kind: "render", ok: true, seconds: 5, sizeBytes: 4321, width: 1080, height: 1920, computeSeconds: 42.5, ...over });
 
 beforeEach(async () => {
@@ -82,6 +88,121 @@ describe("the cut's view", () => {
   it("offers Edit clips and clip notes to a member (not platform admin), with the web copies ready", async () => {
     const { cuts } = (await (await listRoute(get(`/api/reels?brand=${a.slug}`))).json()) as { cuts: Array<Record<string, unknown>> };
     expect(cuts.find((c) => c.ref === ref)).toMatchObject({ local: false, clips: true, cloudClips: true, rendering: null, renderError: null, clipsReady: true, clipsPreparing: 0, edited: false });
+  });
+});
+
+describe("the live preview of an edit in flight", () => {
+  it("is in the view as asset ids and timings only, and gone once the render lands", async () => {
+    expect((await viewOf())).toMatchObject({ rendering: null, pendingClips: null, pendingEdit: null, cloudSound: { bed: false, voice: false } });
+    const jobId = await saveEdit();
+    const view = await viewOf();
+    expect(view.pendingClips).toEqual([{ file: asset, in: 1, dur: 2, speed: 1 }, { file: asset, in: 5, dur: 3, speed: 1, sound: true }]);
+    expect(view.pendingEdit).toEqual({ text: null, captions: null, accept: false });
+    // Nothing of storage in what the browser gets.
+    const raw = JSON.stringify(view);
+    expect(raw).not.toContain("sig=secret");
+    expect(raw).not.toMatch(/"(key|r2Key|storageUrl)"/);
+    expect(raw).not.toContain(`ws/${a.workspaceId}`);
+    await callback(ok(jobId));
+    expect(await viewOf()).toMatchObject({ rendering: null, pendingClips: null, pendingEdit: null });
+  });
+
+  it("is not in the view for a render older than 30 minutes", async () => {
+    await saveEdit();
+    const row = await rowOf();
+    const old = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, clips: { ...row.cut.clips!, render: { ...row.cut.clips!.render!, requestedAt: old } } } }).where(eq(schema.reelCuts.id, ref));
+    expect(await viewOf()).toMatchObject({ rendering: null, pendingClips: null, pendingEdit: null });
+  });
+});
+
+describe("GET /api/reels/media (audio and voice for the live preview)", () => {
+  const sound = (file: string, id = ref) => mediaRoute(get(`/api/reels/media?ref=${id}&file=${file}`));
+  const putBed = async () => {
+    const bed = `ws/${a.workspaceId}/reels/${ref}/v1-bed-x.m4a`;
+    const row = await rowOf();
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, clips: { ...row.cut.clips!, bed: { key: bed, sizeBytes: 10, contentType: "audio/mp4" } } } }).where(eq(schema.reelCuts.id, ref));
+    return bed;
+  };
+
+  it("redirects audio to a short link to the bed, else the uploaded video, built from the row's own keys", async () => {
+    const uploaded = (await rowOf()).cut.preview;
+    let res = await sound("audio");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`https://r2.test/get/${uploaded}?exp=600&sig=secret`);
+    const bed = await putBed();
+    res = await sound("audio");
+    expect(res.headers.get("location")).toBe(`https://r2.test/get/${bed}?exp=600&sig=secret`);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("redirects voice to the voice-over of the video, or of the render in flight, and is 404 when there is none", async () => {
+    expect((await sound("voice")).status).toBe(404);
+    const voice = { key: `ws/${a.workspaceId}/reels/${ref}/v1-voice-x.webm`, sizeBytes: 10, contentType: "audio/webm" as const };
+    const row = await rowOf();
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, clips: { ...row.cut.clips!, voice } } }).where(eq(schema.reelCuts.id, ref));
+    expect((await sound("voice")).headers.get("location")).toBe(`https://r2.test/get/${voice.key}?exp=600&sig=secret`);
+    expect(await viewOf()).toMatchObject({ cloudSound: { voice: true } });
+    // A render in flight that carries no voice-over: the preview has none.
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, clips: { ...row.cut.clips!, voice, render: { jobId: crypto.randomUUID(), requestedAt: new Date().toISOString(), by: "u", list: row.cut.clips!.list, key: "k" } } } }).where(eq(schema.reelCuts.id, ref));
+    expect((await sound("voice")).status).toBe(404);
+    expect(await viewOf()).toMatchObject({ cloudSound: { voice: false } });
+  });
+
+  it("is 404 for another workspace's member and for a cut without cloud clips, and still 400 for an unknown file", async () => {
+    as(b.user);
+    expect((await sound("audio")).status).toBe(404);
+    expect((await sound("voice")).status).toBe(404);
+    as(a.user);
+    const plain = await seedReelCut(db, a, "Alpha");
+    expect((await sound("audio", plain)).status).toBe(404);
+    expect((await sound("bed")).status).toBe(400);
+    // Not a way to a library video: footage keeps its own rule.
+    expect((await mediaRoute(get(`/api/reels/media?ref=${ref}&footage=1&file=audio`))).status).toBe(404);
+  });
+});
+
+describe("Accept while an edit is rendering", () => {
+  it("marks the render accepted when it already carries what the reviewer chose; it lands in Final review", async () => {
+    const jobId = await saveEdit();
+    const res = await acceptWith();
+    expect(res.status).toBe(200);
+    expect(worker.fetch).toHaveBeenCalledTimes(1);
+    const row = await rowOf();
+    expect(row.cut.clips!.render).toMatchObject({ jobId, accept: true });
+    expect(row.cut.stage).toBe("cut_review");
+    expect(await viewOf()).toMatchObject({ rendering: expect.any(String), pendingEdit: { accept: true } });
+    // Accepted already: pressing it again is refused plainly.
+    expect(((await (await acceptWith()).json()) as { error: string }).error).toMatch(/already in/);
+    await callback(ok(jobId));
+    const landed = await rowOf();
+    expect(landed.cut.stage).toBe("final_review");
+    expect(landed.cut.clips!.render).toBeNull();
+  });
+
+  it("waits for the new video when accepting needs a voice-over, other opening text or other captions", async () => {
+    await saveEdit();
+    const wait = "Wait for the new video to finish, then accept with your changes.";
+    for (const fields of [{ voice: "1" }, { hook: "Something new" }] as Array<Record<string, string>>) {
+      const res = await acceptWith(fields);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe(wait);
+    }
+    // Captions switched on after the edit was saved are a different render from the one in flight.
+    const row = await rowOf();
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, captions: { on: true, style: { y: 70, size: 6, color: "yellow", width: 88 }, lines: [{ assetId: asset, from: 1, to: 2, text: "hello" }] } } }).where(eq(schema.reelCuts.id, ref));
+    expect(((await (await acceptWith()).json()) as { error: string }).error).toBe(wait);
+    expect((await rowOf()).cut.clips!.render!.accept).toBeUndefined();
+  });
+
+  it("is still refused for a render older than 30 minutes by the usual route (the render counts as failed)", async () => {
+    await saveEdit();
+    const row = await rowOf();
+    const old = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, clips: { ...row.cut.clips!, render: { ...row.cut.clips!.render!, requestedAt: old } } } }).where(eq(schema.reelCuts.id, ref));
+    // Not live: accept goes the ordinary way (nothing to render), no render is marked accepted.
+    expect((await acceptWith()).status).toBe(200);
+    expect((await rowOf()).cut.clips!.render?.accept).toBeUndefined();
   });
 });
 
@@ -142,9 +263,10 @@ describe("POST /api/reels/clips (save)", () => {
     const again = await clipsPost(json("/api/reels/clips", "POST", { ref, clips: [{ file: asset, in: 0, dur: 6, speed: 1 }] }));
     expect(again.status).toBe(400);
     expect(((await again.json()) as { error: string }).error).toMatch(/still rendering/);
-    const form = new FormData();
-    for (const [k, v] of Object.entries({ ref, voice: "0", hook: "" })) form.set(k, v);
-    expect((await acceptRoute(new NextRequest("http://localhost/api/reels/accept", { method: "POST", body: form }))).status).toBe(400);
+    // Accept with a voice-over needs a render of its own: it waits for this one.
+    const res = await acceptWith({ voice: "1" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("Wait for the new video to finish, then accept with your changes.");
     expect((await patchRoute(json("/api/reels", "PATCH", { ref, action: "request_changes", clipNotes: [{ clip: 1, from: 0, to: 2, text: "x" }] }))).status).toBe(400);
     expect((await rowOf()).cut.stage).toBe("cut_review");
   });

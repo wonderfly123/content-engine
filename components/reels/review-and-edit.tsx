@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
+import { resolveCaptions } from "@/lib/reels/captions";
+import { cutText, needsOtherRender } from "@/lib/reels/cloud-clips";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, samePlacement, type HookPlacement } from "@/lib/reels/hook-placement";
 import { HOOK_STYLE_LOCKED_NOTE, hookStyleEditable, reviewSteps } from "@/lib/reels/review-steps";
@@ -19,12 +21,15 @@ import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
 import { HookOverlay } from "./hook-overlay";
+import { PendingEditPlayer } from "./pending-edit-player";
 import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
 import { useTextBoxSelection } from "./text-box";
 import { TrimEditor } from "./trim-editor";
 import { useEditedPlayback } from "./use-edited-playback";
 import { useVoiceScript } from "./use-voice-script";
 import { VoiceRecorder } from "./voice-recorder";
+
+const WAIT_FOR_VIDEO = "Wait for the new video to finish, then accept with your changes.";
 
 /** Sends a cloud cut's take straight to storage: the app gives a one-hour link for it (POST /api/reels/voice). */
 async function uploadTake(cut: ReelCutView, take: Blob): Promise<void> {
@@ -51,7 +56,9 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * What a cut offers depends on where its files are: with its local files on this server (`cut.local`) it gets the
  * voice-over and opening-text steps; with its clip list too (`cut.clips`) it gets Edit clips and notes pinned to
  * clips. A cut uploaded with its library clip list (`cut.cloudClips`) gets Edit clips and clip notes too: a saved edit
- * renders in the cloud, and until it lands the cut shows that it is rendering and cannot be accepted.
+ * renders in the cloud, and until it lands the player plays the edit live from the library footage (PendingEditPlayer)
+ * under a label, while the old video stays mounted but hidden. Accept is allowed meanwhile only when that render already
+ * carries what the reviewer chose (the server marks the render accepted); otherwise it waits for the new video.
  * Where cloud rendering is set up such a cut also gets the voice-over and opening-text steps (`cut.cloudExtras`):
  * a take is recorded here (never the AI voice), sent straight to storage on Accept, and Accept renders the text and
  * voice-over into a new video; the cut moves to Final review when it is in. Otherwise `cut.extrasNote` says why the
@@ -107,6 +114,15 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   // Cuts that come with their clip list open in the full-screen clip editor; older ones only get the simple trim.
   const [editingClips, setEditingClips] = useState(false);
   const takeLocksEdit = recording || Boolean(takes.record || takes.ai);
+  // A saved edit is rendering: its clips play live from the library footage instead of the old video.
+  const pending = cut.rendering && cut.pendingClips?.length ? cut : null;
+  useEffect(() => { if (pending) videoRef.current?.pause(); }, [pending]);
+  // The render lands (the cut refetches): the new video is in place. A failed render says so under the video instead.
+  const wasRendering = useRef(Boolean(cut.rendering));
+  useEffect(() => {
+    if (wasRendering.current && !cut.rendering && !cut.renderError) toast.success("Your edit is in");
+    wasRendering.current = Boolean(cut.rendering);
+  }, [cut.rendering, cut.renderError]);
   // Voice-over chosen: the music is muted for every playback. No voice-over: the music plays.
   useEffect(() => { if (videoRef.current) videoRef.current.muted = voice; }, [voice, cut.preview, editingClips]);
 
@@ -138,7 +154,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       return body.cut ?? null;
     },
     onSuccess: (saved) => {
-      toast.success(saved?.rendering ? "Accepted. The new video is being made. The cut moves to Final review when it is ready, in a few minutes." : "Accepted. You'll see it again in Final review.");
+      toast.success(cut.rendering ? "Accepted. The cut moves to Final review when the new video is ready." : saved?.rendering ? "Accepted. The new video is being made. The cut moves to Final review when it is ready, in a few minutes." : "Accepted. You'll see it again in Final review.");
       onDone();
     },
     onError: (e) => toast.error((e as Error).message),
@@ -159,7 +175,17 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const busy = accept.isPending || sendBack.isPending || remove.isPending;
-  const blocked = cut.rendering ? "The new video is rendering. You can accept the cut once it is in." : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
+  // While an edit renders, what Accept may do depends on what that render carries (the server decides, this says so first).
+  const renderBlock = (): string | null => {
+    const edit = cut.pendingEdit;
+    if (!edit) return WAIT_FOR_VIDEO;
+    if (edit.accept) return "You accepted this cut. It moves to Final review when the new video is ready.";
+    const typed = extras ? hook.trim() : cut.hookBurned ?? "";
+    const shots = (cut.pendingClips ?? []).map((c) => ({ assetId: c.file, in: c.in, dur: c.dur, speed: c.speed }));
+    const wantedCaptions = cut.captions ? resolveCaptions({ on: captions.on, style: captions.style, lines: cut.captions.lines.map((l, i) => ({ ...l, text: captions.texts[i] ?? l.text })) }, shots, brandPalette) : null;
+    return needsOtherRender({ text: edit.text, voice: cut.cloudSound?.voice, captions: edit.captions }, { voice, text: typed ? cutText(typed, placement, hookStyle) : null, captions: wantedCaptions }) ? WAIT_FOR_VIDEO : null;
+  };
+  const blocked = cut.rendering ? (renderBlock() ?? (caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null)) : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 
   const choose = (on: boolean, how: "record" | "ai" = method) => {
     if (on) setMethod(how);
@@ -193,6 +219,8 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     <Split video={
       <>
         {/* The text is drawn here while the playhead is inside its window, as a box to edit on the video. Where the preview already has exactly this text burned in, the box is only there to click (a ghost), so the words never show twice. */}
+        {pending && <PendingEditPlayer cut={cut} muted={voice} hook={hook.trim() ? { text: hook.trim(), placement, style: hookStyle } : null} />}
+        <div className={pending ? "hidden" : undefined}>
         <Player cut={cut} file={cut.preview} videoRef={videoRef}>
           {hook.trim() && (!burnedIn || hookEditable) && time < placement.seconds && (
             <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color}
@@ -204,11 +232,11 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
             <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} box={textEditable && !busy ? { ...boxes.of("captions"), brand: cut.brand, ghost: captions.inVideo } : undefined} />
           )}
         </Player>
+        </div>
         {!canEdit ? null : cut.clips ? (
           <>
-            {cut.rendering ? (
-              <p className="rounded-md border border-dashed p-2 text-sm text-muted-foreground" role="status">Rendering the new video. It shows here when it is ready, usually in a few minutes.</p>
-            ) : (
+            {/* While rendering, the player above says so (PendingEditPlayer); editing waits for the new video. */}
+            {!cut.rendering && (
               <Button variant="outline" disabled={takeLocksEdit || busy} onClick={() => { videoRef.current?.pause(); setEditingClips(true); }}>
                 <Maximize2 className="mr-2 h-4 w-4" aria-hidden="true" />{cut.renderError ? "Open Edit clips again" : "Edit clips"}
               </Button>

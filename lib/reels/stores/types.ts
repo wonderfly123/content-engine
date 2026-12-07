@@ -38,6 +38,13 @@ export const MEDIA_FILES = ["preview", "final"] as const;
 export type MediaFile = (typeof MEDIA_FILES)[number];
 
 /**
+ * The sound a cloud-clips cut's live preview plays under its shots, read through the media route: `audio` is what a
+ * render lays under the shots (the bed, else the uploaded video's audio), `voice` the voice-over in it.
+ */
+export const PLAYBACK_AUDIO = ["audio", "voice"] as const;
+export type PlaybackAudio = (typeof PLAYBACK_AUDIO)[number];
+
+/**
  * What a row in review is. A row with no `kind` is a video (every row made before pictures existed).
  * `image` is a single picture post (exactly one slide); `carousel` has two or more. The kind of a row never changes.
  */
@@ -239,6 +246,26 @@ export interface CaptionsView {
   burned: boolean;
 }
 
+/** One shot of a render in flight, as the browser plays it from the library footage: the asset id and timings, never a key. */
+export interface PendingClip {
+  file: string;
+  in: number;
+  dur: number;
+  speed: number;
+  cropX?: number;
+  sound?: boolean;
+}
+
+/** What the render in flight burns in, so the preview can draw it and Accept can tell whether it needs another render. */
+export interface PendingEdit {
+  /** The opening text it burns in, or null. */
+  text: CutText | null;
+  /** The captions it burns in (cut-timeline windows), or null. */
+  captions: ResolvedCaptions | null;
+  /** It was started by Accept: the cut moves to Final review when it lands. */
+  accept: boolean;
+}
+
 /** A cut as the review pages see it. */
 export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions"> {
   /** The cut's captions, or null when it has none. */
@@ -271,6 +298,12 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   textBurned: boolean;
   /** Since when a saved edit has been rendering (ISO time), or null. */
   rendering: string | null;
+  /** While `rendering`: the shots being rendered, played live from the library footage; otherwise null. */
+  pendingClips: PendingClip[] | null;
+  /** While `rendering`: what that render burns in; otherwise null. */
+  pendingEdit: PendingEdit | null;
+  /** The sound a render of this cut plays: whether it has a bed (shots with their own sound are then mixed in) and a voice-over. Null for a cut without cloud clips. */
+  cloudSound: { bed: boolean; voice: boolean } | null;
   /** Why the last saved edit did not render (the earlier video is still in place), or null. */
   renderError: string | null;
   /** Every clip of a cloud-clips cut has its web copy ready (always true for other cuts). */
