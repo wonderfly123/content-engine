@@ -4,8 +4,11 @@
  * carousel (`kind: "carousel"`). It is an ordinary `reel_cuts` row (same row per brand, job and cut id, same
  * versions, same history) whose `cut` also carries `kind`, `slides` and `thumb`; there is no schema change.
  *
- *   start   { title, slideSizes, caption?, job?, cutId?, hookOptions? } -> cut_ref + one-hour links for slide-01.jpg ... and thumb.jpg,
- *                                                                          and the exact commands that make and send the files
+ *   start   { title, slideSizes, caption?, job?, cutId?, hookOptions?, slideText? } -> cut_ref + one-hour links for slide-01.jpg ...
+ *                                                                          and thumb.jpg, and the exact commands that make and send the files
+ *
+ * The pictures are sent CLEAN: words on a slide come as settings (`slideText`, at most one block per slide) that the
+ * reviewer can move, resize, recolour and retype, and Accept burns them into copies (lib/reels/picture-render.ts).
  *   finish  { cutRef }                                                    -> checks every file, then shows the piece on Review and edit
  *
  * Safety properties:
@@ -32,6 +35,8 @@ import { storageRoom } from "@/lib/limits/storage";
 import { buildReelSlideKey } from "@/lib/storage/keys";
 import { StorageRequestError, headObject, presignGet, presignPut } from "@/lib/storage/r2";
 import { JPEG_SCAN_BYTES, PICTURE_RATIO, jpegMetadataMarkers, jpegSize, ratioInRange } from "./picture-scan";
+import { brandTextPalette } from "./brand-text-color";
+import { slideTextSchema, slideTextMap } from "./picture-upload-text";
 import { type ReelCutRow } from "./stores/cloud";
 import { MAX_SLIDES, THUMB_FILE, isPictureKind, kindForSlides, slideFile, type CutVersion, type PendingUpload, type PictureKind, type SlideFile, type UploadedCut } from "./stores/types";
 import { DEFAULT_JOB, FINISH_WITHIN_MS, UPLOAD_LINK_SECONDS, defaultCutId, name, notFound, refuse, refuseWhileScheduled, reviewUrl } from "./uploads";
@@ -56,6 +61,7 @@ export const pictureSchema = z.object({
   job: name("job").optional(),
   cutId: name("cut_id").optional(),
   hookOptions: startSchema.shape.hookOptions,
+  slideText: slideTextSchema.optional(),
 });
 export type StartPictureUploadInput = z.input<typeof pictureSchema>;
 
@@ -91,7 +97,7 @@ export interface PictureDeps {
 }
 
 /** The first bytes of a stored object, by a ranged read of a short presigned link (as lib/assets/camera-make.ts does for photos). */
-async function readStoredHead(key: string, bytes: number): Promise<Buffer> {
+export async function readStoredHead(key: string, bytes: number): Promise<Buffer> {
   const res = await fetch(presignGet(key, 120), { headers: { range: `bytes=0-${bytes - 1}` }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new StorageRequestError("get", res.status, "RangeRead");
   // A server that ignores the range sends the whole (at most 8 MiB) file: keep only the window.
@@ -133,6 +139,7 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
   const cutId = d.cutId ?? defaultCutId(d.title);
   const kind = kindForSlides(d.slideSizes.length);
   const total = d.slideSizes.reduce((sum, n) => sum + n, 0);
+  const slideText = d.slideText?.length ? slideTextMap(d.slideText, d.slideSizes.length, await brandTextPalette(access.brandId)) : null;
 
   const room = await storageRoom(access.workspaceId);
   if (room.full || room.usedBytes + total + THUMB_ROOM_BYTES > room.limitBytes) {
@@ -173,6 +180,7 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
       slides,
       thumbKey: keyOf(THUMB_FILE),
       ...(d.hookOptions.length ? { hookOptions: d.hookOptions } : {}),
+      ...(slideText ? { slideText } : {}),
     };
     // A row with nothing finished yet is only a placeholder: it takes this upload's kind and title.
     await tx
@@ -313,6 +321,8 @@ export async function finishPictureUpload(access: BrandAccess, cutRef: string, d
       });
     }
     const hookOptions = pending.hookOptions;
+    // The text sent with this upload replaces the earlier version's (none sent: no text).
+    const slideText = pending.slideText && Object.keys(pending.slideText).length ? pending.slideText : null;
     // A fresh start in review: no note, trim, approval or schedule carries over. The caption the reviewer already edited stays unless the upload brings a new one.
     const cut: UploadedCut = {
       id: locked.cutId,
@@ -331,6 +341,7 @@ export async function finishPictureUpload(access: BrandAccess, cutRef: string, d
       mediaId: slides[0].mediaId ?? undefined,
       slides,
       thumb,
+      ...(slideText ? { slideText } : {}),
       updatedAt: now.toISOString(),
     };
     await tx.update(reelCuts).set({ cut, version, status: "ready", pending: null, history, uploadedBy: pending.startedBy, updatedAt: now }).where(eq(reelCuts.id, locked.id));

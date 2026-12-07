@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { MAX_SLIDE_BYTES, finishPictureUpload, startPictureUpload } from "@/lib/reels/picture-uploads";
+import { SLIDE_TEXT_MAX_CHARS } from "@/lib/reels/slide-text";
 import { MAX_SLIDES } from "@/lib/reels/stores/types";
 import { defineTool } from "../registry";
 import type { ToolContext } from "../run-tool";
@@ -49,6 +50,23 @@ export const startCarouselUpload = defineTool({
     job: z.string().max(120).regex(NAME, "job may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The local job folder's name. Same job and cut_id = a new version of the same piece. Default: \"uploads\"."),
     cut_id: z.string().max(120).regex(NAME, "cut_id may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The piece's id. Default: made from the title (a trailing \" v2\" is ignored)."),
     hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines, kept for reference."),
+    slide_text: z
+      .array(
+        z
+          .object({
+            slide: z.number().int().min(1).max(MAX_SLIDES).describe("The slide's number, 1 for the first."),
+            text: z.string().max(SLIDE_TEXT_MAX_CHARS * 2).describe(`The words, at most ${SLIDE_TEXT_MAX_CHARS} characters; "\n" breaks a line.`),
+            x: z.number().optional().describe("Centre across, percent of the picture's width, 10 to 90. Default 50."),
+            y: z.number().optional().describe("Centre down, percent of the picture's height, 5 to 95. Default 15 (near the top)."),
+            size: z.number().optional().describe("Font size, percent of the picture's width, 3 to 14. Default 7."),
+            width: z.number().optional().describe("The widest a line may be, percent of the picture's width, 30 to 95. Default 88."),
+            color: z.string().optional().describe("yellow, white or black. Default: the brand's text colour."),
+          })
+          .strict(),
+      )
+      .max(MAX_SLIDES)
+      .optional()
+      .describe("Words to show on slides, as settings the reviewer can change (never burned into the uploaded pictures). Slide 1's line is the hook: the first of hook_options."),
   },
   handler: async (args, ctx) => {
     const r = await startPictureUpload(access(ctx), {
@@ -58,6 +76,7 @@ export const startCarouselUpload = defineTool({
       job: args.job,
       cutId: args.cut_id,
       hookOptions: args.hook_options,
+      slideText: args.slide_text,
     });
     return {
       cut_ref: r.cutRef,

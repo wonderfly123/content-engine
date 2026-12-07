@@ -16,10 +16,10 @@ export const dynamic = "force-dynamic";
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".jpg": "image/jpeg" };
 
 /** A redirect to a link to R2 that works for a few minutes, made for this request. The storage key never comes from or goes to the browser. */
-async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: string): Promise<Response> {
+async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: string, clean = false): Promise<Response> {
   let url: string | null;
   try {
-    url = await uploadedMediaUrl(access, ref, file);
+    url = await uploadedMediaUrl(access, ref, file, { clean });
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
     throw err;
@@ -70,6 +70,8 @@ function cloudSound(row: ReelCutRow, which: PlaybackAudio): Response {
  * `footage=1&file=<path>` serves a clip's source file from the job folder, for the clip editor; that needs the
  * cut's local files. For a cut with cloud clips, `footage=1&file=<asset id>` redirects to that library video's web copy
  * instead (cloudFootage). `file=audio` and `file=voice` give a cloud-clips cut's sound for its live preview (cloudSound).
+ * A picture piece's `file=slide-NN.jpg` is the slide with its text burned in when it has a copy, else as uploaded;
+ * `clean=1` always gives it as uploaded.
  */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const ref = req.nextUrl.searchParams.get("ref");
@@ -82,7 +84,8 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const row = await getUploadedRow(access, ref as string);
   if (!row) return new Response("not found", { status: 404 });
   // A picture of a picture piece is only ever served from the key stored on the row (a picture name on a video row is 404).
-  if (picture) return cloudMedia(access, row.id, file);
+  // `clean=1`: a slide as uploaded, without the text burned into its copy (Review and edit draws the text over it).
+  if (picture) return cloudMedia(access, row.id, file, req.nextUrl.searchParams.get("clean") === "1");
   if (sound) return cloudSound(row, file as PlaybackAudio);
   if (footage && hasCloudClips(row.cut)) return cloudFootage(row, file);
   // A cut's video with a current copy in R2 plays from there, even where its local files are on this server:

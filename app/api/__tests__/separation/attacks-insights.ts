@@ -153,6 +153,15 @@ export const routes: RouteAttack[] = [
   { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut, send back", build: (victim) => ({ body: { ref: uploaded(victim), action: "request_changes", note: "taken over" } }) },
   { route: "app/api/reels/route.ts", method: "DELETE", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
   { route: "app/api/reels/slides/route.ts", method: "POST", name: "uploaded cut, reorder pictures", build: (victim) => ({ body: { ref: uploaded(victim), order: ["slide-02.jpg", "slide-01.jpg"] } }) },
+  { route: "app/api/reels/slide-text/route.ts", method: "POST", name: "uploaded cut, slide text", build: (victim) => ({ body: { ref: uploaded(victim), file: "slide-01.jpg", block: null } }) },
+  { route: "app/api/reels/slide-pictures/upload/route.ts", method: "POST", name: "uploaded cut, picture upload link", build: (victim) => ({ body: { ref: uploaded(victim), contentType: "image/jpeg", sizeBytes: 1000 } }) },
+  { route: "app/api/reels/slide-pictures/route.ts", method: "POST", name: "uploaded cut, remove a picture", build: (victim) => ({ body: { ref: uploaded(victim), action: "remove", file: "slide-01.jpg" } }) },
+  {
+    route: "app/api/reels/slide-pictures/route.ts",
+    method: "POST",
+    name: "uploaded cut, add a library picture",
+    build: (victim) => ({ body: { ref: uploaded(victim), action: "add", source: { asset: "00000000-0000-4000-8000-0000000000ff" }, focus: { x: 0.5, y: 0.5 } } }),
+  },
   { route: "app/api/reels/accept/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ form: { ref: uploaded(victim), voice: "0", hook: "" } }) },
   {
     route: "app/api/reels/accept/route.ts",

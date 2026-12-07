@@ -22,6 +22,7 @@ import { cancelScheduledPost } from "@/lib/editor/schedule";
 import { cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
+import { postedKey } from "@/lib/reels/slide-order";
 import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
 import { isPictureKind, MAX_SLIDES, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
@@ -171,7 +172,8 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
         kind: "image" as const,
         label: `${title} - slide ${String(i + 1).padStart(2, "0")}`,
         tags: ["finished-cut", "uploaded-cut", tag],
-        storageUrl: `${R2_URI_PREFIX}${slide.key}`,
+        // The copy with the slide's text burned in when it has one (lib/reels/picture-render.ts).
+        storageUrl: `${R2_URI_PREFIX}${postedKey(slide)}`,
         thumbnailUrl: i === 0 ? thumbUrl : null,
         width: slide.width,
         height: slide.height,

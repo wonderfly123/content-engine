@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -12,28 +12,50 @@ import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { RequestedChanges } from "./clip-notes";
 import { pictureAcceptForm } from "./picture-logic";
+import { SlidePicturesPanel } from "./slide-pictures-panel";
+import { SlideTextOverlay, SlideTextPanel } from "./slide-text-panel";
 import { SlideViewer } from "./slide-viewer";
+import { useTextBoxSelection } from "./text-box";
+import { useSlidePictures } from "./use-slide-pictures";
+import { useSlideText } from "./use-slide-text";
 import { useSlideReorder } from "./use-slide-reorder";
 import { Split, cutIds, patch, send } from "./shared";
 
 /**
- * The first review of a carousel or single picture: look through the pictures, check the caption, then accept or
- * send it back. No trim, clips, voice-over or opening text; Accept sends only the cut's ref and goes straight to Final review.
+ * The first review of a carousel or single picture: look through the pictures, add, replace or remove them, set the
+ * text on each one, check the caption, then accept or send it back. The slides show clean with their text as a box over them, as for a video's
+ * opening text. No trim, clips or voice-over. Accept sends only the cut's ref: with text on the pictures it starts a
+ * cloud render that puts the text on copies of them, and the cut moves to Final review when that is done; without, it
+ * moves at once.
  */
 export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const caption = useCaptionDraft(cut);
   // A Viewer looks at the pictures: no caption edits, accepting, notes or deleting (the server refuses them either way).
   const canEdit = useCan("edit");
   const reorder = useSlideReorder(cut);
+  const pictures = useSlidePictures(cut);
   const [note, setNote] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const text = useSlideText(cut);
+  const boxes = useTextBoxSelection();
+  const [current, setCurrent] = useState(cut.slides[0] ?? "");
+  const onCurrent = useCallback((file: string) => setCurrent(file), []);
+  const rendering = Boolean(cut.rendering);
 
   const accept = useMutation({
     mutationFn: async () => {
       await caption.save();
-      return send("/api/reels/accept", { method: "POST", body: pictureAcceptForm(cut) });
+      await text.flush();
+      await pictures.flush();
+      const res = await fetch("/api/reels/accept", { method: "POST", body: pictureAcceptForm(cut) });
+      const body = (await res.json().catch(() => ({}))) as { cut?: ReelCutView; error?: string };
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      return body.cut ?? null;
     },
-    onSuccess: () => { toast.success("Accepted. You'll see it again in Final review."); onDone(); },
+    onSuccess: (saved) => {
+      toast.success(saved?.rendering ? "Accepted. The text is going on your pictures. The cut moves to Final review when they are ready." : "Accepted. You'll see it again in Final review.");
+      onDone();
+    },
     onError: (e) => toast.error((e as Error).message),
   });
   const sendBack = useMutation({
@@ -49,15 +71,23 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onSuccess: () => { toast.success("Cut deleted"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const busy = accept.isPending || sendBack.isPending || remove.isPending;
-  const blocked = caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
+  const busy = accept.isPending || sendBack.isPending || remove.isPending || rendering;
+  const adding = (cut.preparing?.length ?? 0) + pictures.sending.length > 0;
+  const index = Math.max(cut.slides.indexOf(current), 0);
+  const file = cut.slides[index] ?? current;
+  const blocked = caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : adding ? "New pictures are still being added. Accept when they are ready." : null;
 
   return (
-    <Split video={<SlideViewer cut={cut} onReorder={reorder} />}>
+    <Split video={<SlideViewer cut={cut} onReorder={rendering ? undefined : reorder} clean onCurrent={onCurrent} pictures={pictures}
+      overlay={(f) => <SlideTextOverlay cut={cut} file={f} draft={text} box={boxes} disabled={!canEdit || busy} />} />}>
       <RequestedChanges cut={cut} />
+      {rendering && <p className="text-sm text-muted-foreground" role="status">Putting the text on your pictures…</p>}
+      {cut.renderError && !rendering && <p className="text-sm text-destructive" role="alert">{cut.renderError}</p>}
       {!canEdit ? <p className="text-sm text-muted-foreground">{VIEWER_READ_ONLY}</p> : <>
+      {file && <SlidePicturesPanel cut={cut} pics={pictures} file={file} index={index} disabled={busy} />}
+      {file && <SlideTextPanel cut={cut} file={file} index={index} draft={text} disabled={busy} />}
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold"><span className="mr-2 text-muted-foreground">1</span>Caption</h3>
+        <h3 className="text-sm font-semibold">Caption</h3>
         <CaptionField draft={caption} disabled={busy} />
       </section>
       <Button className="min-h-10" onClick={() => accept.mutate()} disabled={busy || blocked !== null}>

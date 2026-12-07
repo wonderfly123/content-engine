@@ -2,7 +2,7 @@
  * Render service on Cloudflare Containers (worker `nekter-render`): cuts an edited video from library clips with
  * ffmpeg, or makes a small web-playable proxy of one clip. See README.md for the full contract.
  *
- *   POST /  Authorization: Bearer <CF_RENDER_SECRET>   { kind: "render" | "proxy", jobId, ... }   (presigned https links)
+ *   POST /  Authorization: Bearer <CF_RENDER_SECRET>   { kind: "render" | "proxy" | "transcribe" | "pictures" | "prepare", jobId, ... }   (presigned https links)
  *   -> 202 { accepted: true, jobId }   401 { error }   400 { error: "<plain sentence>" }
  *
  * Accepting a job only stores it: the Worker hands it to one of RENDER_POOL_SIZE Durable Objects (RenderRunner), which
@@ -287,7 +287,7 @@ export class RenderRunner extends DurableObject<Env> {
 
   /** Moves the job to its callback with `result`; a job with no callback keeps the result for polling instead. */
   private async conclude(key: string, entry: Entry, result: AnyResult): Promise<void> {
-    const r = result.ok ? { ok: true, seconds: result.seconds, computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}) } : { ok: false, error: result.error };
+    const r = result.ok ? { ok: true, ...("seconds" in result ? { seconds: result.seconds } : {}), computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}) } : { ok: false, error: result.error };
     console.log(JSON.stringify({ jobId: entry.job.jobId, kind: entry.job.kind, attempts: entry.attempts, ...r }));
     if (!entry.job.callbackUrl) return this.storeResult(key, entry, result);
     entry.result = result;
