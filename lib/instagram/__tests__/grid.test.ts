@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { gridTiles, offGridReason, pickSelected, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
+import { gridTiles, padTiles, offGridReason, pickSelected, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
 
 const post = (over: Partial<ScheduledPost>): ScheduledPost => ({
   id: "p1", draftId: "d1", status: "queued", scheduledFor: "2026-12-10T15:00:00Z", format: "reel", ...over,
@@ -117,5 +117,16 @@ describe("withPendingCut", () => {
     const existing = toScheduledItems([post({ id: "old", scheduledFor: "2026-12-09T10:00:00Z" })], [cut({ ref: "mine", postId: "old" })]);
     const { items } = withPendingCut(existing, cut({ ref: "mine", postId: "old" }), { when: "2026-12-11T10:00:00Z", coverAt: 1, mode: "normal" });
     expect(items.map((i) => i.post.id)).toEqual(["pending-mine"]);
+  });
+});
+
+describe("padTiles", () => {
+  it("fills to a full row of three", () => {
+    expect([0, 1, 2, 3, 4, 5].map((n) => padTiles(n))).toEqual([0, 2, 1, 0, 2, 1]);
+  });
+  it("fills to the cap when set", () => {
+    expect(padTiles(1, 12)).toBe(11);
+    expect(padTiles(12, 12)).toBe(0);
+    expect(padTiles(30, 12)).toBe(0);
   });
 });

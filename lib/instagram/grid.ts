@@ -115,6 +115,12 @@ export function gridTiles(items: ScheduledItem[], live: LiveTile[], cap = LIVE_T
   ];
 }
 
+/** How many empty cells finish the grid: up to `cap` when set, else up to the next full row of three. */
+export function padTiles(count: number, cap?: number): number {
+  if (cap) return Math.max(0, cap - Math.min(count, cap));
+  return (3 - (count % 3)) % 3;
+}
+
 /** A caption cut to what Instagram shows before "more": at most `max` characters and two lines. */
 export function truncateCaption(caption: string, max = 125): { text: string; truncated: boolean } {
   const trimmed = caption.trim();
