@@ -7,11 +7,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { MIN_OUT, clipAt, duplicateClip, flatten, outSeconds, overlayInto, splitAt, totalSeconds, type Clip, type CutState, type EditorClip, type OverClip } from "@/lib/reels/clips";
-import { captionWindows, shotsOfClips, type CaptionLine } from "@/lib/reels/captions";
+import { captionWindows, shotsOfClips, windowAt, type CaptionLine } from "@/lib/reels/captions";
 import { clampHookSeconds, type HookPlacement } from "@/lib/reels/hook-placement";
 import { DEFAULT_HOOK_STYLE, type HookStyle } from "@/lib/reels/text-style";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { CaptionsOverlay, type CaptionsDraft } from "./captions-step";
+import { ClipEditorTextPanel } from "./clip-editor-text-panel";
 import { ClipTimeline } from "./clip-timeline";
 import { HookOverlay } from "./hook-overlay";
 import { footageUrl, thumbUrl } from "./shared";
@@ -24,7 +25,10 @@ interface ClipEditorProps {
   onClose: () => void;
   /** Called after a save or revert, once the cut has a new preview. */
   onSaved: () => void;
-  /** The opening text, and where and how long it shows. Placement is kept by the review dialog, not saved with the clips. */
+  /**
+   * The opening text as typed, and where and how long it shows. It, its look and the captions are kept by the review
+   * dialog as they change (edited in this editor's side panel and on the video), never saved with the clips.
+   */
   hook: string;
   placement: HookPlacement;
   onPlacement: (placement: HookPlacement) => void;
@@ -32,7 +36,7 @@ interface ClipEditorProps {
   hookStyle?: HookStyle;
   /** Changes the size, width or colour on the video (cloud cuts); without it the text only moves. */
   onHookStyle?: (style: Partial<HookStyle>) => void;
-  /** New words typed on the video; without it they cannot change here. */
+  /** New words (on the video, or picked in the side panel); without it they cannot change here. */
   onHookText?: (text: string) => void;
   /** The cut's caption lines and the reviewer's draft of them: drawn over the clips where they will show, as the clips change. */
   captions?: { lines: CaptionLine[]; draft: CaptionsDraft };
@@ -111,7 +115,8 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
 interface History { past: CutState[]; present: CutState; future: CutState[] }
 
 function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void; overlays: Overlays }) {
-  const { hook, placement, onPlacement, hookStyle, onHookStyle, onHookText, captions } = overlays;
+  const { placement, onPlacement, hookStyle, onHookStyle, onHookText, captions } = overlays;
+  const hook = overlays.hook.trim();
   const [hist, setHist] = useState<History>({ past: [], present: { main: initial, over: [] }, future: [] });
   // A drag in progress: shown and played, but not in the undo history until it lands.
   const [draft, setDraft] = useState<CutState | null>(null);
@@ -225,6 +230,8 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
   useEffect(() => {
     keys.current = (e) => {
       if (save.isPending || (e.target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName))) return;
+      // The text panel's buttons, switch and sliders keep their own keys (an arrow moves a slider, not the playhead).
+      if (e.target instanceof Element && e.target.closest("[data-editor-panel]")) return;
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === " ") player.toggle();
       else if (mod && e.key.toLowerCase() === "z") { if (e.shiftKey) redo(); else undo(); }
@@ -251,26 +258,38 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <DialogTitle className="mr-auto text-base">Edit clips · {cut.title}</DialogTitle>
         {cut.edited && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
-        <Button size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{dirty ? "Discard changes" : "Close"}</Button>
+        <Button size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{dirty ? "Discard clip changes" : "Close"}</Button>
         <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? (cut.cloudClips ? "Saving…" : "Rendering…") : "Save"}</Button>
       </header>
 
-      <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
-        <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-md bg-black" style={{ containerType: "inline-size" }} role="presentation"
-          onPointerDown={() => { swallowClick.current = boxes.selected !== null; }}
-          onClick={() => { if (swallowClick.current) swallowClick.current = false; else player.toggle(); }}>
-          <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
-          <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
-          {hook && player.time < placement.seconds && (
-            <HookOverlay text={hook} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color} onMove={(x, y) => onPlacement({ ...placement, x, y })}
-              edit={{ ...boxes.of("hook"), brand: cut.brand, onStyle: onHookStyle, onText: onHookText }} />
-          )}
-          {captions && <CaptionsOverlay draft={captions.draft} windows={windows} time={player.time} box={{ ...boxes.of("captions"), brand: cut.brand }} />}
-        </div>
-        {save.isPending && !cut.cloudClips && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-center text-sm text-white">
-            Rendering your edit into a new preview.<br />This usually takes a minute or two. Keep this window open.
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
+          {/* Only the videos are clipped to the frame: the text's grab points and colour bar may reach past its edges. */}
+          <div className="relative aspect-[9/16] h-full max-w-full rounded-md bg-black" style={{ containerType: "inline-size" }} role="presentation"
+            onPointerDown={() => { swallowClick.current = boxes.selected !== null; }}
+            onClick={() => { if (swallowClick.current) swallowClick.current = false; else player.toggle(); }}>
+            <div className="absolute inset-0 overflow-hidden rounded-md">
+              <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
+              <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
+            </div>
+            {hook && player.time < placement.seconds && (
+              <HookOverlay text={hook} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color} onMove={(x, y) => onPlacement({ ...placement, x, y })}
+                edit={{ ...boxes.of("hook"), brand: cut.brand, onStyle: onHookStyle, onText: onHookText }} />
+            )}
+            {captions && <CaptionsOverlay draft={captions.draft} windows={windows} time={player.time} box={{ ...boxes.of("captions"), brand: cut.brand }} />}
           </div>
+          {save.isPending && !cut.cloudClips && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-center text-sm text-white">
+              Rendering your edit into a new preview.<br />This usually takes a minute or two. Keep this window open.
+            </div>
+          )}
+        </div>
+        {(onHookText || captions) && (
+          <ClipEditorTextPanel cut={cut} hook={overlays.hook} onHookText={onHookText} hookStyle={hookStyle} onHookStyle={onHookStyle} captions={captions} windows={windows}
+            disabled={save.isPending}
+            onSeek={(t) => { player.pause(); player.seek(t + 0.05); }}
+            onShowHook={() => { player.pause(); if (player.time >= placement.seconds) player.seek(0); }}
+            onShowCaptions={() => { player.pause(); if (!windowAt(windows, player.time) && windows[0]) player.seek(windows[0].from + 0.05); }} />
         )}
       </div>
 

@@ -162,6 +162,9 @@ export function TextBox(props: TextBoxProps) {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       if (moved) {
+        // The click that ends a drag lands on whatever is under the pointer (often the video, whose click plays it and
+        // so hides the opening text): it is swallowed, so a move or resize never starts playback.
+        swallowNextClick();
         live.current.onDone?.();
         return;
       }
@@ -253,25 +256,39 @@ export function TextBox(props: TextBoxProps) {
       {selected && !editing && (
         <div aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm border border-dashed border-white shadow-[0_0_0_1px_rgba(0,0,0,0.55)]" />
       )}
+      {/* Sides after corners, so above them: on a one-line box the side grab points are kept short enough to leave the corner dots free. */}
       {handles && [...CORNERS, ...SIDES].map((h) => <Handle key={h} handle={h} onPointerDown={(e) => drag(e, h)} />)}
       {handles && <ColourBar color={color} brand={brand} what={what} below={barBelow(y)} onPick={(c) => { onStyle?.({ color: c }); props.onDone?.(); }} />}
     </div>
   );
 }
 
+/** Swallows the click the browser sends when a drag is let go (it comes right after the pointer is let go). */
+function swallowNextClick() {
+  const swallow = (e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+}
+
 const CURSOR: Record<BoxHandle, string> = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", w: "ew-resize", e: "ew-resize" };
 
-/** A grab point: a comfortable 28 px hit area around a small visible dot (corners) or pill (sides), just outside the outline. */
+/**
+ * A grab point just outside the outline: a 28 px hit area around a small visible dot (corners) or pill (sides). A side's
+ * hit area is never taller than the box less 10 px, and sits above the corners: on a short box (one caption line is
+ * about 20 px) a full 28 px side area would cover both corner dots, so pressing a corner changed the width instead of
+ * the size.
+ */
 function Handle({ handle, onPointerDown }: { handle: BoxHandle; onPointerDown: (e: React.PointerEvent) => void }) {
   const left = handle.includes("w") ? "-4px" : handle.includes("e") ? "calc(100% + 4px)" : "50%";
   const top = handle.startsWith("n") ? "-4px" : handle.startsWith("s") ? "calc(100% + 4px)" : "50%";
+  const corner = isCorner(handle);
   return (
     <div
       aria-hidden="true"
       onPointerDown={onPointerDown}
       onClick={(e) => e.stopPropagation()}
-      className="absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center"
-      style={{ left, top, cursor: CURSOR[handle] }}
+      className={`absolute flex w-7 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center ${corner ? "z-10 h-7" : "z-[15]"}`}
+      style={{ left, top, cursor: CURSOR[handle], ...(corner ? {} : { height: "clamp(8px, calc(100% - 10px), 28px)" }) }}
     >
       <span className={`block rounded-full border border-black/60 bg-white shadow ${isCorner(handle) ? "h-2.5 w-2.5" : "h-4 w-1.5"}`} />
     </div>

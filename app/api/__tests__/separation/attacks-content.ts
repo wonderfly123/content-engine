@@ -54,6 +54,7 @@ export const routes: RouteAttack[] = [
 
   // ---- posts
   { route: "app/api/posts/route.ts", method: "GET", build: (v) => ({ query: { brandId: v.brandId } }) },
+  { route: "app/api/instagram/grid/route.ts", method: "GET", build: (v) => ({ query: { brandId: v.brandId } }) },
   { route: "app/api/posts/[id]/route.ts", method: "GET", build: (v) => ({ params: { id: v.postId } }) },
   { route: "app/api/posts/[id]/route.ts", method: "PATCH", build: (v) => ({ params: { id: v.postId }, body: { scheduledFor: FUTURE } }) },
   { route: "app/api/posts/[id]/route.ts", method: "DELETE", build: (v) => ({ params: { id: v.postId } }) },

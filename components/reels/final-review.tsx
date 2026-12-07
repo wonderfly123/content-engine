@@ -14,6 +14,7 @@ import { modeProblem, placementLabel, PLACEMENT_OPTIONS, type ReelMode } from "@
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipNotes } from "./clip-notes";
+import { DeleteCut } from "./delete-cut";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
@@ -178,6 +179,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
           <Button variant="outline" onClick={() => sendBack.mutate()} disabled={busy || (!note.trim() && clipNotes.length === 0)}>Send back</Button>
         </div>
       </section>}
+      {canEdit && <DeleteCut cut={cut} onDone={onDone} disabled={busy} />}
     </Split>
   );
 }
