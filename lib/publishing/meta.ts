@@ -25,6 +25,7 @@ import {
   fetchInstagramPostInsights,
   refreshLongLivedToken,
 } from './meta-graph';
+import { storyProblem } from './story-limits';
 
 export type FetchLike = (
   input: string | URL,
@@ -142,7 +143,9 @@ export class MetaPublisher implements Publisher {
    * `creation_id` once it reports FINISHED, so nothing is public until that last step.
    *
    * Reel (format='reel'): POST /{ig-user-id}/media with media_type=REELS, video_url, caption, cover_url (a
-   * `cover` asset) or thumb_offset, and trial_params for trial Reels.
+   * `cover` asset) or thumb_offset, trial_params for trial Reels, and share_to_feed=false for a Reel that stays off
+   * the profile grid (Reels tab only; Meta: "When false, it can only appear in the Reels tab"). A normal Reel sends no
+   * share_to_feed, exactly as before.
    *
    * Story (format='story'): the same endpoint with media_type=STORIES and video_url; no caption, cover or trial.
    *
@@ -236,6 +239,8 @@ export class MetaPublisher implements Publisher {
 
     // A Story: a video container with media_type=STORIES. Stories take no caption, cover or trial.
     if (post.format === 'story') {
+      const tooLong = storyProblem({ seconds: video?.duration_sec, sizeBytes: video?.size_bytes });
+      if (tooLong) throw new PublisherError(tooLong, 'missing_config');
       const story = new URLSearchParams({
         media_type: 'STORIES',
         video_url: videoUrl,
@@ -253,6 +258,8 @@ export class MetaPublisher implements Publisher {
     const cover = assets.find((a) => a.role === 'cover' && a.kind !== 'video');
     if (cover) body.set('cover_url', cover.storage_url);
     else if (post.thumb_offset_ms != null && post.thumb_offset_ms >= 0) body.set('thumb_offset', String(Math.round(post.thumb_offset_ms)));
+    // Trial Reels are never on the grid already, so they send no share_to_feed.
+    if (post.reels_only && !post.trial) body.set('share_to_feed', 'false');
     if (post.trial) {
       body.set(
         'trial_params',

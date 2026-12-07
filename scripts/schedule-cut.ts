@@ -3,8 +3,9 @@
  * Scheduling IS the approval: the publish cron posts it at the scheduled time.
  *
  * Usage:
- *   npx tsx scripts/schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal] ["<title>"] [--job <job> --cut <cut id>] [--env <file>]
- *   <cover-seconds> is the frame the user confirmed as the cover (thumbnail), in seconds into the video.
+ *   npx tsx scripts/schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal|reels-only|story] ["<title>"] [--job <job> --cut <cut id>] [--env <file>]
+ *   <cover-seconds> is the frame the user confirmed as the cover (thumbnail), in seconds into the video (not used for a Story: pass 0).
+ *   normal = Reels and grid; reels-only = Reels tab only (not on the grid); story = a Story (no caption or cover; 3 to 60 seconds).
  *   <when> is anything Date can parse in local time, e.g. "2026-11-12 09:00".
  *   --job/--cut name the review cut this is: its finished video is filed once with its source clips, and the cut's
  *   row in review moves to `scheduled` with the post's id and time (no hand edit of review.json needed).
@@ -25,7 +26,7 @@ async function main(): Promise<void> {
   const mode = REEL_MODES.find((m) => m === modeArg);
   const coverAt = Number(coverArg);
   if (!slug || !videoArg || !captionArg || !whenArg || !mode || !coverArg || !Number.isFinite(coverAt) || Boolean(job) !== Boolean(cutId)) {
-    console.error('Usage: schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal] ["<title>"] [--job <job> --cut <cut id>] [--env <file>]');
+    console.error('Usage: schedule-cut.ts <brand-slug> <video.mp4> <caption | caption.txt> "<when>" <cover-seconds> [trial-manual|trial-auto|normal|reels-only|story] ["<title>"] [--job <job> --cut <cut id>] [--env <file>]');
     process.exit(1);
   }
   const caption = existsSync(captionArg) ? readFileSync(captionArg, "utf8") : captionArg;

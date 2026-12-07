@@ -12,6 +12,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { cutFieldsFor, modeProblem } from "./placement";
 import { type ReelMode, scheduleCut } from "./schedule";
 import { CloudScheduleError, scheduleUploadedCut } from "./schedule-cloud";
 import { getUploadedRow, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
@@ -40,10 +41,15 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud.
   if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when }) };
   const { mode, coverAt } = input;
-  if (mode === undefined || coverAt === undefined) throw new Error("invalid request");
+  // A Story has no cover frame; every other video needs one.
+  if (mode === undefined || (coverAt === undefined && mode !== "story")) throw new Error("invalid request");
+  // Refuse a Story that cannot be one before anything else happens (the length is on the row; the size is checked where the file is read).
+  const tooLong = modeProblem(mode, { seconds: row.cut.seconds });
+  if (tooLong) throw new CloudScheduleError(tooLong);
   const cap = await capabilityOf(row, admin);
   const hook = (input.hook ?? "").trim();
   const caption = input.caption.trim();
+  if (!caption && mode !== "story") throw new CloudScheduleError("caption is empty");
   const when = input.when.toISOString();
 
   if (hook !== (row.cut.hookBurned ?? "")) {
@@ -87,7 +93,7 @@ export interface ScheduledDetails {
   postId: string;
   when: Date;
   caption: string;
-  coverAt: number;
+  coverAt?: number;
   mode: ReelMode;
 }
 
@@ -107,8 +113,8 @@ export async function recordScheduled(scope: CutScope, ref: string, done: Schedu
     c.caption = done.caption.trim();
     c.scheduledFor = done.when.toISOString();
     c.postId = done.postId;
-    c.coverAt = done.coverAt;
-    c.trial = done.mode === "normal" ? null : done.mode === "trial-auto" ? "auto" : "manual";
+    if (done.coverAt !== undefined) c.coverAt = done.coverAt;
+    Object.assign(c, cutFieldsFor(done.mode));
   }, admin);
 }
 

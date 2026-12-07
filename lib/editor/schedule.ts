@@ -16,7 +16,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { AccessError } from "@/lib/auth/workspace";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
-import { REEL_MODES, type ReelMode } from "@/lib/reels/schedule";
+import { modeMeta, modeProblem, REEL_MODES, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { fileApprovedCut } from "./finished";
 import type { EditorCut } from "./manifest";
@@ -37,7 +37,7 @@ export interface ScheduleEditorCutInput {
   cutId: string;
   /** When to post; a time in the past or now means "as soon as the publish cron runs" (every minute). */
   when: Date;
-  /** Reels only (Stories have no trial mode). Default "trial-manual", like the montage skill. */
+  /** Reels only (a Story has no trial mode). Default "trial-manual", like the montage skill. */
   mode?: ReelMode;
   /** A campaign item says reel or story itself (the chat is neither); default: the thread's kind. */
   format?: "reel" | "story";
@@ -108,7 +108,9 @@ export async function scheduleEditorCut(input: ScheduleEditorCutInput): Promise<
 
   // Scheduling the same cut again moves the time instead of making a second post.
   const existing = await scheduledPostFor(jobId, cutId);
-  const format = input.format ?? (access.conversation.kind === "story" ? "story" : "reel");
+  const format = mode === "story" ? "story" : input.format ?? (access.conversation.kind === "story" ? "story" : "reel");
+  const tooLong = modeProblem(format === "story" ? "story" : undefined, { seconds: cut.seconds });
+  if (tooLong) throw new ScheduleError(tooLong);
   const title = input.title?.trim() || (conversationTitle(access.conversation) ?? cut.title);
   if (existing) {
     if (existing.status !== "queued") throw new ScheduleError(existing.status === "published" ? "This one is already posted." : "This one is already posting.");
@@ -122,7 +124,7 @@ export async function scheduleEditorCut(input: ScheduleEditorCutInput): Promise<
     cutId: cut.id,
     conversationId: access.conversation.id,
     coverAtMs: Math.round(Math.max(0, cut.coverAt) * 1000),
-    trialReel: format === "story" || mode === "normal" ? null : mode === "trial-auto" ? "auto" : "manual",
+    ...(format === "story" ? { trialReel: null } : modeMeta(mode)),
   };
 
   // The cut's finished-video asset (filed at approval; made now if that did not happen). Falls back to a plain asset.
