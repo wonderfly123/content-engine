@@ -196,8 +196,8 @@ the runner.
 
 **Builder copy.** Builder jobs (lib/builder: render_preview, transcribe) go to a separate deployment of this same code,
 `nekter-render-builder`, so builders never queue behind or change the worker the app's Accept uses:
-`npx wrangler deploy --name nekter-render-builder`, then `npx wrangler secret put CF_RENDER_SECRET --name nekter-render-builder`
-with its own secret. The app reads `CF_BUILDER_RENDER_URL` and `CF_BUILDER_RENDER_SECRET` (both, or it falls back to
+`npx wrangler deploy --env builder` (the `builder` env in wrangler.jsonc names the worker and its own container app), then
+`npx wrangler secret put CF_RENDER_SECRET --env builder` with its own secret. The app reads `CF_BUILDER_RENDER_URL` and `CF_BUILDER_RENDER_SECRET` (both, or it falls back to
 `CF_RENDER_URL` / `CF_RENDER_SECRET`).
 
 Needs the Workers Paid plan, Docker running locally with the buildx plugin (`docker buildx version`), and a Cloudflare login
