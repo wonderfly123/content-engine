@@ -145,6 +145,17 @@ export function geometryFilter(cropX: number | null, src: Pick<SourceInfo, "widt
 
 /** render.sh's HDR chain: linear light, to bt709 primaries, hable tonemap, back to bt709 limited range. */
 export const TONEMAP = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
+/**
+ * A colour LUT on a shot, as the local pipeline applies it (using-frameio-footage/scripts/conform.py): the shot's picture
+ * (already scaled and cropped) as 10-bit planar RGB through `lut3d`, then back to limited-range yuv420p. The LUT is the
+ * conversion from the camera's own encoding, so a shot with a LUT is not tonemapped first. The matrix is bt709, as the
+ * result is tagged. `file` is a scratch path the container wrote; a quote or backslash in it is refused.
+ */
+export function lutFilter(file: string): string {
+  if (/['\\\n]/.test(file)) throw new Error("A LUT path may not hold quotes or backslashes.");
+  return `format=gbrp10le,lut3d=file='${file}',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,`;
+}
+
 /** Every segment, and so the result, is tagged bt709. */
 export const BT709_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
 
@@ -155,6 +166,8 @@ export interface ShotInput {
   clip: RenderClip;
   info: SourceInfo;
   out: string;
+  /** Scratch path of this shot's colour LUT (.cube); the LUT replaces the HDR tonemap. */
+  lutFile?: string;
   /** Decode keyframes only (default: from speed 30). The container turns it off when that decodes nothing. */
   keyframesOnly?: boolean;
   /** The opening text, when this shot overlaps its window (src/text.ts); drawn after the pad, so cloned frames carry it by time. */
@@ -167,11 +180,11 @@ export interface ShotInput {
  * One shot as an H.264 segment of exactly `shotFrames` frames at 30 fps. From speed 30 only keyframes are decoded.
  * Frames are cloned at the end if the source runs out early, so the timeline never drifts. No audio.
  */
-export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30, text, captions = [] }: ShotInput): string[] {
+export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30, text, captions = [], lutFile }: ShotInput): string[] {
   const frames = shotFrames(clip.dur, clip.speed);
   const skip = keyframesOnly ? ["-skip_frame", "nokey"] : [];
   const burn = [...(text ? [text] : []), ...captions].map(drawtextFilters).filter(Boolean).join(",");
-  const vf = `setpts=PTS/${clip.speed},fps=${FPS},${geometryFilter(clip.cropX, info)},${info.hdr ? TONEMAP : ""}setsar=1,tpad=stop_mode=clone:stop=-1${burn ? `,${burn}` : ""}`;
+  const vf = `setpts=PTS/${clip.speed},fps=${FPS},${geometryFilter(clip.cropX, info)},${lutFile ? lutFilter(lutFile) : info.hdr ? TONEMAP : ""}setsar=1,tpad=stop_mode=clone:stop=-1${burn ? `,${burn}` : ""}`;
   return [
     "-v", "error", "-y", ...skip, ...NET_ARGS, "-ss", clip.in.toFixed(3), "-t", readSeconds(clip).toFixed(3), "-i", clip.url,
     "-map", "0:v:0", "-an", "-vf", vf, "-frames:v", String(frames),
@@ -238,13 +251,19 @@ export function duckExpression(windows: ReadonlyArray<SoundWindow>): string {
 export interface MixInput {
   /** The bed link, or null for silence under the shots' own sound. */
   bedUrl: string | null;
+  /** Seconds into the bed file where the cut starts (absent: 0). */
+  bedIn?: number;
+  /** Gain on the bed in dB (absent: 0). */
+  bedGainDb?: number;
+  /** The bed fades out over this many seconds at the end of the cut (absent: no fade). */
+  bedFadeOut?: number;
   /** Local WAVs of the shots that keep their own sound, with where each sits in the cut. */
   sounds: Array<{ path: string; start: number; seconds: number }>;
   /** The voice-over link (audio only): plays from 0, padded or trimmed to the cut, and the bed drops under it. */
   voiceUrl?: string | null;
   /** Seconds of the cut. */
   total: number;
-  /** The video with no audio (the concatenated segments). */
+  /** The video with no audio (the concatenated segments). Unused by bedArgs. */
   video: string;
   out: string;
 }
@@ -260,20 +279,47 @@ const STEREO = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
  * sound, drops under it, and with no bed it plays over silence.
  */
 export function mixArgs(m: MixInput): string[] {
+  const { inputs, chains } = mixGraph(m, true);
   const t = m.total.toFixed(4);
-  const inputs: string[] = ["-i", m.video];
-  if (m.bedUrl) inputs.push(...NET_ARGS, "-vn", "-i", m.bedUrl);
+  return [
+    "-v", "error", "-y", ...inputs, "-filter_complex", chains, "-map", "0:v:0", "-map", "[a]",
+    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-t", t, "-map_metadata", "-1", m.out,
+  ];
+}
+
+/**
+ * The cut's sound bed as used, as its own AAC m4a: the bed after its start, gain and fade, the processed voice-over if
+ * any (so the bed under the voice is ducked as in the cut), trimmed or padded to the video length. No shot's own sound
+ * goes in (`m.sounds` is ignored); with neither bed nor voice it is silence.
+ */
+export function bedArgs(m: MixInput): string[] {
+  const { inputs, chains } = mixGraph({ ...m, sounds: [] }, false);
+  const t = m.total.toFixed(4);
+  return [
+    "-v", "error", "-y", ...inputs, "-filter_complex", chains, "-map", "[a]",
+    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-t", t, "-map_metadata", "-1", "-movflags", "+faststart", m.out,
+  ];
+}
+
+/** The inputs and the filter graph shared by the mix and the bed. With the video, it is input 0 and the bed is input 1. */
+function mixGraph(m: MixInput, withVideo: boolean): { inputs: string[]; chains: string } {
+  const t = m.total.toFixed(4);
+  const at = withVideo ? 1 : 0;
+  const inputs: string[] = withVideo ? ["-i", m.video] : [];
+  if (m.bedUrl) inputs.push(...NET_ARGS, ...(m.bedIn ? ["-ss", m.bedIn.toFixed(3)] : []), "-vn", "-i", m.bedUrl);
   else inputs.push("-f", "lavfi", "-t", t, "-i", "anullsrc=r=48000:cl=stereo");
   for (const s of m.sounds) inputs.push("-i", s.path);
-  const voiceIndex = 2 + m.sounds.length;
+  const voiceIndex = at + 1 + m.sounds.length;
   if (m.voiceUrl) inputs.push(...NET_ARGS, "-vn", "-i", m.voiceUrl);
+  const gain = m.bedGainDb ? `,volume=${m.bedGainDb}dB` : "";
   const duck = m.sounds.length > 0 ? `,volume='${duckExpression(m.sounds)}':eval=frame` : "";
+  const fade = m.bedFadeOut && m.bedFadeOut > 0 ? bedFade(m.bedFadeOut, m.total) : "";
   const ducksUnderVoice = !!m.voiceUrl && !!m.bedUrl;
-  const chains = [`[1:a:0]${STEREO},apad=whole_dur=${t}${duck},atrim=0:${t}${ducksUnderVoice ? "[bed0]" : "[bed]"}`];
+  const chains = [`[${at}:a:0]${STEREO}${gain},apad=whole_dur=${t}${duck},atrim=0:${t}${fade}${ducksUnderVoice ? "[bed0]" : "[bed]"}`];
   const labels = ["[bed]"];
   m.sounds.forEach((s, i) => {
     const ms = Math.round(s.start * 1000);
-    chains.push(`[${i + 2}:a:0]${STEREO},adelay=${ms}:all=1,apad=whole_dur=${t}[s${i}]`);
+    chains.push(`[${i + at + 1}:a:0]${STEREO},adelay=${ms}:all=1,apad=whole_dur=${t}[s${i}]`);
     labels.push(`[s${i}]`);
   });
   if (m.voiceUrl) {
@@ -284,10 +330,13 @@ export function mixArgs(m: MixInput): string[] {
     labels.push("[v2]");
     chains.push(`${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:${t}[a]`);
   } else chains.push(labels.length === 1 ? `[bed]anull[a]` : `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.9,atrim=0:${t}[a]`);
-  return [
-    "-v", "error", "-y", ...inputs, "-filter_complex", chains.join(";"), "-map", "0:v:0", "-map", "[a]",
-    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-t", t, "-map_metadata", "-1", m.out,
-  ];
+  return { inputs, chains: chains.join(";") };
+}
+
+/** The bed's closing fade as a filter (with its leading comma): `seconds` long, ending exactly at the end of the cut. */
+function bedFade(seconds: number, total: number): string {
+  const d = Math.min(seconds, total);
+  return `,afade=t=out:st=${(total - d).toFixed(4)}:d=${d.toFixed(4)}`;
 }
 
 /**

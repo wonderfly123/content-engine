@@ -17,19 +17,20 @@ import { uploadClipSchema } from "@/lib/reels/upload-clips";
 import { uploadCaptionSchema, uploadCaptionsStyleSchema } from "@/lib/reels/upload-text";
 import { HOUSE_PALETTE } from "@/lib/reels/text-style";
 import { finishUpload, startUpload } from "@/lib/reels/uploads";
+import { finishedRender } from "@/lib/builder/job-state";
 import { defineTool } from "../registry";
 import type { ToolContext } from "../run-tool";
 
 const UUID = z.string().uuid("That id is not valid. Use the ids start_cut_upload returned.");
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
-const COLORS = HOUSE_PALETTE.colors.map((c) => c.name) as [string, ...string[]];
+export const COLORS = HOUSE_PALETTE.colors.map((c) => c.name) as [string, ...string[]];
 
 /**
  * The suggested opening text, sent as settings instead of burned in (only with `clips`). Loose types here: the checks
  * and their plain refusals are in lib/reels/upload-text.ts.
  */
-const hookInput = {
+export const hookInput = {
   hook: z.string().max(400).optional().describe(
     "Only for a cut sent with `clips`: the suggested opening text, NOT burned into the video. The reviewer sees it pre-selected and can change it; Accept renders it in. " +
       "1 to 120 characters, \n for a line break. Without clips, burn the opening text into the video and leave this out.",
@@ -40,7 +41,7 @@ const hookInput = {
   hook_color: z.enum(COLORS).optional().describe(`The opening text's colour by name: ${COLORS.join(", ")} (default: the brand's text colour, else yellow).`),
   hook_width: z.number().optional().describe("The opening text box's width: the longest line in percent of the video's width, 30 to 95 (default 88). Narrower puts fewer words on each line."),
 };
-const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: { x: number; y: number }; hook_size?: number; hook_color?: string; hook_width?: number }) => ({
+export const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: { x: number; y: number }; hook_size?: number; hook_color?: string; hook_width?: number }) => ({
   hook: args.hook, hook_seconds: args.hook_seconds, hook_pos: args.hook_pos, hook_size: args.hook_size, hook_color: args.hook_color, hook_width: args.hook_width,
 });
 
@@ -61,15 +62,19 @@ export const startCutUpload = defineTool({
     "the person unschedules it in the app first. Declare the file, then upload it yourself: run " +
     "`curl -X PUT --upload-file <path> -H \"Content-Type: video/mp4\" \"<uploadUrl>\"` from the shell (the link works for one hour), " +
     "then call finish_cut_upload with the returned cut_ref. Nothing is visible in the app until finish_cut_upload succeeds. " +
-    "Limits: mp4 only, at most 500 MB and 600 seconds. A cut that is a carousel or single picture post is refused here: pictures go through start_carousel_upload.",
+    "Limits: mp4 only, at most 500 MB and 600 seconds. A cut that is a carousel or single picture post is refused here: pictures go through start_carousel_upload. " +
+    "A cut made with render_preview needs no curl upload at all: pass `from_render` (its render_id, once get_cloud_job says done) and the app copies the rendered video, and its sound bed, into the cut itself; " +
+    "`seconds` and `size_bytes` then come from the render (leave them out) and you go straight to finish_cut_upload. Opening text and captions burned into that render are in the video already: " +
+    "finish it without hook or captions, or render again without them to send them as settings.",
   feature: "reels",
   mode: "write",
   minRole: "editor",
   brandScoped: true,
   input: {
     title: z.string().min(1).max(200).describe("What the reviewer sees as the cut's name."),
-    seconds: z.number().positive().max(600).describe("The video's length in seconds."),
-    size_bytes: z.number().int().positive().describe("The file's exact size in bytes (check with `stat`); the upload is refused if it differs."),
+    seconds: z.number().positive().max(600).optional().describe("The video's length in seconds. Required unless from_render is given."),
+    size_bytes: z.number().int().positive().optional().describe("The file's exact size in bytes (check with `stat`); the upload is refused if it differs. Required unless from_render is given."),
+    from_render: z.string().uuid("from_render must be the render_id render_preview returned.").optional().describe("The render_id of a finished render_preview of this brand's: the app copies its video (and bed) instead of you uploading a file. Leave out seconds, size_bytes and bed."),
     mode: z.enum(["music", "voice"]).describe("`music` for a cut set to music, `voice` for one with a voice-over."),
     job: z.string().max(120).regex(NAME, "job may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The local job folder's name. Same job and cut_id = a new version of the same cut. Default: \"uploads\"."),
     cut_id: z.string().max(120).regex(NAME, "cut_id may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The cut's id in the job's manifest. Default: made from the title (a trailing \" v2\" is ignored)."),
@@ -91,10 +96,18 @@ export const startCutUpload = defineTool({
       ),
   },
   handler: async (args, ctx) => {
-    const r = await startUpload(access(ctx), {
+    const who = access(ctx);
+    const render = args.from_render
+      ? await finishedRender({ ...who, slug: ctx.brand!.slug }, args.from_render)
+      : null;
+    if (render && (args.seconds !== undefined || args.size_bytes !== undefined || args.bed)) throw new AccessError(403, "With from_render, leave out seconds, size_bytes and bed: they come from the render.");
+    const seconds = render?.seconds ?? args.seconds;
+    const sizeBytes = render?.sizeBytes ?? args.size_bytes;
+    if (seconds === undefined || sizeBytes === undefined) throw new AccessError(403, "Pass seconds and size_bytes, or from_render (the render_id of a finished render_preview).");
+    const r = await startUpload(who, {
       title: args.title,
-      seconds: args.seconds,
-      sizeBytes: args.size_bytes,
+      seconds,
+      sizeBytes,
       mode: args.mode,
       job: args.job,
       cutId: args.cut_id,
@@ -102,9 +115,19 @@ export const startCutUpload = defineTool({
       caption: args.caption,
       hookOptions: args.hook_options,
       music: args.music,
-      bed: args.bed ? { sizeBytes: args.bed.size_bytes, contentType: args.bed.content_type } : undefined,
+      bed: render?.bed ? { sizeBytes: render.bed.sizeBytes, contentType: "audio/mp4" } : args.bed ? { sizeBytes: args.bed.size_bytes, contentType: args.bed.content_type } : undefined,
       hook: hookOf(args),
+      ...(render ? { fromRender: { videoKey: render.videoKey, bedKey: render.bed?.key ?? null } } : {}),
     });
+    if (r.copied) {
+      return {
+        cut_ref: r.cutRef,
+        version: r.version,
+        expiresAt: r.expiresAt,
+        copied_from_render: true,
+        next: `The rendered video${render?.bed ? " and its sound bed were" : " was"} copied into the cut: nothing to upload. Call finish_cut_upload with cut_ref${render?.bed ? " and clips (the same shots you rendered, with their library asset_ids)" : ""}.`,
+      };
+    }
     return {
       cut_ref: r.cutRef,
       version: r.version,

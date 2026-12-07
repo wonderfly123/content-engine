@@ -37,11 +37,10 @@ export const NEEDS_BED =
   "as long as the video, and pass it as `bed` to start_cut_upload (then upload it with the second link). Or leave clips out.";
 
 /**
- * The checked shot list for the brand, or the refusal. `seconds` is the uploaded video's declared length; `hasBed`
- * whether a sound bed came with the upload (needed when any shot keeps its own sound: the video's audio already has
- * that sound baked in where the shot used to be).
+ * The checked shot list for the brand, or the refusal, with no length to match (a cloud preview has no declared length:
+ * lib/builder/cloud-jobs.ts). `hasBed`: see checkUploadClips.
  */
-export async function checkUploadClips(scope: { workspaceId: string; brandId: string }, raw: unknown, seconds: number, hasBed = false): Promise<CloudClip[]> {
+export async function checkClipList(scope: { workspaceId: string; brandId: string }, raw: unknown, hasBed = false): Promise<CloudClip[]> {
   const parsed = uploadClipsSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -64,6 +63,16 @@ export async function checkUploadClips(scope: { workspaceId: string; brandId: st
   }
   const problem = cloudClipsProblem(list, found);
   if (problem) throw refuse(problem);
+  return list;
+}
+
+/**
+ * The checked shot list for the brand, or the refusal. `seconds` is the uploaded video's declared length; `hasBed`
+ * whether a sound bed came with the upload (needed when any shot keeps its own sound: the video's audio already has
+ * that sound baked in where the shot used to be).
+ */
+export async function checkUploadClips(scope: { workspaceId: string; brandId: string }, raw: unknown, seconds: number, hasBed = false): Promise<CloudClip[]> {
+  const list = await checkClipList(scope, raw, hasBed);
   if (!timelineMatches(list, seconds)) {
     const total = totalSeconds(list.map(toClip));
     throw refuse(`The clips add up to ${s(total)} but the video is ${s(seconds)} (they may differ by ${s(timelineTolerance(list.length, seconds))}). Send the exact clip list the video was rendered from, or leave clips out.`);

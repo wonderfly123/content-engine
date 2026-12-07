@@ -13,6 +13,10 @@
  *          played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
+ *     Builder jobs (lib/builder/cloud-jobs.ts) carry `owner` (the brand id) and no callbackUrl: nothing is called back,
+ *     the result is polled with getRenderJob (GET <url>/jobs/<jobId>?owner=). A render then may also take audio.in /
+ *     gainDb / fadeOut, a per-clip lut, a `bedOutput` (the cut's sound bed) and a `report` (black/freeze/loudness and
+ *     contact sheets); { kind: "transcribe", jobId, owner, source: { url, in?, dur? } } answers the spoken words.
  *   answers 202 (accepted; a repeated jobId too), 400 (a plain sentence), 401 (wrong secret), 500 (its secret unset)
  *   later: POST callbackUrl, signed (renderSignatureValid below)
  *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor?,
@@ -54,6 +58,18 @@ export function renderTarget(env: Env = process.env): RenderTarget | null {
   return url && secret && url.startsWith("https://") ? { url, secret } : null;
 }
 
+/**
+ * The service builder jobs (lib/builder) go to: its own copy of workers/render (deployed as nekter-render-builder) when
+ * CF_BUILDER_RENDER_URL and CF_BUILDER_RENDER_SECRET are both set, so builders never queue behind or change the
+ * worker the app's Accept uses; otherwise the app's own (renderTarget).
+ */
+export function builderRenderTarget(env: Env = process.env): RenderTarget | null {
+  const url = env.CF_BUILDER_RENDER_URL?.trim();
+  const secret = env.CF_BUILDER_RENDER_SECRET?.trim();
+  if (url && secret && url.startsWith("https://")) return { url, secret };
+  return renderTarget(env);
+}
+
 /** The callback address, or null when it is not https (a container cannot call back to http://localhost). */
 export function renderCallbackUrl(origin?: string | null, env: Env = process.env): string | null {
   const url = `${appUrl(origin, env)}${RENDER_CALLBACK_PATH}`;
@@ -74,6 +90,18 @@ export interface RenderJobClip {
   speed: number;
   cropX: number | null;
   sound: boolean;
+  /** A presigned GET of a .cube grade, applied to this shot after the HDR tonemap and before scale/crop (builder jobs). */
+  lut?: { url: string };
+}
+
+/** What `owner` may be on a builder job (the worker's rule; the app sends the brand id). */
+export const RENDER_OWNER = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** One contact sheet of a builder render's report: frames at `times` (seconds of the cut), `columns` wide, PUT as a JPEG. */
+export interface RenderReportSheet {
+  url: string;
+  times: number[];
+  columns: number;
 }
 
 /**
@@ -105,9 +133,17 @@ export interface RenderJob {
   kind: "render";
   jobId: string;
   clips: RenderJobClip[];
-  audio: { url: string } | null;
+  /** `in`: seconds into the bed file where the cut starts (default 0), `gainDb` -30..6, `fadeOut` 0..5 seconds (builder jobs). */
+  audio: { url: string; in?: number; gainDb?: number; fadeOut?: number } | null;
   output: { url: string; contentType: "video/mp4" };
-  callbackUrl: string;
+  /** Absent only on a builder job (with `owner`): the result is polled instead. */
+  callbackUrl?: string;
+  /** Builder jobs: the brand id. The result can be read only with the same owner. */
+  owner?: string;
+  /** Builder jobs: where to PUT the cut's sound bed as used (music after in/gain/fade, plus the voice-over, no clip sound). */
+  bedOutput?: { url: string; contentType: "audio/mp4" };
+  /** Builder jobs: black/freeze/loudness checks and contact sheets of the finished video. */
+  report?: { sheets: RenderReportSheet[] };
   /** Absent or null: no text. */
   text?: RenderJobText | null;
   /** A presigned link to the voice-over recording, played from 0 over the bed. Absent or null: none. */
@@ -129,10 +165,20 @@ export interface ProxyJob {
   callbackUrl: string;
 }
 
+/** A transcription of audio from a presigned link (builder jobs): the words with their times, relative to `in`. */
+export interface TranscribeJob {
+  kind: "transcribe";
+  jobId: string;
+  owner: string;
+  source: { url: string; in?: number; dur?: number };
+  language?: string;
+  callbackUrl?: string;
+}
+
 export type PostResult = { ok: true } | { ok: false; error: string };
 
 /** Sends one job. Never throws: a refusal or an unreachable container is a plain sentence. */
-export async function postRenderJob(target: RenderTarget, job: RenderJob | ProxyJob): Promise<PostResult> {
+export async function postRenderJob(target: RenderTarget, job: RenderJob | ProxyJob | TranscribeJob): Promise<PostResult> {
   try {
     const res = await fetch(target.url, {
       method: "POST",
@@ -149,6 +195,85 @@ export async function postRenderJob(target: RenderTarget, job: RenderJob | Proxy
     return { ok: false, error: `The render service did not take the job (HTTP ${res.status}). Try again in a moment.` };
   } catch (err) {
     return { ok: false, error: `The render service could not be reached (${(err as Error).name}). Try again in a moment.` };
+  }
+}
+
+// ---- Polling a builder job -------------------------------------------------------------------------------------
+
+const span = z.object({ from: z.number(), to: z.number() });
+const renderReportSchema = z.object({
+  black: z.array(span).default([]),
+  freeze: z.array(span).default([]),
+  lufs: z.number().nullable().default(null),
+  truePeak: z.number().nullable().default(null),
+  sheets: z.number().int().nonnegative().default(0),
+});
+export type RenderReport = z.infer<typeof renderReportSchema>;
+
+const transcriptWordSchema = z.object({ word: z.string(), from: z.number(), to: z.number() });
+const transcriptSegmentSchema = z.object({ from: z.number(), to: z.number(), text: z.string(), words: z.array(transcriptWordSchema).default([]) });
+export type TranscriptSegment = z.infer<typeof transcriptSegmentSchema>;
+
+/** What a builder job concluded with, as the worker stores it (`result`). */
+export const builderResultSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    seconds: z.number().nonnegative(),
+    hasAudio: z.boolean().optional(),
+    meanDb: z.number().nullable().optional(),
+    maxDb: z.number().nullable().optional(),
+    text: z.string(),
+    segments: z.array(transcriptSegmentSchema),
+    computeSeconds: z.number().nonnegative().nullable().optional(),
+  }),
+  z.object({
+    ok: z.literal(true),
+    seconds: z.number().positive(),
+    sizeBytes: z.number().int().positive(),
+    width: z.number().int().positive().nullable().optional(),
+    height: z.number().int().positive().nullable().optional(),
+    computeSeconds: z.number().nonnegative().nullable().optional(),
+    bedSizeBytes: z.number().int().positive().nullable().optional(),
+    luts: z.boolean().optional(),
+    text: z.boolean().optional(),
+    voice: z.boolean().optional(),
+    captions: z.boolean().optional(),
+    report: renderReportSchema.nullable().optional(),
+  }),
+  z.object({ ok: z.literal(false), error: z.string().max(2000).nullable().optional(), computeSeconds: z.number().nonnegative().nullable().optional() }),
+]);
+export type BuilderResult = z.infer<typeof builderResultSchema>;
+
+export type BuilderJobState =
+  | { status: "queued" | "running" }
+  | { status: "done"; result: BuilderResult }
+  | { status: "not_found"; error: string }
+  | { status: "error"; error: string };
+
+const stateSchema = z.object({ state: z.enum(["queued", "running", "done"]), result: z.unknown().optional() });
+
+/**
+ * The state of a builder job: GET <url>/jobs/<jobId>?owner=<owner> with the bearer. Never throws: an unknown, expired or
+ * someone else's job is `not_found`, anything else that goes wrong is `error` with a plain sentence.
+ */
+export async function getRenderJob(target: RenderTarget, jobId: string, owner: string): Promise<BuilderJobState> {
+  if (!RENDER_OWNER.test(owner) || !/^[0-9a-f-]{36}$/i.test(jobId)) return { status: "not_found", error: "No cloud job with that id was found for this brand." };
+  try {
+    const res = await fetch(`${target.url.replace(/\/+$/, "")}/jobs/${jobId}?owner=${encodeURIComponent(owner)}`, {
+      headers: { authorization: `Bearer ${target.secret}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (res.status === 404) return { status: "not_found", error: "No cloud job with that id was found for this brand. Results are kept for 24 hours; start the job again if it is older." };
+    if (res.status === 401) return { status: "error", error: "The render service did not accept this app's key." };
+    if (!res.ok) return { status: "error", error: `The render service did not answer (HTTP ${res.status}). Try again in a moment.` };
+    const state = stateSchema.safeParse(await res.json().catch(() => null));
+    if (!state.success) return { status: "error", error: "The render service answered in a form this app does not understand." };
+    if (state.data.state !== "done") return { status: state.data.state };
+    const result = builderResultSchema.safeParse(state.data.result);
+    if (!result.success) return { status: "error", error: "The render service finished the job but its result was not in a form this app understands." };
+    return { status: "done", result: result.data };
+  } catch (err) {
+    return { status: "error", error: `The render service could not be reached (${(err as Error).name}). Try again in a moment.` };
   }
 }
 

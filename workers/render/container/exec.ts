@@ -10,10 +10,10 @@ export interface RunOptions {
   signal?: AbortSignal;
 }
 
-export function run(cmd: string, args: string[], opts: RunOptions): Promise<{ stdout: string }> {
+export function run(cmd: string, args: string[], opts: RunOptions): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { timeout: Math.max(1000, opts.timeoutMs), maxBuffer: 8 * 1024 * 1024, killSignal: "SIGKILL", signal: opts.signal }, (err, stdout, stderr) => {
-      if (!err) return resolve({ stdout });
+      if (!err) return resolve({ stdout, stderr: String(stderr ?? "") });
       if ((err as { name?: string }).name === "AbortError") return reject(new JobError("The job was stopped."));
       if ((err as { killed?: boolean }).killed) return reject(new JobError("Rendering took too long."));
       const tail = String(stderr ?? "").trim().split("\n").pop() || "unknown error";

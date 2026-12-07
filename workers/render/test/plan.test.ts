@@ -1,7 +1,7 @@
 /** The render service's pure planning: frame counts, crop and tonemap choices, the audio plan, every ffmpeg argument list. */
 import { describe, expect, it } from "vitest";
 import {
-  BT709_TAGS, concatLine, FONT_FILE, duckExpression, finalizeArgs, geometryFilter, hasAudioStream, keepsOwnSound, mergeWindows, mixArgs, NET_ARGS, probeArgs, proxyArgs, readSeconds,
+  bedArgs, BT709_TAGS, concatLine, lutFilter, FONT_FILE, duckExpression, finalizeArgs, geometryFilter, hasAudioStream, keepsOwnSound, mergeWindows, mixArgs, NET_ARGS, probeArgs, proxyArgs, readSeconds,
   shotArgs, shotFrames, shotSoundArgs, sourceInfoOf, timeline, TONEMAP, type SourceInfo,
 } from "../src/plan.ts";
 import type { RenderClip } from "../src/contract.ts";
@@ -373,5 +373,115 @@ describe("proxy arguments", () => {
     const a = proxyArgs(url, { ...landscape, hasAudio: false }, "o.mp4");
     expect(a).toContain("-an");
     expect(a).not.toContain("0:a:0");
+  });
+});
+
+describe("colour LUT on a shot", () => {
+  const lut = "/w/lut1.cube";
+  const vfOf = (over: Partial<Parameters<typeof shotArgs>[0]> = {}) => {
+    const a = shotArgs({ clip: clip(), info: landscape, out: "o", ...over });
+    return a[a.indexOf("-vf") + 1];
+  };
+
+  it("applies lut3d after the scale and crop, through 10-bit RGB, back to limited-range yuv420p, as conform.py does", () => {
+    expect(vfOf({ lutFile: lut })).toBe(
+      `setpts=PTS/1,fps=30,${geometryFilter(null, landscape)},format=gbrp10le,lut3d=file='${lut}',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1,tpad=stop_mode=clone:stop=-1`,
+    );
+  });
+
+  it("replaces the HDR tonemap (the LUT is the conversion from the camera's own encoding)", () => {
+    const vf = vfOf({ lutFile: lut, info: hdrSource });
+    expect(vf).not.toContain("zscale");
+    expect(vf).toContain("lut3d=");
+  });
+
+  it("changes nothing for a shot without one, HDR or not, and keeps the frame count", () => {
+    expect(vfOf()).toBe(`setpts=PTS/1,fps=30,${geometryFilter(null, landscape)},setsar=1,tpad=stop_mode=clone:stop=-1`);
+    expect(vfOf({ info: hdrSource })).toContain(TONEMAP);
+    const a = shotArgs({ clip: clip(), info: landscape, out: "o", lutFile: lut });
+    expect(a).toEqual(expect.arrayContaining(["-frames:v", "90"]));
+    expect(a).toEqual(shotArgs({ clip: clip(), info: landscape, out: "o", lutFile: lut }));
+  });
+
+  it("keeps the opening text after the LUT, so the text is not colour graded", () => {
+    expect(vfOf({ lutFile: lut })).not.toContain("drawtext");
+    expect(vfOf({ lutFile: lut, text: { layout: layoutText({ value: "Hi", seconds: 2, x: 50, y: 40, sizePct: 7, widthPct: 88, color: "#E3A838" }, 5), files: ["/w/text-0.txt"], fontFile: "/f.ttf", shotStart: 0 } })).toMatch(/format=yuv420p,setsar=1,tpad=stop_mode=clone:stop=-1,drawtext/);
+  });
+
+  it("refuses a path with a quote or backslash (it would end the filter's quoting)", () => {
+    expect(() => lutFilter("/w/it's.cube")).toThrow();
+    expect(() => lutFilter("/w/a\\b.cube")).toThrow();
+    expect(lutFilter("/var/folders/x y/lut1.cube")).toContain("lut3d=file='/var/folders/x y/lut1.cube'");
+  });
+});
+
+describe("the bed's start, gain and fade", () => {
+  const graph = (a: string[]) => a[a.indexOf("-filter_complex") + 1];
+  const base = { bedUrl: "https://r2.example.com/music.m4a?sig=1", sounds: [], total: 12, video: "v.mp4", out: "o.mp4" };
+  const STEREO = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
+
+  it("builds the very same arguments when in, gain and fade are absent or zero", () => {
+    const old = mixArgs(base);
+    expect(mixArgs({ ...base, bedIn: 0, bedGainDb: 0, bedFadeOut: 0 })).toEqual(old);
+    expect(mixArgs({ ...base, bedIn: undefined, bedGainDb: undefined, bedFadeOut: undefined })).toEqual(old);
+  });
+
+  it("seeks into the bed file with -ss before its -i, after the network options", () => {
+    const a = mixArgs({ ...base, bedIn: 31.25 });
+    const i = a.indexOf(base.bedUrl);
+    expect(a.slice(i - 4, i)).toEqual(["-ss", "31.250", "-vn", "-i"]);
+    expect(a.indexOf("-ss")).toBeGreaterThan(a.indexOf("-rw_timeout"));
+  });
+
+  it("applies the gain, then pads and trims to the video, then fades out so it ends exactly at the cut's end", () => {
+    const g = graph(mixArgs({ ...base, bedGainDb: -6.5, bedFadeOut: 2 }));
+    expect(g).toBe(`[1:a:0]${STEREO},volume=-6.5dB,apad=whole_dur=12.0000,atrim=0:12.0000,afade=t=out:st=10.0000:d=2.0000[bed];[bed]anull[a]`);
+  });
+
+  it("caps a fade longer than the cut at the cut's length", () => {
+    expect(graph(mixArgs({ ...base, total: 1.5, bedFadeOut: 5 }))).toContain("afade=t=out:st=0.0000:d=1.5000");
+  });
+
+  it("fades the bed before it is ducked under a voice-over", () => {
+    const g = graph(mixArgs({ ...base, voiceUrl: "https://r2.example.com/v.webm", bedFadeOut: 1 }));
+    expect(g).toContain("atrim=0:12.0000,afade=t=out:st=11.0000:d=1.0000[bed0]");
+    expect(g).toContain("[bed0][v1]sidechaincompress");
+  });
+});
+
+describe("bedArgs: the sound bed as its own file", () => {
+  const graph = (a: string[]) => a[a.indexOf("-filter_complex") + 1];
+  const base = { bedUrl: "https://r2.example.com/music.m4a?sig=1", sounds: [{ path: "/w/snd001.wav", start: 1, seconds: 2 }], total: 12, video: "v.mp4", out: "/w/bed.m4a" };
+
+  it("is the bed alone (input 0, no video, no shot's own sound) as AAC 48 kHz stereo m4a with the cut's length", () => {
+    const a = bedArgs({ ...base, bedIn: 20, bedGainDb: -3, bedFadeOut: 2 });
+    expect(a).not.toContain("v.mp4");
+    expect(a).not.toContain("/w/snd001.wav");
+    expect(a.filter((x) => x === "-i")).toHaveLength(1);
+    expect(a).toEqual(expect.arrayContaining(["-ss", "20.000", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", "12.0000", "-map", "[a]", "-movflags", "+faststart"]));
+    expect(a).not.toContain("0:v:0");
+    expect(a[a.length - 1]).toBe("/w/bed.m4a");
+    expect(graph(a)).toBe("[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=-3dB,apad=whole_dur=12.0000,atrim=0:12.0000,afade=t=out:st=10.0000:d=2.0000[bed];[bed]anull[a]");
+  });
+
+  it("mixes in the processed voice-over, with the bed ducked under it, and nothing else", () => {
+    const g = graph(bedArgs({ ...base, voiceUrl: "https://r2.example.com/v.webm" }));
+    expect(g).toContain("[1:a:0]highpass=f=90,loudnorm=I=-15:TP=-1.5:LRA=11");
+    expect(g).toContain("[bed0][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500[bed]");
+    expect(g).toContain("[bed][v2]amix=inputs=2");
+    expect(g).not.toContain("adelay");
+  });
+
+  it("is silence with neither a bed nor a voice-over", () => {
+    const a = bedArgs({ ...base, bedUrl: null });
+    expect(a).toEqual(expect.arrayContaining(["-f", "lavfi", "anullsrc=r=48000:cl=stereo"]));
+    expect(graph(a)).toContain("[0:a:0]");
+  });
+
+  it("leaves the cut's own mix as it was (the video is input 0, the bed input 1, the shot sounds after)", () => {
+    const a = mixArgs({ ...base, bedUrl: base.bedUrl });
+    expect(graph(a)).toContain("[1:a:0]aresample");
+    expect(graph(a)).toContain("[2:a:0]aresample");
+    expect(a).toEqual(expect.arrayContaining(["-map", "0:v:0", "-c:v", "copy"]));
   });
 });

@@ -76,6 +76,10 @@ export const routes: RouteAttack[] = [
   },
   { route: "app/api/brands/[id]/editor-style/route.ts", method: "POST", name: "reset a section", build: (victim) => ({ ...brandParam(victim), body: { action: "reset", section: "never" } }) },
   { route: "app/api/brands/[id]/editor-style/history/route.ts", method: "GET", build: (victim) => ({ ...brandParam(victim), query: { section: "never" } }) },
+
+  // ---- the brand's default text colour (Settings > Editor style) -----------
+  { route: "app/api/brands/[id]/text-color/route.ts", method: "GET", build: brandParam },
+  { route: "app/api/brands/[id]/text-color/route.ts", method: "PATCH", name: "change the colour", build: (victim) => ({ ...brandParam(victim), body: { color: "white" } }) },
   {
     route: "app/api/brands/[id]/editor-style/suggestions/route.ts",
     method: "POST",

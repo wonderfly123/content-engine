@@ -254,3 +254,40 @@ export function isWebCopyKey(key: unknown, input: { workspaceId: string; assetId
 
 /** Where an asset's contact sheet (the tagging picture, up to 1280px) and thumbnail live: ws/<workspace>/frames/<asset>-sheet.jpg. */
 export const frameKey = (workspaceId: string, assetId: string, which: "sheet" | "thumb") => `ws/${workspaceId.toLowerCase()}/frames/${assetId.toLowerCase()}-${which}.jpg`;
+
+// ---- Builder jobs (lib/builder): cloud renders and uploads for a teammate's local Claude Code ----------------------
+
+/** What a builder's job folder or uploaded audio file is named: derived here from ids the server checked. */
+const AUDIO_EXT = { "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" } as const;
+export type BuilderAudioType = keyof typeof AUDIO_EXT;
+export const BUILDER_AUDIO_TYPES = Object.keys(AUDIO_EXT) as [BuilderAudioType, ...BuilderAudioType[]];
+
+function checkIds(ids: ReadonlyArray<readonly [string, unknown]>): void {
+  for (const [label, value] of ids) if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+}
+
+/** `builder/<workspaceId>/<brandId>/`: everything a brand's builders put in storage, so a prefix check is a brand check. */
+export function buildBuilderBrandPrefix({ workspaceId, brandId }: { workspaceId: string; brandId: string }): string {
+  checkIds([["workspace", workspaceId], ["brand", brandId]]);
+  return `builder/${workspaceId.toLowerCase()}/${brandId.toLowerCase()}/`;
+}
+
+/** One file of a builder job: `builder/<workspaceId>/<brandId>/<jobId>/<video.mp4|bed.m4a|sheet-NN.jpg|meta.json>`. */
+export function buildBuilderJobKey(input: { workspaceId: string; brandId: string; jobId: string; file: string }): string {
+  checkIds([["job", input.jobId]]);
+  if (!/^(video\.mp4|bed\.m4a|meta\.json|sheet-\d{2}\.jpg)$/.test(input.file)) throw new InvalidMediaKeyError("Invalid builder file name.");
+  return `${buildBuilderBrandPrefix(input)}${input.jobId.toLowerCase()}/${input.file}`;
+}
+
+/** An audio file a builder uploaded (music track or voice-over): `builder/<workspaceId>/<brandId>/audio/<audioId>.<m4a|mp3|wav>`. */
+export function buildBuilderAudioKey(input: { workspaceId: string; brandId: string; audioId: string; contentType: BuilderAudioType }): string {
+  checkIds([["audio", input.audioId]]);
+  const ext = Object.hasOwn(AUDIO_EXT, input.contentType) ? AUDIO_EXT[input.contentType] : undefined;
+  if (!ext) throw new InvalidMediaKeyError("Invalid audio type.");
+  return `${buildBuilderBrandPrefix(input)}audio/${input.audioId.toLowerCase()}.${ext}`;
+}
+
+/** The audio keys an audio id may be stored under in this brand's prefix (the type is not part of the id), most likely first. */
+export function builderAudioKeyCandidates(input: { workspaceId: string; brandId: string; audioId: string }): string[] {
+  return BUILDER_AUDIO_TYPES.map((contentType) => buildBuilderAudioKey({ ...input, contentType }));
+}

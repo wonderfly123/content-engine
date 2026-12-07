@@ -60,6 +60,22 @@ async function withEpidemic<T>(
 
 const curlLine = (file: string, url: string) => `curl -fsSL -o "music/${file}" "${url}"`;
 
+/** One track and its signed download link, from the client: what get_music_download and a cloud render both need. */
+async function lookupDownload(client: ReturnType<MusicDeps["clientFor"]>, recordingId: string) {
+  const id = recordingId.toLowerCase();
+  const track: Track | null = await client.lookup(id);
+  if (!track) throw new EpidemicError("Epidemic Sound has no track with that id. Use an id from search_music.");
+  const downloadUrl = await client.downloadUrl(id);
+  return { id, track, downloadUrl, file: trackFilename(track.title, id) };
+}
+
+/**
+ * A download link for a track, through the same path as get_music_download: the brand's workspace's key, and one slot of
+ * the caller's daily music downloads. For a cloud render, which fetches the track itself (lib/mcp/tools/cloud-build.ts).
+ */
+export const musicDownloadLink = (ctx: ToolContext, recordingId: string, deps: MusicDeps = realMusicDeps) =>
+  withEpidemic(deps, ctx, "music_download", "music downloads", async (client, left) => ({ ...(await lookupDownload(client, recordingId)), left }));
+
 export function createMusicTools(deps: MusicDeps = realMusicDeps) {
   const searchMusic = defineTool({
     name: "search_music",
@@ -95,11 +111,7 @@ export function createMusicTools(deps: MusicDeps = realMusicDeps) {
     input: { recording_id: recordingIdSchema.describe("A track's id from search_music.") },
     handler: (args, ctx) =>
       withEpidemic(deps, ctx, "music_download", "music downloads", async (client, left) => {
-        const id = args.recording_id.toLowerCase();
-        const track: Track | null = await client.lookup(id);
-        if (!track) throw new EpidemicError("Epidemic Sound has no track with that id. Use an id from search_music.");
-        const downloadUrl = await client.downloadUrl(id);
-        const file = trackFilename(track.title, id);
+        const { id, track, downloadUrl, file } = await lookupDownload(client, args.recording_id);
         return {
           file,
           downloadUrl,
