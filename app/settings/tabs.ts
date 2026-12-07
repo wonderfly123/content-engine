@@ -8,7 +8,7 @@ export interface SettingsTabContext {
   hasBrand: boolean;
   /** Brand admin or above in the active brand's organization (Music and Storage). */
   brandAdmin: boolean;
-  /** Organization admin in the caller's own organization (Team). */
+  /** Organization admin in the caller's own organization: the whole Organization group (Team and AI keys) is theirs. */
   organizationAdmin: boolean;
 }
 
@@ -16,8 +16,7 @@ export interface SettingsTabContext {
 const OLD_INTEGRATIONS = ["integrations", "app", "connections", "channels"];
 
 function available(tab: string, ctx: SettingsTabContext): tab is SettingsTab {
-  if (tab === "ai-keys") return true;
-  if (tab === "team") return ctx.organizationAdmin;
+  if ((ORGANIZATION_TABS as readonly string[]).includes(tab)) return ctx.organizationAdmin;
   if (!(BRAND_TABS as readonly string[]).includes(tab)) return false;
   if (!ctx.hasBrand) return false;
   if (tab === "music" || tab === "storage") return ctx.brandAdmin;
@@ -33,5 +32,6 @@ export function resolveSettingsTab(requested: string | undefined, ctx: SettingsT
   if (tab && OLD_INTEGRATIONS.includes(tab)) tab = ctx.hasBrand ? "social-accounts" : "ai-keys";
   else if (tab === "people") tab = "team";
   if (tab && available(tab, ctx)) return tab;
-  return ctx.hasBrand ? "persona" : "ai-keys";
+  if (ctx.hasBrand) return "persona";
+  return ctx.organizationAdmin ? "ai-keys" : "persona";
 }

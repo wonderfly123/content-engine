@@ -29,6 +29,11 @@ import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
 import { resolveSettingsTab } from "./tabs";
+import { cn } from "@/lib/utils";
+
+const listClass = "h-auto w-full items-stretch gap-0.5 rounded-none bg-transparent p-0";
+const triggerClass =
+  "h-auto min-h-9 flex-none justify-start px-2 py-2 text-left data-[state=active]:bg-muted data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted";
 
 export const dynamic = "force-dynamic";
 
@@ -93,13 +98,12 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   const defaultTab = resolveSettingsTab(sp.tab, { hasBrand: Boolean(activeBrand), brandAdmin, organizationAdmin: homeOwner });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Settings</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Brand settings follow the brand switcher and apply to <strong>{activeBrand?.name ?? "no brand"}</strong>.
-            Organization settings apply to every brand{organizationName ? <> in <strong>{organizationName}</strong></> : null}.
+            Brand settings follow the brand switcher; organization settings apply to every brand.
           </p>
         </div>
       </div>
@@ -121,35 +125,36 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           </CardHeader>
         </Card>
       )}
-      <Tabs defaultValue={defaultTab}>
-        <div className="space-y-3">
+      <Tabs defaultValue={defaultTab} orientation="vertical" className="flex-col gap-6 md:flex-row md:items-start">
+        <nav aria-label="Settings" className="w-full shrink-0 space-y-5 md:sticky md:top-4 md:w-52">
+          {homeOwner && (
+            <div>
+              <p className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Organization</p>
+              {organizationName && <p className="mb-1 truncate px-2 text-sm text-muted-foreground/80">{organizationName}</p>}
+              <TabsList className={cn(listClass, !organizationName && "mt-1")}>
+                <TabsTrigger className={triggerClass} value="team">Team</TabsTrigger>
+                <TabsTrigger className={triggerClass} value="ai-keys">AI keys</TabsTrigger>
+              </TabsList>
+            </div>
+          )}
           <div>
-            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Brand{activeBrand ? `: ${activeBrand.name}` : ""}
-            </p>
-            <TabsList className="flex h-auto flex-wrap justify-start">
-              <TabsTrigger value="persona" disabled={!activeBrand}>
+            <p className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Brand</p>
+            <p className="mb-1 truncate px-2 text-sm text-muted-foreground/80">{activeBrand?.name ?? "No brand selected"}</p>
+            <TabsList className={listClass}>
+              <TabsTrigger className={triggerClass} value="persona" disabled={!activeBrand}>
                 Persona &amp; Voice
               </TabsTrigger>
-              <TabsTrigger value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
-              <TabsTrigger value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
-              {brandAdmin && <TabsTrigger value="music">Music</TabsTrigger>}
-              {brandAdmin && <TabsTrigger value="storage">Storage</TabsTrigger>}
-              <TabsTrigger value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
-              <TabsTrigger value="social-accounts" disabled={!activeBrand}>Social accounts</TabsTrigger>
+              <TabsTrigger className={triggerClass} value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
+              <TabsTrigger className={triggerClass} value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
+              {brandAdmin && <TabsTrigger className={triggerClass} value="music">Music</TabsTrigger>}
+              {brandAdmin && <TabsTrigger className={triggerClass} value="storage">Storage</TabsTrigger>}
+              <TabsTrigger className={triggerClass} value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
+              <TabsTrigger className={triggerClass} value="social-accounts" disabled={!activeBrand}>Social accounts</TabsTrigger>
             </TabsList>
           </div>
-          <div>
-            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Organization{organizationName ? `: ${organizationName}` : ""}
-            </p>
-            <TabsList className="flex h-auto flex-wrap justify-start">
-              {homeOwner && <TabsTrigger value="team">Team</TabsTrigger>}
-              <TabsTrigger value="ai-keys">AI keys</TabsTrigger>
-            </TabsList>
-          </div>
-        </div>
+        </nav>
 
+        <div className="min-w-0 flex-1">
         <TabsContent value="team" className="pt-4">
           {homeOwner ? <PeopleSettings /> : organizationAdminOnly}
         </TabsContent>
@@ -221,6 +226,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             <p className="text-sm text-muted-foreground">Sign in to manage connections.</p>
           )}
         </TabsContent>
+        </div>
       </Tabs>
     </div>
   );
