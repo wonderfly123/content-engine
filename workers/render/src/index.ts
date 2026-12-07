@@ -178,7 +178,16 @@ export class RenderRunner extends DurableObject<Env> {
     const key = `job:${String(Date.now()).padStart(15, "0")}:${job.jobId}`;
     const entry: Entry = { job, stage: "submit", attempts: 0, callbackAttempts: 0, pollFails: 0, busyWaits: 0, startWaits: 0, notBefore: 0 };
     await this.ctx.storage.put({ [key]: entry, [idKey]: key });
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now());
+    await this.wakeNow();
+  }
+
+  /**
+   * Makes sure the alarm runs now. An alarm already set may be far away (the purge of a stored result is 24 hours out),
+   * so a new or overdue job pulls it forward instead of waiting for it.
+   */
+  private async wakeNow(): Promise<void> {
+    const at = await this.ctx.storage.getAlarm();
+    if (at === null || at > Date.now() + POLL_MS) await this.ctx.storage.setAlarm(Date.now());
   }
 
   /** Where a builder-mode job stands, for its owner: null when it is unknown, expired or someone else's. */
@@ -189,6 +198,8 @@ export class RenderRunner extends DurableObject<Env> {
     const entry = key ? await this.ctx.storage.get<Entry>(key) : undefined;
     if (!entry || entry.job.owner !== owner) return null;
     if (entry.stage === "callback" && entry.result) return { state: "done", result: entry.result };
+    // A job that is due but whose alarm is far away (set by an older runner) is picked up now.
+    if (entry.notBefore <= Date.now()) await this.wakeNow();
     return { state: entry.stage === "poll" ? "running" : "queued" };
   }
 
