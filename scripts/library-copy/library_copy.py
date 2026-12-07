@@ -12,8 +12,8 @@ sizes, checks). Reads the source only; never touches the original.
 
 Rules (see workers/optimize/target.py for the app's upload rules this follows or departs from):
   vertical -> 1080 wide (1080x1920), horizontal -> fit inside 3840x2160, never upscale; original frame rate and
-  timestamps; H.264 high, 8-bit yuv420p, SDR bt709 tv range; HDR (HLG/PQ/bt2020) tonemapped with the render worker's
-  chain; Nikon N-Log / DJI D-Log M graded (grade_approved.py by default, grade.py with --grade rebuilt); AAC stereo audio (copied if already AAC
+  timestamps; H.264 high, 8-bit yuv420p, SDR bt709 tv range; HDR (HLG/PQ/bt2020) converted with Apple's own tone
+  mapping on a Mac (apple_sdr/, hdr_route "apple" in the sidecar), else with the render worker's chain; Nikon N-Log / DJI D-Log M graded (grade_approved.py by default, grade.py with --grade rebuilt); AAC stereo audio (copied if already AAC
   stereo, else AAC 192k); upright, no rotation flag; creation date kept; location, make and model dropped; +faststart.
   "Keep as is": short side <= 1080, SDR 8-bit H.264/HEVC <= 20 Mbps, and a 4-second trial encode predicts < 30% saving.
 """
@@ -26,6 +26,8 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -43,6 +45,11 @@ AUDIO_BITRATE = "192k"
 KEEP_MIN_SAVING = 0.30
 KEEP_MAX_BITRATE = 20_000_000
 TONEMAP = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+# HDR on a Mac: Apple's own tone mapping (apple_sdr/apple_sdr.swift, AVFoundation) gives SDR frames in BT.2020 primaries;
+# this turns them into BT.709. Used instead of TONEMAP, which comes out redder and more saturated than the iPhone shows.
+APPLE_SDR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apple_sdr")
+APPLE_TO_709 = "colorspace=all=bt709:iall=bt2020:itrc=bt709:irange=tv:range=tv:fast=0:format=yuv420p"
+_apple_build_lock = threading.Lock()
 BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 # Normal range of a finished-looking clip, from the iPhone references and graded samples (8-bit signalstats averages).
 YAVG_RANGE = (45.0, 175.0)
@@ -199,6 +206,75 @@ def encode_cmd(src: str, dst: str, s: Dict[str, Any], vf: str, crf: int, preset:
     return cmd + audio_args(s) + ["-movflags", "+faststart+use_metadata_tags", "-f", "mp4", dst]
 
 
+# Apple route for HDR: apple_sdr renders the frames (Apple's tone mapping, rotation and shrink), ffmpeg converts the
+# primaries to BT.709 and encodes with the same x264 settings; the audio comes straight from the source (second input).
+
+def apple_sdr_bin() -> Optional[str]:
+    """Path of the apple_sdr tool, built with swiftc when missing or older than its source. None off a Mac."""
+    if sys.platform != "darwin":
+        return None
+    src, exe = os.path.join(APPLE_SDR_DIR, "apple_sdr.swift"), os.path.join(APPLE_SDR_DIR, "apple_sdr")
+    with _apple_build_lock:
+        if os.path.isfile(exe) and os.path.getmtime(exe) >= os.path.getmtime(src):
+            return exe
+        tmp = exe + f".build{os.getpid()}"
+        r = run(["swiftc", "-O", "-o", tmp, src])
+        if r.returncode != 0 or not os.path.isfile(tmp):
+            return None
+        os.replace(tmp, exe)
+        return exe
+
+
+def frame_timing(src: str) -> Dict[str, Any]:
+    """Exact average rate (a fraction), frame count, and how far the frame times stray from that constant grid (in frames)."""
+    st = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate",
+                         "-of", "json", src], check=True).stdout)["streams"][0]
+    pts = sorted(float(x) for x in run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                                        "-of", "csv=p=0", src], check=True).stdout.split() if x not in ("", "N/A"))
+    rate_s = st["avg_frame_rate"] if rate(st.get("avg_frame_rate")) else st["r_frame_rate"]
+    r = rate(rate_s) or 30.0
+    dev = max((abs(t - (pts[0] + i / r)) * r for i, t in enumerate(pts)), default=0.0)
+    return {"rate": rate_s, "frames": len(pts), "max_offset_frames": round(dev, 3)}
+
+
+def encode_apple(src: str, dst: str, s: Dict[str, Any], size: List[int], crf: int, preset: str, seconds: float, timing: Dict[str, Any],
+                 exe: str) -> Dict[str, Any]:
+    """Encode the copy from apple_sdr frames. Frames keep the source's own times when they sit on a constant grid (as iPhone
+    clips do, within a tenth of a frame), so the raw pipe at the exact average rate reproduces them; a clip whose frame
+    times stray more than half a frame is rendered by Apple on that constant grid instead (same duration and sync)."""
+    w, h = size
+    vfr = timing["max_offset_frames"] > 0.5
+    tool = [exe, src, str(w), str(h)] + (["--seconds", f"{seconds:.3f}"] if seconds else []) + (["--cfr", timing["rate"]] if vfr else [])
+    gop = max(1, int(round((s["fps"] or 30) * 2)))
+    cmd = ["ffmpeg", "-hide_banner", "-y", "-loglevel", "error",
+           "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", f"{w}x{h}", "-framerate", timing["rate"], "-i", "pipe:0"]
+    cmd += (["-t", f"{seconds:.3f}"] if seconds else []) + ["-i", src]
+    vf = f"{APPLE_TO_709},setsar=1"
+    cmd += ["-map", "0:v:0", "-map", "1:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-vf", vf, "-fps_mode", "passthrough",
+            "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-profile:v", "high", "-pix_fmt", "yuv420p", "-g", str(gop), *BT709]
+    if s["creation_time"]:
+        cmd += ["-metadata", f"creation_time={s['creation_time']}"]
+    if s["apple_creationdate"]:
+        cmd += ["-metadata", f"com.apple.quicktime.creationdate={s['apple_creationdate']}"]
+    cmd += audio_args(s) + ["-movflags", "+faststart+use_metadata_tags", "-f", "mp4", dst]
+    with tempfile.TemporaryFile() as terr:
+        p = subprocess.Popen(tool, stdout=subprocess.PIPE, stderr=terr)
+        r = subprocess.run(cmd, stdin=p.stdout, capture_output=True, text=True)
+        p.stdout.close()
+        p.wait()
+        terr.seek(0)
+        tool_err = terr.read().decode(errors="replace").strip()
+    frames = next((int(l.split()[1]) for l in tool_err.splitlines() if l.startswith("apple_sdr:") and l.endswith(" frames")), None)
+    info = {"tool": " ".join(["apple_sdr"] + tool[2:]), "filter": vf, "rate": timing["rate"], "timing": "constant grid (Apple)" if vfr
+            else "source frame times", "source_max_offset_frames": timing["max_offset_frames"], "frames_in": timing["frames"],
+            "frames_out": frames}
+    if p.returncode != 0 or r.returncode != 0:
+        info["error"] = (tool_err[-300:] + " | " + r.stderr[-300:]).strip(" |")
+    elif not seconds and not vfr and frames != timing["frames"]:
+        info["error"] = f"frame count {frames} != source {timing['frames']}"
+    return info
+
+
 # ---- checks ----------------------------------------------------------------------------------------------------------
 
 def detect_events(path: str, seconds: float = 0) -> Dict[str, List[str]]:
@@ -290,6 +366,9 @@ def make_copy(src: str, out_dir: str, name: str, camera: str = "auto", crf: int 
     vf_vt = video_filter_vt(s, size, cam["camera"], cube) if route != "cpu" and vt_eligible(s) else None
     if vf_vt:
         side["settings"]["filter_videotoolbox"] = vf_vt
+    apple_exe = apple_sdr_bin() if is_hdr(s) and os.environ.get("LIBRARY_COPY_HDR", "apple") == "apple" else None
+    if apple_exe:
+        why[1] = "HDR: Apple tone mapping (apple_sdr, AVFoundation), BT.2020 -> BT.709 primaries"
     # Keep-as-is test
     small = min(s["width"], s["height"]) <= 1080 and not is_hdr(s) and s["codec"] in ("h264", "hevc") and s["bit_rate"] <= KEEP_MAX_BITRATE and not cam["camera"]
     if small:
@@ -307,7 +386,20 @@ def make_copy(src: str, out_dir: str, name: str, camera: str = "auto", crf: int 
             return side
     t0 = time.time()
     used, fallback, checks = "cpu", None, None
-    if vf_vt:
+    if apple_exe:
+        info = encode_apple(src, dst, s, size, crf, preset, seconds, frame_timing(src), apple_exe)
+        side["settings"]["apple"] = info
+        if "error" in info:
+            side["hdr_fallback"] = "apple route failed: " + info["error"]
+        else:
+            used = "apple"
+            if do_checks:
+                checks = check(src, dst, s, seconds)
+                bad = [k for k in ("duration_ok", "fps_ok", "audio_ok", "upright_ok", "color_ok") if not checks[k]]
+                if bad:
+                    used, checks = "cpu", None
+                    side["hdr_fallback"] = "apple output failed " + ",".join(bad)
+    if vf_vt and used == "cpu":
         r = run(encode_cmd(src, dst, s, vf_vt, crf, preset, seconds=seconds, route="videotoolbox"))
         if r.returncode == 0:
             used = "videotoolbox"
@@ -331,9 +423,11 @@ def make_copy(src: str, out_dir: str, name: str, camera: str = "auto", crf: int 
                 saving=round(1 - os.path.getsize(dst) / src_bytes, 3))
     if fallback:
         side["route_fallback"] = fallback
+    if is_hdr(s):
+        side["hdr_route"] = "apple" if used == "apple" else "ffmpeg-tonemap"
     if do_checks:
         side["checks"] = checks or check(src, dst, s, seconds)
-    if do_vmaf:
+    if do_vmaf and used != "apple":  # the reference is the ffmpeg filter chain, which the Apple route does not use
         side["quality"] = vmaf(dst, src, s, vf, seconds, out_dir)
     json.dump(side, open(os.path.join(out_dir, name + ".json"), "w"), indent=1)
     return side
