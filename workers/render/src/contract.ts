@@ -1,7 +1,7 @@
 /**
  * The contract of the render service, shared by the Worker (src/index.ts) and the container (container/*.ts):
- * the two job kinds with their strict validation, the bearer check, the callback body and its signature, and
- * the retry and pool helpers. No Cloudflare or Node imports, so vitest runs it as is (test/*.test.ts) and the
+ * the job kinds with their strict validation, the bearer check, the callback body and its signature, and
+ * the retry and pool helpers (src/runtime.ts). No Cloudflare or Node imports, so vitest runs it as is (test/*.test.ts) and the
  * container runs it with Node's type stripping (erasable TypeScript only: no enums, no parameter properties).
  *
  * Nothing in this file knows which app calls it. Copying the service into another app changes names only
@@ -13,11 +13,12 @@ import { cleanReport, validReport, type RenderReport, type ReportResult } from "
 import {
   CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_DEFAULT_WIDTH_PCT, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PCT, TEXT_MIN_SIZE_PCT, TEXT_MIN_WIDTH_PCT,
 } from "./text.ts";
+import { validCache, validCacheVersion, validGrade, type GradeJob, type GradeResult, type RenderPhases, type ShotCache, type ShotCounts } from "./shot-cache.ts";
 import { validTranscribe, type TranscribeSource, type TranscriptSegment } from "./transcribe.ts";
 import { validPictures, type PicturesJob, type PicturesResult } from "./pictures.ts";
 import { validPrepare, type PrepareJob } from "./prepare.ts";
 
-export type { PicturesJob, PicturesResult, PrepareJob };
+export type { GradeJob, GradeResult, PicturesJob, PicturesResult, PrepareJob };
 
 export { validUrl, MAX_URL_CHARS, type ValidateOptions };
 
@@ -38,6 +39,8 @@ export interface RenderClip {
   sound: boolean;
   /** A colour LUT for this shot: presigned GET of a .cube, applied with lut3d (absent = none). */
   lut?: { url: string };
+  /** Builder jobs: presigned links of this shot's clean graded segment in the shot cache (src/shot-cache.ts). */
+  cache?: ShotCache;
 }
 
 export interface Output {
@@ -125,6 +128,8 @@ export interface RenderJob {
   bedOutput?: BedOutput;
   /** Also measure the finished file and upload frame sheets. */
   report?: RenderReport;
+  /** Builder jobs: the shot cache's version the app keyed `clips[].cache` with; another than this worker's means no cache. */
+  cacheVersion?: number;
 }
 
 export interface ProxyJob {
@@ -146,7 +151,7 @@ export interface TranscribeJob {
   owner?: string;
 }
 
-export type Job = RenderJob | ProxyJob | TranscribeJob | PicturesJob | PrepareJob;
+export type Job = RenderJob | ProxyJob | TranscribeJob | PicturesJob | PrepareJob | GradeJob;
 
 export const MAX_CLIPS = 200;
 /** 200 clips with 4 KiB links is about 850 KB, inside a Durable Object's 2 MB value limit. */
@@ -174,7 +179,7 @@ function validOutput(v: unknown, opts: ValidateOptions): Output | null {
   return url ? { url, contentType: "video/mp4" } : null;
 }
 
-function validClip(v: unknown, n: number, opts: ValidateOptions): { clip: RenderClip } | { error: string } {
+function validClip(v: unknown, n: number, opts: ValidateOptions, builder: boolean): { clip: RenderClip } | { error: string } {
   const at = `Clip ${n}`;
   if (!isRecord(v)) return { error: `${at} must be an object.` };
   const url = validUrl(v.url, opts);
@@ -192,6 +197,10 @@ function validClip(v: unknown, n: number, opts: ValidateOptions): { clip: Render
     if (!lutUrl) return { error: `${at} needs "lut.url" as an https link, or "lut" null.` };
     clip.lut = { url: lutUrl };
   }
+  const cache = validCache(v.cache, at, opts);
+  if ("error" in cache) return cache;
+  if (cache.cache && !builder) return { error: `${at}: "cache" is only for builder jobs (with "owner").` };
+  if (cache.cache) clip.cache = cache.cache;
   return { clip };
 }
 
@@ -309,6 +318,10 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if ("error" in p) return bad(p.error);
     return { ok: true, job: { kind: "prepare", jobId, ...p, ...who } };
   }
+  if (raw.kind === "grade") {
+    const g = validGrade(raw, owner, callbackUrl, (c, n) => validClip(c, n, opts, true));
+    return "error" in g ? bad(g.error) : { ok: true, job: { jobId, ...g } };
+  }
   const output = validOutput(raw.output, opts);
   if (!output) return bad('"output" needs an https "url" and "contentType" video/mp4.');
 
@@ -323,7 +336,7 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
   const clips: RenderClip[] = [];
   let frames = 0;
   for (let i = 0; i < raw.clips.length; i++) {
-    const c = validClip(raw.clips[i], i + 1, opts);
+    const c = validClip(raw.clips[i], i + 1, opts, owner !== undefined);
     if ("error" in c) return bad(c.error);
     frames += shotFrames(c.clip.dur, c.clip.speed);
     clips.push(c.clip);
@@ -349,7 +362,16 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if ("error" in r) return bad(r.error);
     report = r.report;
   }
-  return { ok: true, job: { kind: "render", jobId, clips, audio: audio.audio, text: text.text, voice, captions: captions.captions, output, ...who, ...bedOutput, ...(report ? { report } : {}) } };
+  let cacheVersion: number | undefined;
+  if (raw.cacheVersion !== undefined && raw.cacheVersion !== null) {
+    if (!owner) return bad('"cacheVersion" is only for builder jobs (with "owner").');
+    if (!validCacheVersion(raw.cacheVersion)) return bad('"cacheVersion" must be a whole number from 1.');
+    cacheVersion = raw.cacheVersion;
+  }
+  return {
+    ok: true,
+    job: { kind: "render", jobId, clips, audio: audio.audio, text: text.text, voice, captions: captions.captions, output, ...who, ...bedOutput, ...(report ? { report } : {}), ...(cacheVersion !== undefined ? { cacheVersion } : {}) },
+  };
 }
 
 // ---- secrets -------------------------------------------------------------------------------------------------
@@ -393,6 +415,9 @@ export type JobResult =
       luts?: boolean;
       /** Render jobs: what the quality report found (when the job asked for one). */
       report?: ReportResult;
+      /** Render jobs: seconds per phase, and where the shots came from. Stored for builders; never in a callback body. */
+      phases?: RenderPhases;
+      shots?: ShotCounts;
     }
   | { ok: false; error: string };
 
@@ -416,7 +441,7 @@ export interface TranscribeResult {
 }
 
 /** Everything a job can end with. */
-export type AnyResult = JobResult | TranscribeResult | PicturesResult;
+export type AnyResult = JobResult | TranscribeResult | PicturesResult | GradeResult;
 
 /** A pixel size: a whole number from 1 to 32768. */
 export const validPixels = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 32768;
@@ -431,6 +456,7 @@ export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: AnyResult
       text: result.text ?? "", segments: result.segments ?? [], computeSeconds: result.computeSeconds,
     });
   }
+  if ("graded" in result) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: true, graded: result.graded, cached: result.cached, failed: result.failed, computeSeconds: result.computeSeconds });
   const base = {
     jobId: job.jobId, kind: job.kind, ok: true,
     seconds: result.seconds, sizeBytes: result.sizeBytes, width: result.width, height: result.height, computeSeconds: result.computeSeconds,

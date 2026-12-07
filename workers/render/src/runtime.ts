@@ -48,6 +48,14 @@ export function runnerName(jobId: string, size: number): string {
   return `runner-${h % n}`;
 }
 
+/** The other runners a job could be on under any pool size from 1 to 32, each once, smallest pool first. */
+export function formerRunners(jobId: string, home: string): string[] {
+  const names = new Set<string>();
+  for (let size = 1; size <= 32; size++) names.add(runnerName(jobId, size));
+  names.delete(home);
+  return [...names];
+}
+
 export const INSTANCE_TYPES = ["lite", "standard-1", "standard-2", "standard-3", "standard-4"] as const;
 export type InstanceType = (typeof INSTANCE_TYPES)[number];
 

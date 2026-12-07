@@ -183,11 +183,27 @@ export interface ShotInput {
 export function shotArgs({ clip, info, out, keyframesOnly = Math.floor(clip.speed) >= 30, text, captions = [], lutFile }: ShotInput): string[] {
   const frames = shotFrames(clip.dur, clip.speed);
   const skip = keyframesOnly ? ["-skip_frame", "nokey"] : [];
-  const burn = [...(text ? [text] : []), ...captions].map(drawtextFilters).filter(Boolean).join(",");
+  const burn = burnFilters(text, captions);
   const vf = `setpts=PTS/${clip.speed},fps=${FPS},${geometryFilter(clip.cropX, info)},${lutFile ? lutFilter(lutFile) : info.hdr ? TONEMAP : ""}setsar=1,tpad=stop_mode=clone:stop=-1${burn ? `,${burn}` : ""}`;
   return [
     "-v", "error", "-y", ...skip, ...NET_ARGS, "-ss", clip.in.toFixed(3), "-t", readSeconds(clip).toFixed(3), "-i", clip.url,
     "-map", "0:v:0", "-an", "-vf", vf, "-frames:v", String(frames),
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p", ...BT709_TAGS,
+    "-threads", String(SHOT_THREADS), "-map_metadata", "-1", out,
+  ];
+}
+
+/** The drawtext filters of the opening text and then the captions for one shot, joined with commas; "" when none shows on it. */
+export const burnFilters = (text: ShotText | undefined, captions: ShotText[] = []): string => [...(text ? [text] : []), ...captions].map(drawtextFilters).filter(Boolean).join(",");
+
+/**
+ * The shot cache's second pass (builder renders, README "Shot cache"): the opening text and captions drawn onto a clean
+ * graded 1080x1920 segment, re-encoded with the shot's own settings. `setpts` numbers the frames from 0 at 30 fps, so the
+ * text's windows are in the same shot time as when it is burned in the first pass; `-frames:v` keeps the count exact.
+ */
+export function textPassArgs(input: string, out: string, frames: number, burn: string): string[] {
+  return [
+    "-v", "error", "-y", "-i", input, "-map", "0:v:0", "-an", "-vf", `setpts=N/(${FPS}*TB),${burn}`, "-frames:v", String(frames),
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p", ...BT709_TAGS,
     "-threads", String(SHOT_THREADS), "-map_metadata", "-1", out,
   ];

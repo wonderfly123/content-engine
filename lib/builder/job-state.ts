@@ -79,6 +79,10 @@ export async function getCloudJob(scope: BuilderScope, id: string): Promise<Clou
     ...(r.bedSizeBytes ? { bed_url: await link("bed.m4a"), bed_size_bytes: r.bedSizeBytes } : {}),
     ...(r.report ? { report: { black: r.report.black, freeze: r.report.freeze, lufs: r.report.lufs, true_peak: r.report.truePeak }, sheets } : {}),
     luts_applied: r.luts ?? false,
+    // Where the time went: container seconds per phase, and how many shots came from the shot cache.
+    ...(r.computeSeconds != null ? { compute_seconds: r.computeSeconds } : {}),
+    ...(r.phases ? { phases: r.phases } : {}),
+    ...(r.shots ? { shots: r.shots } : {}),
     links_valid_for: "1 hour",
     next: "Download what you need with curl (the links last an hour). To put this cut in review, call start_cut_upload with from_render set to this id: no upload is needed.",
   };

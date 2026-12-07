@@ -4,7 +4,7 @@
  * Errors that come back never include a link.
  */
 import { readFile, stat, writeFile } from "node:fs/promises";
-import { probeArgs } from "../src/plan.ts";
+import { checkArgs, probeArgs } from "../src/plan.ts";
 import { JobError, run } from "./exec.ts";
 
 /** One ffmpeg call: a shot, the mix, the proxy. The job's own deadline cuts this short. */
@@ -32,6 +32,24 @@ export const stepMs = (ctx: Ctx, cap = STEP_TIMEOUT_MS): number => {
 export const ffmpeg = (ctx: Ctx, args: string[]) => run("ffmpeg", args, { timeoutMs: stepMs(ctx), signal: ctx.signal });
 
 export const ffprobe = (ctx: Ctx, args: string[]) => run("ffprobe", args, { timeoutMs: stepMs(ctx, PROBE_TIMEOUT_MS), signal: ctx.signal });
+
+/** What a finished file holds: its length, picture size, frames (video packets counted) and bytes. */
+export interface FileCheck {
+  seconds: number;
+  width: number;
+  height: number;
+  frames: number;
+  sizeBytes: number;
+}
+
+export async function check(ctx: Ctx, file: string): Promise<FileCheck> {
+  const out = JSON.parse((await ffprobe(ctx, checkArgs(file))).stdout) as {
+    streams?: Array<{ width?: number; height?: number; nb_read_packets?: string }>;
+    format?: { duration?: string };
+  };
+  const v = out.streams?.[0];
+  return { seconds: Number(out.format?.duration), width: Number(v?.width), height: Number(v?.height), frames: Number(v?.nb_read_packets), sizeBytes: (await stat(file)).size };
+}
 
 export async function probeJson(ctx: Ctx, url: string, what: string): Promise<unknown> {
   try {

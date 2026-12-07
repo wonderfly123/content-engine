@@ -162,3 +162,16 @@ describe("validateJob: transcribe", () => {
     expect(error(render({ kind: "other" }))).toBe('"kind" must be "render", "proxy", "transcribe", "pictures" or "prepare".');
   });
 });
+
+describe("formerRunners", () => {
+  it("lists every other runner a job could be on under pool sizes 1 to 32, without its home", async () => {
+    const { formerRunners, runnerName } = await import("../src/runtime.ts");
+    const id = "079a08e4-f03e-407f-a1d8-cb75f0c2996d";
+    const home = runnerName(id, 6);
+    const others = formerRunners(id, home);
+    expect(others).not.toContain(home);
+    expect(new Set(others).size).toBe(others.length);
+    expect(others).toContain(runnerName(id, 2) === home ? runnerName(id, 3) : runnerName(id, 2));
+    for (let size = 1; size <= 32; size++) expect([home, ...others]).toContain(runnerName(id, size));
+  });
+});

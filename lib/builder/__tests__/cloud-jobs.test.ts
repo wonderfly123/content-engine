@@ -201,10 +201,16 @@ describe("render_preview: the job sent", () => {
     expect(job).not.toHaveProperty("callbackUrl");
     const original = `https://r2.test/get/ws/${a.workspaceId}/library/${clip}-a.mov?exp=3600`;
     const lut = "https://r2.test/get/shared/luts/nikon-nlog-to-rec709.cube?exp=3600";
+    const shotKeys = (job.clips as Array<{ cache: { get: string } }>).map((c) => c.cache.get.replace(/^https:\/\/r2\.test\/get\//, "").replace(/\?exp=3600$/, ""));
+    const cache = (key: string) => ({ get: `https://r2.test/get/${key}?exp=3600`, put: `https://r2.test/put/${key}?exp=3600` });
     expect(job.clips).toEqual([
-      { url: original, in: 0, dur: 3, speed: 1, cropX: null, sound: false, lut: { url: lut } },
-      { url: original, in: 4, dur: 6, speed: 2, cropX: 0.25, sound: true, lut: { url: lut } },
+      { url: original, in: 0, dur: 3, speed: 1, cropX: null, sound: false, lut: { url: lut }, cache: cache(shotKeys[0]) },
+      { url: original, in: 4, dur: 6, speed: 2, cropX: 0.25, sound: true, lut: { url: lut }, cache: cache(shotKeys[1]) },
     ]);
+    // The shot cache: one key per shot in this brand's area, made from what changes the picture.
+    expect(job.cacheVersion).toBe(1);
+    for (const k of shotKeys) expect(k).toMatch(new RegExp(`^${prefix(a)}shots/[0-9a-f]{64}\\.mp4$`));
+    expect(shotKeys[0]).not.toBe(shotKeys[1]);
     expect(job.audio.in).toBe(12.5);
     expect(job.audio.gainDb).toBe(-6);
     expect(job.audio.fadeOut).toBe(2);
@@ -213,6 +219,25 @@ describe("render_preview: the job sent", () => {
     expect(job.output).toEqual({ url: `https://r2.test/put/${dir}video.mp4?exp=3600`, contentType: "video/mp4" });
     expect(job.bedOutput).toEqual({ url: `https://r2.test/put/${dir}bed.m4a?exp=3600`, contentType: "audio/mp4" });
     expect(r.seconds).toBe(6);
+  });
+
+  it("keys each shot's cache by its source, in, dur, speed, crop and grade only: the same shot in another render or with other text has the same key", async () => {
+    const keysOf = async (input: PreviewInput) => {
+      await startPreviewRender(scopeOf(a), input);
+      return (lastPost().body as { clips: Array<{ cache: { put: string }; sound: boolean }> }).clips.map((c) => c.cache.put);
+    };
+    const base = await keysOf(preview());
+    expect(await keysOf(preview({ hook: { hook: "New hook" }, report: false }))).toEqual(base);
+    const soundless = await keysOf(preview({ clips: shots().map((c) => ({ ...c, sound: false })) }));
+    expect(soundless).toEqual(base);
+    const changes: Array<Record<string, unknown>> = [{ in: 0.5 }, { dur: 2.5 }, { speed: 1.5 }, { crop_x: 0.5 }, { lut: "nikon-nlog-to-rec709" }];
+    for (const change of changes) {
+      const changed = await keysOf(preview({ clips: [{ ...shots()[0], ...change }, shots()[1]] }));
+      expect(changed[0], JSON.stringify(change)).not.toBe(base[0]);
+      expect(changed[1]).toBe(base[1]);
+    }
+    const other = await libraryVideo(a, a.brandId);
+    expect((await keysOf(preview({ clips: [{ ...shots()[0], asset_id: other }] })))[0]).not.toBe(base[0]);
   });
 
   it("sends no audio, text or captions when none were given, and each shot without a grade has no lut", async () => {
@@ -402,6 +427,18 @@ describe("get_cloud_job", () => {
       { sheet: 1, url: `${dir}sheet-01.jpg?exp=3600`, shows: "Shots 1 to 2" },
       { sheet: 2, url: `${dir}sheet-02.jpg?exp=3600`, shows: "Moments" },
     ]);
+  });
+
+  it("says where a done render's time went: compute seconds, phases and the shots cached or graded", async () => {
+    const phases = { probe: 1.2, shots: 20.5, assemble: 3.1, upload: 1, report: 2.4 };
+    worker.get = { status: 200, body: { state: "done", result: { ok: true, seconds: 6, sizeBytes: 5000, computeSeconds: 28.4, phases, shots: { cached: 9, graded: 2, helpers: 1 } } } };
+    expect(await getCloudJob(scopeOf(a), id)).toMatchObject({ state: "done", compute_seconds: 28.4, phases, shots: { cached: 9, graded: 2, helpers: 1 } });
+    // A malformed timing is left out rather than failing the result.
+    worker.get = { status: 200, body: { state: "done", result: { ok: true, seconds: 6, sizeBytes: 5000, phases: { probe: "x" }, shots: { cached: -1 } } } };
+    const r = await getCloudJob(scopeOf(a), id);
+    expect(r.state).toBe("done");
+    expect(r).not.toHaveProperty("phases");
+    expect(r).not.toHaveProperty("shots");
   });
 
   it("leaves out the bed and the sheets a render did not make", async () => {
