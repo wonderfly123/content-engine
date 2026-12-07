@@ -27,6 +27,7 @@
  * that sees it and concludes with only the transcript, so the audio is never written to storage.
  */
 import { bearerMatches, poolSize, runnerName, validateJob, MAX_BODY_CHARS } from "./contract.ts";
+import { formerRunners } from "./runtime.ts";
 import { RenderRunner, type Env } from "./runner.ts";
 
 export { RenderRunner };
@@ -41,9 +42,19 @@ const OWNER = /^[A-Za-z0-9_-]{1,80}$/;
 async function jobStatus(jobId: string, url: URL, env: Env): Promise<Response> {
   const owner = url.searchParams.get("owner") ?? "";
   if (!OWNER.test(owner)) return json(400, { error: 'Add the job\'s "owner" as a query parameter.' });
-  const status = JOB_ID.test(jobId) ? await env.RENDER_RUNNER.getByName(runnerName(jobId, poolSize(env.RENDER_POOL_SIZE))).status(jobId, owner) : null;
+  if (!JOB_ID.test(jobId)) return json(404, { error: "No such job." });
+  const home = runnerName(jobId, poolSize(env.RENDER_POOL_SIZE));
+  let status = await env.RENDER_RUNNER.getByName(home).status(jobId, owner);
+  // A job accepted before RENDER_POOL_SIZE changed sits on the runner the old size picked: look there too.
+  if (!status) {
+    for (const name of formerRunners(jobId, home)) {
+      status = await env.RENDER_RUNNER.getByName(name).status(jobId, owner);
+      if (status) break;
+    }
+  }
   return status ? json(200, status) : json(404, { error: "No such job." });
 }
+
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
