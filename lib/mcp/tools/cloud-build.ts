@@ -66,6 +66,7 @@ export const renderPreviewTool = defineTool({
     "Renders a cut on the cloud render service, not on this computer: use it instead of local ffmpeg. Give the shot list from the brand's library (`clips`, the finish_cut_upload shape: asset_id, in, dur, speed, crop_x, sound), " +
     "optionally a `lut` per shot (a colour grade for log footage), music, a voice-over, opening text (hook ...) and captions (the same shapes as finish_cut_upload, but here they ARE burned into the video). " +
     "Returns a render_id at once. The render takes a few minutes for a 30 to 60 second cut, and the first one after a quiet spell can wait up to 3 minutes more for the service to start. " +
+    "Every shot is kept graded in a cache, so rendering again after a small change (a shot swapped, new text, captions or music) only grades the shots that changed. " +
     "Poll get_cloud_job with the render_id about every 15 seconds. When done it gives download links for the video, the sound bed (music and voice-over without any clip's own sound), and a report: " +
     "black and frozen stretches, loudness, and contact sheets. The sheets are described in this answer too: one sheet per 5 shots (a row per shot, frames at 10, 30, 50, 70, 90 % of the shot) and one `moments` sheet " +
     "(1.0, 2.5 and 4.0 s, the cover frame, the middle of each caption). Look at them before showing anyone the cut. " +
@@ -150,7 +151,7 @@ export const getCloudJobTool = defineTool({
   description:
     "The state of a render_preview or transcribe job: queued or running (ask again in about 15 seconds; a cold start can take up to 3 minutes), failed (with why), or done. " +
     "A done render gives download links (valid for an hour; save them with curl) for the video (video_url) and the sound bed (bed_url), the report (black stretches, frozen stretches, loudness in LUFS and true peak) and the contact sheets " +
-    "with what each tile shows. A done transcription gives the text and the segments with word times. Results are kept for 24 hours. " +
+    "with what each tile shows, and where the time went (compute_seconds, phases in seconds, shots read from the shot cache or graded). A done transcription gives the text and the segments with word times. Results are kept for 24 hours. " +
     "To send a finished render for review call start_cut_upload with from_render.",
   feature: "reels",
   mode: "read",

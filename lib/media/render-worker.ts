@@ -92,6 +92,8 @@ export interface RenderJobClip {
   sound: boolean;
   /** A presigned GET of a .cube grade, applied to this shot after the HDR tonemap and before scale/crop (builder jobs). */
   lut?: { url: string };
+  /** Builder jobs: presigned GET and PUT of this shot's clean graded segment in the shot cache (lib/builder/shot-cache.ts). */
+  cache?: { get: string; put: string };
 }
 
 /** What `owner` may be on a builder job (the worker's rule; the app sends the brand id). */
@@ -150,6 +152,8 @@ export interface RenderJob {
   voice?: { url: string } | null;
   /** Absent or null: no captions. */
   captions?: RenderJobCaptions | null;
+  /** Builder jobs: the shot cache's version the `clips[].cache` keys were made with (lib/builder/shot-cache.ts). */
+  cacheVersion?: number;
 }
 
 /** What a render that asked for text or a voice-over says when the container did not confirm it applied them. */
@@ -210,6 +214,12 @@ const renderReportSchema = z.object({
 });
 export type RenderReport = z.infer<typeof renderReportSchema>;
 
+/** Seconds a builder render spent in each phase, and where its shots came from (workers/render src/shot-cache.ts). */
+const renderPhasesSchema = z.object({ probe: z.number(), shots: z.number(), assemble: z.number(), upload: z.number(), report: z.number() });
+export type RenderPhases = z.infer<typeof renderPhasesSchema>;
+const shotCountsSchema = z.object({ cached: z.number().int().nonnegative(), graded: z.number().int().nonnegative(), helpers: z.number().int().nonnegative().optional() });
+export type ShotCounts = z.infer<typeof shotCountsSchema>;
+
 const transcriptWordSchema = z.object({ word: z.string(), from: z.number(), to: z.number() });
 const transcriptSegmentSchema = z.object({ from: z.number(), to: z.number(), text: z.string(), words: z.array(transcriptWordSchema).default([]) });
 export type TranscriptSegment = z.infer<typeof transcriptSegmentSchema>;
@@ -239,6 +249,8 @@ export const builderResultSchema = z.union([
     voice: z.boolean().optional(),
     captions: z.boolean().optional(),
     report: renderReportSchema.nullable().optional(),
+    phases: renderPhasesSchema.nullable().optional().catch(null),
+    shots: shotCountsSchema.nullable().optional().catch(null),
   }),
   z.object({ ok: z.literal(false), error: z.string().max(2000).nullable().optional(), computeSeconds: z.number().nonnegative().nullable().optional() }),
 ]);

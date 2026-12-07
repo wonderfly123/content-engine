@@ -54,6 +54,14 @@ async function save(view: Record<string, unknown>, dir: string): Promise<void> {
   for (const s of (view.sheets as Array<{ sheet: number; url: string }> | undefined) ?? []) await download(s.url, join(dir, `${id}-sheet-${String(s.sheet).padStart(2, "0")}.jpg`));
 }
 
+/** One line saying where a done render's time went: compute seconds, per phase, and the shots cached or graded. */
+function timingLine(view: Record<string, unknown>): string {
+  const p = view.phases as Record<string, number>;
+  const s = view.shots as { cached: number; graded: number; helpers?: number } | undefined;
+  const shots = s ? ` (${s.cached} cached, ${s.graded} graded${s.helpers ? `, ${s.helpers} helper containers` : ""})` : "";
+  return `compute ${view.compute_seconds ?? "?"} s: probe ${p.probe} s, shots ${p.shots} s${shots}, assemble ${p.assemble} s, upload ${p.upload} s, report ${p.report} s`;
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   startCli(argv);
@@ -111,6 +119,7 @@ async function main(): Promise<void> {
         continue;
       }
       show(view);
+      if (view.kind === "render" && view.phases) console.log(timingLine(view));
       if (dir && view.state === "done") await save(view, resolve(dir));
       return;
     }
