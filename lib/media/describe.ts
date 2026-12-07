@@ -191,11 +191,14 @@ export async function requestDescribe(assetId: string, origin?: string | null, o
   }
 }
 
-/** Builds a video's contact sheet and thumbnail on this machine with ffmpeg (reading the stored file through a short-lived link) and stores them. */
-async function buildFramesLocally(asset: AssetRow, workspaceId: string): Promise<boolean> {
+/**
+ * Builds a video's contact sheet and thumbnail on this machine with ffmpeg (reading the stored file through a short-lived
+ * link, or `source`, a local file with the same bytes) and stores them. Pictures only: it never tags.
+ */
+async function buildFramesLocally(asset: AssetRow, workspaceId: string, source?: string): Promise<boolean> {
   const tmp = await mkdtemp(join(tmpdir(), "describe-"));
   try {
-    const p = await prepareVideo(fetchable(asset.storageUrl, 2 * LINK_SECONDS), tmp);
+    const p = await prepareVideo(source ?? fetchable(asset.storageUrl, 2 * LINK_SECONDS), tmp);
     const thumbKey = frameKey(workspaceId, asset.id, "thumb");
     if (!(await writePicture(frameKey(workspaceId, asset.id, "sheet"), p.view)) || !(await writePicture(thumbKey, p.thumb))) return false;
     await db
@@ -213,6 +216,25 @@ async function buildFramesLocally(asset: AssetRow, workspaceId: string): Promise
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * The picture half of the frames path on its own: a video's thumbnail and contact sheet made again with ffmpeg on this
+ * machine, WITHOUT the AI (no title, description, tags or people change; describe_status is not touched). For a stored
+ * file that was replaced by a copy with the same timeline (scripts/replace-asset-files.ts). The frames container's
+ * callback (applyFramesResult) always tags, so it is not used here. `source`: a local file with the asset's current bytes.
+ */
+export async function remakeVideoPictures(assetId: string, opts: { source?: string } = {}): Promise<{ ok: boolean; error?: string }> {
+  const [row] = await db
+    .select({ asset: assetColumns, workspaceId: brands.workspaceId })
+    .from(assets)
+    .innerJoin(brands, eq(brands.id, assets.brandId))
+    .where(eq(assets.id, assetId))
+    .limit(1);
+  if (!row) return { ok: false, error: "no such asset" };
+  if (row.asset.kind !== "video") return { ok: false, error: "not a video" };
+  if (!(await ffmpegAvailable())) return { ok: false, error: "ffmpeg is not available on this machine" };
+  return (await buildFramesLocally(row.asset, row.workspaceId, opts.source)) ? { ok: true } : { ok: false, error: NO_FRAMES };
 }
 
 /** A photo's thumbnail and tagging picture, rebuilt from the stored original (a HEIC is converted to JPEG first; not above 40 MB, HEIC 60 MB). */

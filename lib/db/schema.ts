@@ -80,6 +80,8 @@ export * from "./schema-people";
 export * from "./schema-usage";
 // Nekter Support looking at an organization, and the log of it (lib/auth/support-view.ts).
 export * from "./schema-support";
+// Library originals replaced by a smaller copy, kept until removed on purpose (lib/library-replace).
+export * from "./schema-replace";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });

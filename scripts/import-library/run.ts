@@ -27,6 +27,7 @@ import { eventKey, type EventSummary, type ScannedFile } from "@/lib/library-imp
 import type { RunReport } from "@/lib/library-import/report";
 import { frameKey, requestDescribe } from "@/lib/media/describe";
 import type { CloudCap } from "@/lib/library-import/cloud-frames";
+import { replacedOriginalHashes } from "@/lib/library-replace/db";
 import { buildLibraryKey } from "@/lib/storage/keys";
 import { FINISHED_PATH_PREFIX } from "@/lib/assets/finished";
 import { headObject, presignGet, R2_URI_PREFIX } from "@/lib/storage/r2";
@@ -66,10 +67,15 @@ export async function importedPaths(brandId: string): Promise<Set<string>> {
   return new Set(rows.flatMap((r) => (r.p ? [r.p] : [])));
 }
 
-/** Content fingerprints (MD5) of the brand's non-archived assets (read only). */
+/**
+ * Content fingerprints (MD5) of the brand's non-archived assets (read only), plus those of originals replaced by a smaller
+ * copy (asset_replaced_files.old_md5): such an original is already in the library, as its copy, and is not imported again.
+ */
 export async function libraryHashes(brandId: string): Promise<Set<string>> {
   const rows = await db.selectDistinct({ h: assets.contentMd5 }).from(assets).where(and(eq(assets.brandId, brandId), eq(assets.archived, false), isNotNull(assets.contentMd5)));
-  return new Set(rows.flatMap((r) => (r.h ? [r.h] : [])));
+  const out = new Set(rows.flatMap((r) => (r.h ? [r.h] : [])));
+  for (const h of await replacedOriginalHashes(brandId)) out.add(h);
+  return out;
 }
 
 /** The brand's "deleted in the app" lists: paths and content fingerprints (read only), and taking entries off them. */

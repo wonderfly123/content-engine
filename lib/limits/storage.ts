@@ -25,6 +25,11 @@ export async function workspaceStorageLimit(workspaceId: string): Promise<number
  * A library video's web copy (assets.web_copy_size_bytes, lib/assets/web-copy.ts) is NOT counted: it is derived from
  * the original, small, and made again on demand, so it is the platform's cost, not the workspace's upload. A cut
  * rendered in the cloud from its clips (lib/reels/cloud-render.ts) IS counted, through its media_objects row.
+ *
+ * A library original replaced by a smaller copy (asset_replaced_files, scripts/replace-asset-files.ts) counts at the
+ * copy's size (assets.size_bytes is the copy's). The old original, while it is still kept in R2 for undo
+ * (old_removed_at null), is NOT counted: it is the owner's safety net, removed only by scripts/remove-replaced-originals.ts.
+ * The replace script's dry run and report show how many GB of such originals are still stored.
  */
 export async function workspaceStorageBytes(workspaceId: string): Promise<number> {
   const [assets] = await db
