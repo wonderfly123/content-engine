@@ -7,7 +7,7 @@
 # and a skipped step 3 is not a pass.
 set -u
 cd "$(dirname "$0")/.."
-CLIPS="${1:-/Volumes/Seagate/ai-video-editing/pipeline-check/footage}"
+CLIPS="${1:-/Volumes/Seagate/jordan-millhausen/pipeline-check/footage}"
 PY="${PIPELINE_CHECK_PYTHON:-/usr/bin/python3}"
 fail=0
 

@@ -24,7 +24,7 @@ scripts/pipeline-check.sh
 
 It runs the web tests, this worker's tests (which build a synthetic 4K HDR clip), and
 `check_footage.py` on the fixed set of real clips in
-`/Volumes/Seagate/ai-video-editing/pipeline-check/footage` (pass another folder as the argument).
+`/Volumes/Seagate/jordan-millhausen/pipeline-check/footage` (pass another folder as the argument).
 A run without the real clips counts as a failure, not a pass.
 
 After it passes: deploy the worker (`modal deploy app.py`) before merging the app change when the
