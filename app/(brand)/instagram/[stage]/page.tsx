@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Maximize2 } from "lucide-react";
@@ -25,11 +26,17 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 const STAGES = {
   // "voiceover" is the old separate recording stage; cuts left there finish in the same combined step.
   cuts: { title: "Review and edit", blurb: "Look at each cut or post and send it back with a note if it needs changes. For videos you can also trim, add a voice-over or choose none, and pick the opening text. Then accept.", show: ["cut_review", "voiceover"] },
+  // Sent-back cuts, read-only: Claude is making the changes and each one returns to Review and edit with a new version.
+  claude: { title: "Claude queue", blurb: "Cuts you sent back with notes. Claude is making the changes; each one returns to Review and edit with a new version.", show: ["cut_review", "voiceover"] },
   final: { title: "Final review", blurb: "Finished posts. Confirm the caption (and the cover, for a video), then pick a time to put them on the calendar.", show: ["final_review", "editing", "scheduled"] },
 } as const;
 type StageKey = keyof typeof STAGES;
 
 const TILE_ACTION: Record<string, string> = { cut_review: "Review and edit", voiceover: "Review and edit", final_review: "Review and schedule", editing: "With the editor", scheduled: "Scheduled" };
+const queueNote = (cut: ReelCutView) => {
+  const pinned = cut.clipNotes?.length ?? 0;
+  return [cut.note?.replace(/\n/g, " · "), pinned > 0 && `${pinned} clip note${pinned > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+};
 const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.stage === "voiceover";
 const modeLabel = (cut: ReelCutView) => (cut.mode === "voice" ? "voice-over" : "no voice-over");
 // A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
@@ -77,8 +84,8 @@ export default function InstagramPipelinePage() {
   useWriteMissingScripts(data ?? [], refresh);
   // A cut sent back from the first review is with the editor: it leaves this list until the editor clears the notes.
   const sentBack = (c: ReelCutView) => inFirstReview(c) && Boolean(c.changesRequested);
-  const withEditor = stageKey === "cuts" ? (data ?? []).filter(sentBack).length : 0;
-  const cuts = (data ?? []).filter((c) => (stage.show as readonly string[]).includes(c.stage) && !sentBack(c));
+  const inClaudeQueue = stageKey === "cuts" ? (data ?? []).filter(sentBack).length : 0;
+  const cuts = (data ?? []).filter((c) => (stage.show as readonly string[]).includes(c.stage) && (stageKey === "claude" ? sentBack(c) : !sentBack(c)));
   const order = (c: ReelCutView) => stage.show.indexOf(c.stage as never);
   // Stage first, then job; within a job the cuts keep the order the editor listed them in (the sort is stable).
   cuts.sort((a, b) => order(a) - order(b) || a.job.localeCompare(b.job));
@@ -93,14 +100,14 @@ export default function InstagramPipelinePage() {
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Review Pipeline · Instagram</p>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
         <p className="text-sm text-muted-foreground">{stage.blurb}</p>
-        {withEditor > 0 && <p className="mt-1 text-sm text-muted-foreground">{withEditor} sent back and with the editor. {withEditor > 1 ? "They return" : "It returns"} here when the changes are made.</p>}
+        {inClaudeQueue > 0 && <p className="mt-1 text-sm text-muted-foreground"><Link href="/instagram/claude" className="underline underline-offset-2">{inClaudeQueue} in the Claude queue</Link>. {inClaudeQueue > 1 ? "They return" : "It returns"} here when the changes are made.</p>}
       </header>
 
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!isLoading && cuts.length === 0 && (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            Nothing here for {brand?.name ?? "this brand"} yet. Cuts and posts show up here when they are sent for review.
+            {stageKey === "claude" ? "Nothing in the Claude queue." : `Nothing here for ${brand?.name ?? "this brand"} yet. Cuts and posts show up here when they are sent for review.`}
           </CardContent>
         </Card>
       )}
@@ -126,12 +133,13 @@ export default function InstagramPipelinePage() {
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{cut.title}</p>
                   <p className="truncate text-xs text-muted-foreground">{subtitle(cut)}</p>
+                  {stageKey === "claude" && queueNote(cut) && <p className="line-clamp-3 text-xs text-muted-foreground">{queueNote(cut)}</p>}
                 </div>
                 <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Expand ${cut.title}`}>
                   <Maximize2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-              <Button size="sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{TILE_ACTION[cut.stage] ?? "Open"}</Button>
+              <Button size="sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{stageKey === "claude" ? "Open" : TILE_ACTION[cut.stage] ?? "Open"}</Button>
             </CardContent>
           </Card>
         )}
@@ -146,7 +154,14 @@ export default function InstagramPipelinePage() {
                 <DialogTitle>{openCut.title}</DialogTitle>
                 <DialogDescription>{openCut.job} · {subtitle(openCut)}</DialogDescription>
               </DialogHeader>
-              {inFirstReview(openCut) && (isPicture(openCut)
+              {stageKey === "claude" && (
+                <Split video={isPicture(openCut) ? <SlideViewer cut={openCut} /> : <Player cut={openCut} file={openCut.preview} />}>
+                  <Badge variant="outline" className="w-fit">Claude queue</Badge>
+                  <p className="text-sm text-muted-foreground">Claude is making these changes. The cut returns to Review and edit with a new version.</p>
+                  <p className="whitespace-pre-wrap text-sm">{queueNote(openCut) || "No note."}</p>
+                </Split>
+              )}
+              {stageKey !== "claude" && inFirstReview(openCut) && (isPicture(openCut)
                 ? <PictureReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />
                 : <ReviewAndEdit key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
               {openCut.stage === "final_review" && (isPicture(openCut)
