@@ -16,19 +16,31 @@ describe("buildPipeline", () => {
     );
     expect(cols.map((c) => [c.key, c.cards.length, c.href])).toEqual([
       ["review", 2, "/instagram/cuts"],
+      ["claude", 0, "/instagram/claude"],
       ["final", 2, "/instagram/final"],
       ["scheduled", 2, "/calendar"],
       ["published", 1, "/calendar"],
     ]);
     expect(cols[0]!.cards.every((c) => c.href === "/instagram/cuts")).toBe(true);
-    expect(cols[2]!.cards[0]!.href).toBe("/drafts/d1");
-    expect(cols[2]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
-    expect(cols[3]!.cards[0]!.href).toBe("/analytics/post/d");
+    expect(cols[3]!.cards[0]!.href).toBe("/drafts/d1");
+    expect(cols[3]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
+    expect(cols[4]!.cards[0]!.href).toBe("/analytics/post/d");
+  });
+
+  it("puts a sent-back cut in the Claude queue, and back in Review once the changes are cleared", () => {
+    const sent = cut({ id: "1", stage: "cut_review", changesRequested: true, job: "jobX", seconds: 22 });
+    const cols = buildPipeline([sent, cut({ id: "2", stage: "voiceover", changesRequested: true }), cut({ id: "3" })], []);
+    expect(cols[0]!.cards.map((c) => c.id)).toEqual(["job1/3"]);
+    expect(cols[1]!.cards.map((c) => c.id)).toEqual(["job1/2", "jobX/1"]);
+    expect(cols[1]!.cards[1]).toMatchObject({ detail: "jobX · 22s", href: "/instagram/claude" });
+    const cleared = buildPipeline([{ ...sent, changesRequested: false }], []);
+    expect(cleared[0]!.cards).toHaveLength(1);
+    expect(cleared[1]!.cards).toHaveLength(0);
   });
 
   it("marks a source as unavailable instead of showing it as empty", () => {
     const cols = buildPipeline(null, []);
-    expect(cols.map((c) => c.available)).toEqual([false, false, true, true]);
+    expect(cols.map((c) => c.available)).toEqual([false, false, false, true, true]);
     expect(cols.every((c) => c.cards.length === 0)).toBe(true);
   });
 });
