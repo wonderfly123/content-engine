@@ -10,7 +10,7 @@ describe("report: ffmpeg arguments", () => {
     const a = detectArgs("/w/out.mp4");
     const vf = a[a.indexOf("-vf") + 1];
     expect(vf).toBe("blackdetect=d=0.1:pix_th=0.10,freezedetect=n=-60dB:d=0.5");
-    expect(a[a.indexOf("-af") + 1]).toBe("ebur128=peak=true:framelog=quiet");
+    expect(a[a.indexOf("-af") + 1]).toBe("ebur128=peak=true:framelog=verbose");
     expect(a).toEqual(expect.arrayContaining(["-v", "info", "-i", "/w/out.mp4", "-f", "null"]));
   });
 

@@ -70,11 +70,11 @@ export function validReport(v: unknown, opts: ValidateOptions, maxTime: number):
 
 /**
  * One pass over the finished file: blackdetect (d=0.1, pix_th=0.10), freezedetect (n=-60dB, d=0.5) and ebur128 with
- * true peak. The findings are in ffmpeg's log (stderr); framelog=quiet keeps ebur128 to its closing summary.
+ * true peak. The findings are in ffmpeg's log (stderr); framelog=verbose keeps ebur128 to its closing summary at the info log level (the image's ffmpeg 5.1 has no framelog=quiet).
  */
 export const detectArgs = (file: string): string[] => [
   "-hide_banner", "-nostats", "-v", "info", "-i", file,
-  "-vf", "blackdetect=d=0.1:pix_th=0.10,freezedetect=n=-60dB:d=0.5", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-",
+  "-vf", "blackdetect=d=0.1:pix_th=0.10,freezedetect=n=-60dB:d=0.5", "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-",
 ];
 
 /** A time inside the cut: not before 0, and at most one frame before its end. */
