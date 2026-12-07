@@ -14,7 +14,7 @@
  */
 import { isRecord, validUrl, type ValidateOptions } from "./links.ts";
 import { shotFrames } from "./plan.ts";
-import type { GradeJob, RenderClip, RenderJob } from "./contract.ts";
+import type { RenderClip, RenderJob } from "./contract.ts";
 
 /**
  * Bumped whenever shotArgs' picture settings change (filters, encoder, size, frame rate) or the image's ffmpeg does. The app
@@ -155,4 +155,45 @@ export function cleanShotCounts(v: unknown): ShotCounts | null {
   if (cached === null || graded === null) return null;
   const helpers = count(v.helpers);
   return { cached, graded, ...(helpers !== null ? { helpers } : {}) };
+}
+
+// ---- grade jobs ------------------------------------------------------------------------------------------------
+
+/** Builder renders only, sent by a runner to another (src/runner.ts): grade these shots into the shot cache, nothing else. */
+export interface GradeJob {
+  kind: "grade";
+  jobId: string;
+  owner: string;
+  cacheVersion: number;
+  /** Every clip has `cache`. */
+  clips: RenderClip[];
+  /** Never: a grade job's result is only stored. */
+  callbackUrl?: undefined;
+}
+
+/** What a grade job ends with: shots graded and written to the cache, found there already, and failed (nothing else waits on them). */
+export interface GradeResult {
+  ok: true;
+  graded: number;
+  cached: number;
+  failed: number;
+  computeSeconds: number;
+}
+
+/** A grade job's clip limit: the same as a render's (MAX_CLIPS in src/contract.ts; test/shot-cache.test.ts pins them equal). */
+export const MAX_GRADE_CLIPS = 200;
+
+/** Checks a grade job's own fields; `clip` is the render's clip check (builder rules). Refused unless it has an owner, no callback and cache links on every clip. */
+export function validGrade(raw: Record<string, unknown>, owner: string | undefined, callbackUrl: string | null | undefined, clip: (v: unknown, n: number) => { clip: RenderClip } | { error: string }): Omit<GradeJob, "jobId"> | { error: string } {
+  if (!owner || callbackUrl) return { error: 'A "grade" job needs "owner" and no "callbackUrl".' };
+  if (!validCacheVersion(raw.cacheVersion)) return { error: '"cacheVersion" must be a whole number from 1.' };
+  if (!Array.isArray(raw.clips) || raw.clips.length < 1 || raw.clips.length > MAX_GRADE_CLIPS) return { error: `"clips" must hold 1 to ${MAX_GRADE_CLIPS} clips.` };
+  const clips: RenderClip[] = [];
+  for (let i = 0; i < raw.clips.length; i++) {
+    const c = clip(raw.clips[i], i + 1);
+    if ("error" in c) return c;
+    if (!c.clip.cache) return { error: `Clip ${i + 1} needs "cache".` };
+    clips.push(c.clip);
+  }
+  return { kind: "grade", owner, cacheVersion: raw.cacheVersion, clips };
 }

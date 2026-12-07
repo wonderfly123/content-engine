@@ -22,6 +22,7 @@ import type { StoredCutMusic } from "@/lib/editor/manifest";
 import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions";
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
+import type { SlideTextBlock } from "@/lib/reels/slide-text";
 
 /** What a request about a cut names: its row id. */
 export type CutRef = { ref: string };
@@ -46,7 +47,9 @@ export type PlaybackAudio = (typeof PLAYBACK_AUDIO)[number];
 
 /**
  * What a row in review is. A row with no `kind` is a video (every row made before pictures existed).
- * `image` is a single picture post (exactly one slide); `carousel` has two or more. The kind of a row never changes.
+ * `image` is a single picture post (exactly one slide); `carousel` has two or more. A video never becomes
+ * pictures or the other way round; between the two picture kinds the kind follows the count when the reviewer adds or
+ * removes pictures (lib/reels/slide-pictures.ts).
  */
 export const PIECE_KINDS = ["video", "carousel", "image"] as const;
 export type PieceKind = (typeof PIECE_KINDS)[number];
@@ -69,6 +72,69 @@ export interface SlideFile {
   mediaId: string | null;
   width: number;
   height: number;
+  /**
+   * A copy of this picture with its text burned in (lib/reels/picture-render.ts), and the text it carries. Made from the
+   * clean picture (`key`) on Accept; what Final review shows, the cover and what posts. It moves with its slide on a
+   * reorder. The key never leaves the server.
+   */
+  burned?: BurnedSlide;
+}
+
+/** A slide's copy with text burned in: where it is, its size, the media row that counts it, and the text in it. */
+export interface BurnedSlide {
+  key: string;
+  sizeBytes: number;
+  mediaId: string | null;
+  text: SlideTextBlock;
+  /** The clean picture it was made from: a copy whose `from` is not the slide's `key` any more is stale and burned again. Absent on copies made before it was kept. */
+  from?: string;
+}
+
+/** A picture the reviewer is sending from their computer straight to R2 (lib/reels/slide-pictures-server.ts). The key never leaves the server. */
+export interface PictureUpload {
+  id: string;
+  key: string;
+  sizeBytes: number;
+  contentType: string;
+  startedAt: string;
+  by: string;
+}
+
+/**
+ * A new picture being made into a clean slide by the render service (one job each): `add` puts a new slide named `file`
+ * at `at` (or the end), `replace` puts it in place of slide `file`, which keeps its text. Keys never leave the server.
+ */
+export interface SlidePrepare {
+  jobId: string;
+  requestedAt: string;
+  by: string;
+  action: "add" | "replace";
+  file: string;
+  at: number;
+  /** Where the clean slide goes. */
+  key: string;
+  /** The reviewer's own upload, removed once the job ends; absent for a library picture. */
+  uploadKey?: string;
+  /** The library asset the picture came from. */
+  assetId?: string;
+}
+
+/** A new picture on its way, as the browser sees it: no keys. */
+export interface PreparingSlideView {
+  id: string;
+  action: "add" | "replace";
+  file: string;
+  at: number;
+  since: string;
+}
+
+/** A cloud render putting text on a picture piece's slides, in flight (lib/reels/picture-render.ts). Always started by Accept. */
+export interface PictureRender {
+  jobId: string;
+  requestedAt: string;
+  by: string;
+  /** The slides being burned: each one's file name, where its copy goes (never leaves the server) and the text. */
+  slides: Array<{ file: string; key: string; text: SlideTextBlock }>;
 }
 
 /** A local file as it was when last uploaded to R2: a sync compares these to see whether the file changed. */
@@ -233,6 +299,18 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   hookWidth?: number;
   /** Caption lines tied to the library videos' own seconds (lib/reels/captions.ts), sent with the clip list. */
   captions?: CutCaptions;
+  /** A picture piece's text, at most one block per slide, keyed by the slide's file name (lib/reels/slide-text.ts). */
+  slideText?: Record<string, SlideTextBlock>;
+  /** A render putting that text on the pictures, in flight, or null. One older than 30 minutes counts as failed. */
+  pictureRender?: PictureRender | null;
+  /** How the last picture render ended. */
+  lastPictureRender?: { at: string; jobId: string; ok: boolean; computeSeconds: number | null; error?: string };
+  /** Pictures the reviewer is sending from their computer for this piece, newest last (at most a few kept). */
+  pictureUploads?: PictureUpload[];
+  /** New pictures being made into clean slides. One older than 30 minutes counts as failed. */
+  slidePrepares?: SlidePrepare[];
+  /** How the last new picture ended: the view shows a failure's sentence. */
+  lastSlidePrepare?: { at: string; jobId: string; ok: boolean; error?: string };
 }
 
 /** A cut's captions as the browser sees them: the lines, where each shows in the current video, and whether the video already has exactly these burned in. */
@@ -267,13 +345,23 @@ export interface PendingEdit {
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions"> {
+export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare"> {
   /** The cut's captions, or null when it has none. */
   captions: CaptionsView | null;
   /** video, carousel or image. */
   kind: PieceKind;
   /** A picture piece's slide file names in order (slide-01.jpg, ...), each readable through /api/reels/media; empty for a video. */
   slides: string[];
+  /** A picture piece's text per slide file name (empty for a video, and for a piece with its text burned in on upload). */
+  slideText: Record<string, SlideTextBlock>;
+  /** The pictures' size in pixels (all slides are the same size), or null for a video. */
+  slideSize: { width: number; height: number } | null;
+  /** A short stamp per slide file that changes when its picture does, so the browser loads a replaced picture again. */
+  slideStamps?: Record<string, string>;
+  /** New pictures on their way into the piece (added or replacing a slide). */
+  preparing?: PreparingSlideView[];
+  /** Why the last new picture could not be added, or null. */
+  prepareError?: string | null;
   job: string;
   brand: string;
   /** The brand's default text colour (a palette name; yellow when it has none): used for opening text and captions with no colour of their own. */
@@ -344,6 +432,8 @@ export interface PendingUpload {
   thumbKey?: string;
   /** Opening-line drafts sent with the upload (kept for reference). Absent on uploads started before they were kept. */
   hookOptions?: string[];
+  /** A picture upload's text per slide file name (start_carousel_upload `slide_text`); finish makes it the cut's `slideText`. */
+  slideText?: Record<string, SlideTextBlock>;
   /** The sound bed declared at start, uploaded next to the video; checked and kept (with a clip list) at finish. */
   bed?: CutBed;
   /** The opening text suggested at start; finish keeps it (with a clip list) as the reviewer's starting choice. */

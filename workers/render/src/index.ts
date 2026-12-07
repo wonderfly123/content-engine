@@ -2,7 +2,7 @@
  * Render service on Cloudflare Containers (worker `nekter-render`): cuts an edited video from library clips with
  * ffmpeg, or makes a small web-playable proxy of one clip. See README.md for the full contract.
  *
- *   POST /  Authorization: Bearer <CF_RENDER_SECRET>   { kind: "render" | "proxy", jobId, ... }   (presigned https links)
+ *   POST /  Authorization: Bearer <CF_RENDER_SECRET>   { kind: "render" | "proxy" | "transcribe" | "pictures" | "prepare", jobId, ... }   (presigned https links)
  *   -> 202 { accepted: true, jobId }   401 { error }   400 { error: "<plain sentence>" }
  *
  * Accepting a job only stores it: the Worker hands it to one of RENDER_POOL_SIZE Durable Objects (RenderRunner), which
@@ -69,7 +69,7 @@ export default {
     const checked = validateJob(parsed);
     if (!checked.ok) return json(400, { error: checked.error });
     // Grade jobs are sent by one runner to another (src/fanout.ts), never by a caller.
-    if (checked.job.kind === "grade") return json(400, { error: '"kind" must be "render", "proxy" or "transcribe".' });
+    if (checked.job.kind === "grade") return json(400, { error: '"kind" must be "render", "proxy", "transcribe", "pictures" or "prepare".' });
     await env.RENDER_RUNNER.getByName(runnerName(checked.job.jobId, poolSize(env.RENDER_POOL_SIZE))).enqueue(checked.job);
     return json(202, { accepted: true, jobId: checked.job.jobId });
   },

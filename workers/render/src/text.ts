@@ -16,6 +16,8 @@ import type { RenderCaptionLine, RenderCaptions, RenderText } from "./contract.t
 /** The frame the text is laid out in (plan.ts WIDTH and HEIGHT; a test keeps them equal). */
 export const TEXT_FRAME_WIDTH = 1080;
 export const TEXT_FRAME_HEIGHT = 1920;
+/** A 4:5 picture (src/pictures.ts): the same 1080 width, so sizes in percent of the width are the same pixels; y is a share of this height. */
+export const PICTURE_FRAME_HEIGHT = 1350;
 /** The opening text's size when the job does not say: 7% of the width. */
 export const TEXT_DEFAULT_SIZE_PCT = 7;
 /** Sizes a job may ask for, as a percentage of the frame width. */
@@ -133,12 +135,12 @@ interface Block {
   color?: string;
 }
 
-/** The wrapped lines of a block centred vertically on y%, baselines one line height apart. */
-function place(b: Block, from: number, until: number): TextLayout {
+/** The wrapped lines of a block centred vertically on y% of a frame `frameHeight` tall (the video's 1920 unless said), baselines one line height apart. */
+function place(b: Block, from: number, until: number, frameHeight: number = TEXT_FRAME_HEIGHT): TextLayout {
   const fontPx = fontPxOf(b.sizePct ?? TEXT_DEFAULT_SIZE_PCT);
   const linePx = linePxOf(fontPx);
   const wrapped = wrapText(b.value, fontPx, widthPxOf(b.widthPct ?? TEXT_DEFAULT_WIDTH_PCT));
-  const top = (b.y / 100) * TEXT_FRAME_HEIGHT - (wrapped.length * linePx) / 2;
+  const top = (b.y / 100) * frameHeight - (wrapped.length * linePx) / 2;
   const lines: TextLine[] = [];
   wrapped.forEach((t, i) => {
     if (t !== "") lines.push({ text: t, baseline: Math.round(top + i * linePx + baselinePxOf(fontPx)) });
@@ -154,6 +156,14 @@ export function layoutText(text: Pick<RenderText, "value" | "seconds" | "x" | "y
 /** One caption line: centred on the frame's width at the captions' y, shown for its window (capped to the cut). */
 export function layoutCaption(line: RenderCaptionLine, style: Pick<RenderCaptions, "y" | "sizePct" | "color"> & Partial<Pick<RenderCaptions, "widthPct">>, cutSeconds: number): TextLayout {
   return place({ value: line.text, x: 50, y: style.y, sizePct: style.sizePct, widthPct: style.widthPct, color: style.color }, line.from, Math.min(line.to, cutSeconds));
+}
+
+/**
+ * The text on a still picture 1080 wide and `frameHeight` tall (1350 for 4:5): laid out exactly as the opening text,
+ * centred on (x%, y%) of the picture. A still has one frame at t = 0, so the block shows from 0 to 1.
+ */
+export function layoutPictureText(text: Pick<RenderText, "value" | "x" | "y"> & Partial<Pick<RenderText, "sizePct" | "widthPct" | "color">>, frameHeight: number = PICTURE_FRAME_HEIGHT): TextLayout {
+  return place(text, 0, 1, frameHeight);
 }
 
 /** What shotArgs needs for one block in one shot: the layout, the file holding each line's text, the font, and where the shot sits. */

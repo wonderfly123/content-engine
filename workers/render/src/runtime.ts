@@ -1,7 +1,9 @@
 /**
- * The render service's time limits, retries and pool helpers, shared by the Worker (src/index.ts, src/runner.ts) and the
- * container (container/*.ts). Pure: no Cloudflare or Node imports. Re-exported by src/contract.ts.
+ * Time limits, retries and the runner pool, shared by the Worker (src/index.ts) and the container. Pure: no Cloudflare or
+ * Node imports. Re-exported by src/contract.ts, so callers import them from there.
  */
+
+// ---- time limits and retries ---------------------------------------------------------------------------------
 
 /** One whole job, from the container's first byte read to the last byte written: 25 minutes. */
 export const JOB_TIMEOUT_MS = 25 * 60_000;

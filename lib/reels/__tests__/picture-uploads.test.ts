@@ -436,3 +436,31 @@ describe("a video and a picture upload crossing", () => {
     await expectNothingWritten(ref, () => finishPictureUpload(accessOf(a), ref, deps), /cannot be finished/);
   });
 });
+
+describe("slide text sent as settings", () => {
+  const text = (v: unknown) => v as Record<string, unknown>;
+  it("is kept by slide file name with defaults filled in, lands on the cut at finish, and a revision replaces it", async () => {
+    const { started } = await done(3, {}, { slideText: [{ slide: 1, text: " Hook\r\nline " }, { slide: 3, text: "Save it", x: 30, y: 80, size: 9, width: 60, color: "white" }] });
+    const fallback = (await rowOf(started.cutRef)).cut.slideText!["slide-01.jpg"].color;
+    expect((await rowOf(started.cutRef)).cut.slideText).toEqual({
+      "slide-01.jpg": { text: "Hook\nline", x: 50, y: 15, size: 7, width: 88, color: fallback },
+      "slide-03.jpg": { text: "Save it", x: 30, y: 80, size: 9, width: 60, color: "white" },
+    });
+    await done(2);
+    expect((await rowOf(started.cutRef)).cut.slideText).toBeUndefined();
+  });
+
+  it("refuses a slide that is not sent, a slide twice, bad ranges and colours, and long words, through the connector too", async () => {
+    const start = (slideText: unknown) => startPictureUpload(accessOf(a), { title: "T", slideSizes: [1000, 1000], slideText } as StartPictureUploadInput);
+    await expect(start([{ slide: 3, text: "x" }])).rejects.toThrow(/names slide 3, but you are sending 2 pictures/);
+    await expect(start([{ slide: 1, text: "x" }, { slide: 1, text: "y" }])).rejects.toThrow(/slide 1 twice/);
+    await expect(start([{ slide: 1, text: "x", y: 99 }])).rejects.toThrow(/slide_text\.y is 5 to 95/);
+    await expect(start([{ slide: 1, text: "x", color: "#fff" }])).rejects.toThrow(/slide_text\.color must be one of/);
+    await expect(start([{ slide: 1, text: "x".repeat(121) }])).rejects.toThrow(/under 120 characters/);
+    await expect(start([{ slide: 1, text: "  " }])).rejects.toThrow(/leave the slide out/);
+    await expect(start([{ slide: 1, text: "x", font: "Comic" }])).rejects.toThrow();
+    expect(await db.select().from(schema.reelCuts)).toHaveLength(0);
+    const tool = text(await startCarouselUpload.handler({ brand: a.slug, title: "T", slide_sizes: [1000, 1000], slide_text: [{ slide: 2, text: "Two" }] } as never, ctxOf(a)));
+    expect((await rowOf(String(tool.cut_ref))).pending).toMatchObject({ slideText: { "slide-02.jpg": { text: "Two" } } });
+  });
+});

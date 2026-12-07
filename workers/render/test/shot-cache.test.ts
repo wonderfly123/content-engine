@@ -1,10 +1,10 @@
 /** The shot cache of builder renders: the job fields, grade jobs, the helpers' plan, the text pass and the timings (src/shot-cache.ts). */
 import { describe, expect, it } from "vitest";
-import { callbackBody, validateJob, type GradeJob, type JobResult, type RenderJob } from "../src/contract.ts";
+import { callbackBody, MAX_CLIPS, validateJob, type GradeJob, type JobResult, type RenderJob } from "../src/contract.ts";
 import { burnFilters, FPS, HEIGHT, shotArgs, textPassArgs, WIDTH, type SourceInfo } from "../src/plan.ts";
 import { cleanResult } from "../src/result.ts";
 import {
-  CACHE_VERSION, cleanPhases, cleanShotCounts, gradeJob, helperRunners, markHelped, mayHelp, MIN_HELPED_SHOTS, planHelpers, usesCache,
+  CACHE_VERSION, cleanPhases, MAX_GRADE_CLIPS, cleanShotCounts, gradeJob, helperRunners, markHelped, mayHelp, MIN_HELPED_SHOTS, planHelpers, usesCache,
 } from "../src/shot-cache.ts";
 import { layoutText, type ShotText } from "../src/text.ts";
 import { SHOT_CACHE_VERSION, SHOT_OUTPUT } from "@/lib/builder/shot-cache";
@@ -13,6 +13,9 @@ describe("the app keys its shot cache with this worker's settings", () => {
   it("has the same cache version and shot size (bump both together)", () => {
     expect(SHOT_CACHE_VERSION).toBe(CACHE_VERSION);
     expect(SHOT_OUTPUT).toEqual({ width: WIDTH, height: HEIGHT, fps: FPS });
+  });
+  it("lets a grade job hold as many clips as a render", () => {
+    expect(MAX_GRADE_CLIPS).toBe(MAX_CLIPS);
   });
 });
 

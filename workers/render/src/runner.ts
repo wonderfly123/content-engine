@@ -233,7 +233,7 @@ export class RenderRunner extends DurableObject<Env> {
       ? { ok: false, error: result.error }
       : "graded" in result
         ? { ok: true, graded: result.graded, cached: result.cached, failed: result.failed, computeSeconds: result.computeSeconds }
-        : { ok: true, seconds: result.seconds, computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}), ...("shots" in result && result.shots ? { shots: result.shots } : {}) };
+        : { ok: true, ...("seconds" in result ? { seconds: result.seconds } : {}), computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}), ...("shots" in result && result.shots ? { shots: result.shots } : {}) };
     console.log(JSON.stringify({ jobId: entry.job.jobId, kind: entry.job.kind, attempts: entry.attempts, ...r }));
     if (!entry.job.callbackUrl) return this.storeResult(key, entry, result);
     entry.result = result;

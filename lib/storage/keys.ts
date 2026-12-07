@@ -12,6 +12,7 @@
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-<uploadId>/slide-01.jpg|thumb.jpg  (a picture piece uploaded for Reels review)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-bed-<uuid>.<ext>                  (that cut's sound bed, when uploaded)
  *   ws/<workspaceId>/reels/<reelCutId>/v<version>-voice-<uuid>.<ext>                (a voice-over recorded in the app for that cut)
+ *   ws/<workspaceId>/reels/<reelCutId>/incoming-<uploadId>.<ext>                    (a picture the reviewer sends to add to a picture piece, as uploaded)
  *   ws/<workspaceId>/webcopy/<assetId>.mp4                                         (a library video's web copy)
  *
  * `incoming` is a key area only, not a media kind: an uploaded clip is a `raw` clip wherever its
@@ -217,6 +218,30 @@ export function buildReelSlideKey({ workspaceId, rowId, version, uploadId, file 
   if (!Number.isInteger(version) || version < 1) throw new InvalidMediaKeyError("Invalid version.");
   if (typeof file !== "string" || !(SLIDE_FILE.test(file) || file === THUMB_FILE)) throw new InvalidMediaKeyError("Invalid picture file name.");
   return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${uploadId.toLowerCase()}/${file}`;
+}
+
+/** The picture types a reviewer may send to add to a picture piece, and the extension each is stored with. */
+export const PICTURE_UPLOAD_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "image/heif": "heif", "image/webp": "webp" } as const;
+export type PictureUploadType = keyof typeof PICTURE_UPLOAD_TYPES;
+
+/** A picture's type as the browser says it (lower case, any `;...` dropped), if it is one of those; otherwise null. */
+export function pictureUploadType(raw: string): PictureUploadType | null {
+  const type = raw.split(";")[0].trim().toLowerCase();
+  return Object.hasOwn(PICTURE_UPLOAD_TYPES, type) ? (type as PictureUploadType) : null;
+}
+
+/**
+ * A picture the reviewer sends from their computer to add to a picture piece, as uploaded (the render service makes the
+ * clean slide from it): `ws/<workspaceId>/reels/<rowId>/incoming-<uploadId>.<jpg|png|heic|heif|webp>`. Built here from
+ * the row's own ids, never taken from the browser.
+ */
+export function buildReelPictureUploadKey({ workspaceId, rowId, uploadId, contentType }: { workspaceId: string; rowId: string; uploadId: string; contentType: PictureUploadType }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["cut", rowId], ["upload", uploadId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  const ext = Object.hasOwn(PICTURE_UPLOAD_TYPES, contentType) ? PICTURE_UPLOAD_TYPES[contentType] : undefined;
+  if (!ext) throw new InvalidMediaKeyError("Invalid picture type.");
+  return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/incoming-${uploadId.toLowerCase()}.${ext}`;
 }
 
 /**

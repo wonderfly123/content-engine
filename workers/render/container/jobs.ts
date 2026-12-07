@@ -1,7 +1,9 @@
 /**
  * The jobs, run inside the container (and by the local end-to-end check): `render` cuts an edited video from
- * library clips, `proxy` makes a small web-playable copy of one clip (`transcribe` is container/transcribe.ts, `grade`, a
- * builder render's helper, container/cached-shots.ts). Both read their sources straight from the
+ * library clips, `proxy` makes a small web-playable copy of one clip, `pictures` puts text on a carousel's slides
+ * (container/pictures.ts), `prepare` makes a picture the reviewer added into a clean slide (container/prepare.ts),
+ * `transcribe` takes the audio out for whisper (container/transcribe.ts) and `grade`, a builder render's helper, grades
+ * shots into the cache (container/cached-shots.ts). Both read their sources straight from the
  * presigned links with ffmpeg, write to a scratch folder that is removed afterwards, and PUT one mp4 to the output link.
  * Errors that come back never include a link.
  */
@@ -21,6 +23,8 @@ import { JobError, mapLimit } from "./exec.ts";
 import { runReport } from "./report.ts";
 import { check, fetchLut, ffmpeg, probeJson, putFile, type Ctx, type FileCheck } from "./shared.ts";
 import { extractAudio } from "./transcribe.ts";
+import { pictures } from "./pictures.ts";
+import { prepare } from "./prepare.ts";
 
 export interface RunOptions {
   /** Where scratch folders go (default: the OS temp folder). */
@@ -212,6 +216,16 @@ export async function runJob(job: Job, opts: RunOptions = {}): Promise<AnyResult
       const extracted: TranscribeResult = { ...(await extractAudio(job, ctx)), computeSeconds: seconds() };
       opts.log?.({ jobId: job.jobId, kind: job.kind, ok: true, seconds: extracted.seconds, computeSeconds: extracted.computeSeconds });
       return extracted;
+    }
+    if (job.kind === "pictures") {
+      const drawn = { ...(await pictures(job, ctx)), computeSeconds: seconds() };
+      opts.log?.({ jobId: job.jobId, kind: job.kind, ok: true, pictures: drawn.pictures.length, computeSeconds: drawn.computeSeconds });
+      return drawn;
+    }
+    if (job.kind === "prepare") {
+      const made = { ...(await prepare(job, ctx)), computeSeconds: seconds() };
+      opts.log?.({ jobId: job.jobId, kind: job.kind, ok: true, pictures: 1, computeSeconds: made.computeSeconds });
+      return made;
     }
     const done = job.kind === "render" ? await render(job, ctx) : await proxy(job, ctx);
     const result: JobResult = {

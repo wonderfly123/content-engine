@@ -13,6 +13,12 @@
  *          played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
+ *     { kind: "pictures", jobId, height, slides: [{ url, text: { value, x, y, sizePct, widthPct, color }, output: { url, contentType: "image/jpeg" } }], callbackUrl }
+ *       -> each clean slide 1080 wide by `height` (1350 for 4:5) with its text burned in, laid out as the video's opening
+ *          text is (centre x, y in percent of the picture), a JPEG at q 2 with no metadata (lib/reels/picture-render.ts)
+ *     { kind: "prepare", jobId, width: 1080, height, source: { url }, focus: { x, y }, output: { url, contentType: "image/jpeg" }, callbackUrl }
+ *       -> a picture the reviewer added (JPEG, PNG, HEIC or WebP) made into a clean slide: upright, filling 1080 x `height`,
+ *          cropped around the focus (0 to 1), a JPEG at q 2 with no metadata (lib/reels/slide-pictures-server.ts)
  *     Builder jobs (lib/builder/cloud-jobs.ts) carry `owner` (the brand id) and no callbackUrl: nothing is called back,
  *     the result is polled with getRenderJob (GET <url>/jobs/<jobId>?owner=). A render then may also take audio.in /
  *     gainDb / fadeOut, a per-clip lut, a `bedOutput` (the cut's sound bed) and a `report` (black/freeze/loudness and
@@ -21,6 +27,8 @@
  *   later: POST callbackUrl, signed (renderSignatureValid below)
  *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor?,
  *       textWidthPct?, captionsWidthPct? } | { jobId, kind, ok: false, error }
+ *     pictures: { jobId, kind: "pictures", ok: true, pictures: [{ sizeBytes, width, height }], computeSeconds } (in slide order) | the same failure
+ *     prepare: the same with kind "prepare" and exactly one picture
  *     `text` / `voice` / `captions` (booleans) say whether each was applied, `textSizePct` / `textColor` what the text
  *     was burned with, and `textWidthPct` / `captionsWidthPct` the line width each was wrapped to. A container older than those fields drops them and answers without them, so a render that asked
  *     for any of them counts as failed unless it is confirmed (lib/reels/cloud-render.ts notConfirmed).
@@ -179,10 +187,46 @@ export interface TranscribeJob {
   callbackUrl?: string;
 }
 
+/** A picture piece's text, burned into copies of its clean slides (lib/reels/picture-render.ts). */
+export interface PicturesJob {
+  kind: "pictures";
+  jobId: string;
+  /** Output height in pixels; the width is always 1080 (1350 for a 4:5 slide). */
+  height: number;
+  slides: Array<{
+    url: string;
+    /** As the opening text: 1 to 120 characters (line breaks allowed), centre x 10..90 and y 5..95 percent, size 3..14, width 30..95, #RRGGBB. */
+    text: { value: string; x: number; y: number; sizePct: number; widthPct: number; color: string };
+    output: { url: string; contentType: "image/jpeg" };
+  }>;
+  callbackUrl: string;
+}
+
+/** A picture the reviewer added to a carousel, made into a clean slide (lib/reels/slide-pictures-server.ts). */
+export interface PrepareJob {
+  kind: "prepare";
+  jobId: string;
+  /** Always 1080 wide; the height is the carousel's own (1350 for 4:5). */
+  width: number;
+  height: number;
+  /** The picture as uploaded (JPEG, PNG, HEIC/HEIF or WebP) or a library original. */
+  source: { url: string };
+  /** The point kept in view when it is cropped, 0 to 1 across and down. */
+  focus: { x: number; y: number };
+  output: { url: string; contentType: "image/jpeg" };
+  callbackUrl: string;
+}
+
+/**
+ * Whether the render service refused a job because it is a version from before that job's kind existed: it then says the
+ * kind is unknown, or (checking the video output a render or proxy has first) that "output" needs a video/mp4.
+ */
+export const refusedAsOldService = (error: string): boolean => /"kind" must be|"output" needs an https "url" and "contentType" video\/mp4/.test(error);
+
 export type PostResult = { ok: true } | { ok: false; error: string };
 
 /** Sends one job. Never throws: a refusal or an unreachable container is a plain sentence. */
-export async function postRenderJob(target: RenderTarget, job: RenderJob | ProxyJob | TranscribeJob): Promise<PostResult> {
+export async function postRenderJob(target: RenderTarget, job: RenderJob | ProxyJob | TranscribeJob | PicturesJob | PrepareJob): Promise<PostResult> {
   try {
     const res = await fetch(target.url, {
       method: "POST",
@@ -321,6 +365,44 @@ export const renderCallbackSchema = z.discriminatedUnion("ok", [
   }),
 ]);
 export type RenderCallback = z.infer<typeof renderCallbackSchema>;
+
+/** The answer to a `pictures` job: each burned picture's size and pixels, in the job's slide order. */
+export const picturesCallbackSchema = z.discriminatedUnion("ok", [
+  z.object({
+    jobId: z.string().uuid(),
+    kind: z.literal("pictures"),
+    ok: z.literal(true),
+    pictures: z.array(z.object({ sizeBytes: z.number().int().positive(), width: z.number().int().positive(), height: z.number().int().positive() })).min(1).max(10),
+    computeSeconds: z.number().nonnegative().nullable().optional(),
+  }),
+  z.object({
+    jobId: z.string().uuid(),
+    kind: z.literal("pictures"),
+    ok: z.literal(false),
+    error: z.string().max(2000).nullable().optional(),
+    computeSeconds: z.number().nonnegative().nullable().optional(),
+  }),
+]);
+export type PicturesCallback = z.infer<typeof picturesCallbackSchema>;
+
+/** The answer to a `prepare` job: the one clean slide's size and pixels. */
+export const prepareCallbackSchema = z.discriminatedUnion("ok", [
+  z.object({
+    jobId: z.string().uuid(),
+    kind: z.literal("prepare"),
+    ok: z.literal(true),
+    pictures: z.array(z.object({ sizeBytes: z.number().int().positive(), width: z.number().int().positive(), height: z.number().int().positive() })).length(1),
+    computeSeconds: z.number().nonnegative().nullable().optional(),
+  }),
+  z.object({
+    jobId: z.string().uuid(),
+    kind: z.literal("prepare"),
+    ok: z.literal(false),
+    error: z.string().max(2000).nullable().optional(),
+    computeSeconds: z.number().nonnegative().nullable().optional(),
+  }),
+]);
+export type PrepareCallback = z.infer<typeof prepareCallbackSchema>;
 
 /** The header the container signs with. */
 export const RENDER_SIGNATURE_HEADER = "x-nekter-signature";

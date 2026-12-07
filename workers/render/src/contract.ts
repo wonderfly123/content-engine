@@ -1,7 +1,7 @@
 /**
  * The contract of the render service, shared by the Worker (src/index.ts) and the container (container/*.ts):
- * the two job kinds with their strict validation, the bearer check, the callback body and its signature, and
- * the retry and pool helpers. No Cloudflare or Node imports, so vitest runs it as is (test/*.test.ts) and the
+ * the job kinds with their strict validation, the bearer check, the callback body and its signature, and
+ * the retry and pool helpers (src/runtime.ts). No Cloudflare or Node imports, so vitest runs it as is (test/*.test.ts) and the
  * container runs it with Node's type stripping (erasable TypeScript only: no enums, no parameter properties).
  *
  * Nothing in this file knows which app calls it. Copying the service into another app changes names only
@@ -13,8 +13,12 @@ import { cleanReport, validReport, type RenderReport, type ReportResult } from "
 import {
   CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_DEFAULT_WIDTH_PCT, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PCT, TEXT_MIN_SIZE_PCT, TEXT_MIN_WIDTH_PCT,
 } from "./text.ts";
-import { validCache, validCacheVersion, type RenderPhases, type ShotCache, type ShotCounts } from "./shot-cache.ts";
+import { validCache, validCacheVersion, validGrade, type GradeJob, type GradeResult, type RenderPhases, type ShotCache, type ShotCounts } from "./shot-cache.ts";
 import { validTranscribe, type TranscribeSource, type TranscriptSegment } from "./transcribe.ts";
+import { validPictures, type PicturesJob, type PicturesResult } from "./pictures.ts";
+import { validPrepare, type PrepareJob } from "./prepare.ts";
+
+export type { GradeJob, GradeResult, PicturesJob, PicturesResult, PrepareJob };
 
 export { validUrl, MAX_URL_CHARS, type ValidateOptions };
 
@@ -128,18 +132,6 @@ export interface RenderJob {
   cacheVersion?: number;
 }
 
-/** Builder renders only, sent by a runner to another (src/runner.ts): grade these shots into the shot cache, nothing else. */
-export interface GradeJob {
-  kind: "grade";
-  jobId: string;
-  owner: string;
-  cacheVersion: number;
-  /** Every clip has `cache`. */
-  clips: RenderClip[];
-  /** Never: a grade job's result is only stored. */
-  callbackUrl?: undefined;
-}
-
 export interface ProxyJob {
   kind: "proxy";
   jobId: string;
@@ -159,7 +151,7 @@ export interface TranscribeJob {
   owner?: string;
 }
 
-export type Job = RenderJob | ProxyJob | TranscribeJob | GradeJob;
+export type Job = RenderJob | ProxyJob | TranscribeJob | PicturesJob | PrepareJob | GradeJob;
 
 export const MAX_CLIPS = 200;
 /** 200 clips with 4 KiB links is about 850 KB, inside a Durable Object's 2 MB value limit. */
@@ -316,18 +308,19 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if ("error" in t) return bad(t.error);
     return { ok: true, job: { kind: "transcribe", jobId, source: t.source, language: t.language, ...who } };
   }
+  if (raw.kind === "pictures") {
+    const p = validPictures(raw, opts);
+    if ("error" in p) return bad(p.error);
+    return { ok: true, job: { kind: "pictures", jobId, height: p.height, slides: p.slides, ...who } };
+  }
+  if (raw.kind === "prepare") {
+    const p = validPrepare(raw, opts);
+    if ("error" in p) return bad(p.error);
+    return { ok: true, job: { kind: "prepare", jobId, ...p, ...who } };
+  }
   if (raw.kind === "grade") {
-    if (!owner || callbackUrl) return bad('A "grade" job needs "owner" and no "callbackUrl".');
-    if (!validCacheVersion(raw.cacheVersion)) return bad('"cacheVersion" must be a whole number from 1.');
-    if (!Array.isArray(raw.clips) || raw.clips.length < 1 || raw.clips.length > MAX_CLIPS) return bad(`"clips" must hold 1 to ${MAX_CLIPS} clips.`);
-    const clips: RenderClip[] = [];
-    for (let i = 0; i < raw.clips.length; i++) {
-      const c = validClip(raw.clips[i], i + 1, opts, true);
-      if ("error" in c) return bad(c.error);
-      if (!c.clip.cache) return bad(`Clip ${i + 1} needs "cache".`);
-      clips.push(c.clip);
-    }
-    return { ok: true, job: { kind: "grade", jobId, owner, cacheVersion: raw.cacheVersion, clips } };
+    const g = validGrade(raw, owner, callbackUrl, (c, n) => validClip(c, n, opts, true));
+    return "error" in g ? bad(g.error) : { ok: true, job: { jobId, ...g } };
   }
   const output = validOutput(raw.output, opts);
   if (!output) return bad('"output" needs an https "url" and "contentType" video/mp4.');
@@ -337,7 +330,7 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     if (!url) return bad('"source.url" must be an https link.');
     return { ok: true, job: { kind: "proxy", jobId, source: { url }, output, ...who } };
   }
-  if (raw.kind !== "render") return bad('"kind" must be "render", "proxy" or "transcribe".');
+  if (raw.kind !== "render") return bad('"kind" must be "render", "proxy", "transcribe", "pictures" or "prepare".');
 
   if (!Array.isArray(raw.clips) || raw.clips.length < 1 || raw.clips.length > MAX_CLIPS) return bad(`"clips" must hold 1 to ${MAX_CLIPS} clips.`);
   const clips: RenderClip[] = [];
@@ -447,17 +440,8 @@ export interface TranscribeResult {
   audioBase64?: string;
 }
 
-/** What a grade job ends with: shots graded and written to the cache, found there already, and failed (nothing else waits on them). */
-export interface GradeResult {
-  ok: true;
-  graded: number;
-  cached: number;
-  failed: number;
-  computeSeconds: number;
-}
-
 /** Everything a job can end with. */
-export type AnyResult = JobResult | TranscribeResult | GradeResult;
+export type AnyResult = JobResult | TranscribeResult | PicturesResult | GradeResult;
 
 /** A pixel size: a whole number from 1 to 32768. */
 export const validPixels = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 32768;
@@ -465,6 +449,7 @@ export const validPixels = (n: unknown): n is number => typeof n === "number" &&
 /** The exact callback body (the signature covers these bytes). Key order: jobId, kind, ok, then the rest. */
 export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: AnyResult): string {
   if (!result.ok) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: false, error: result.error });
+  if ("pictures" in result) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: true, pictures: result.pictures, computeSeconds: result.computeSeconds });
   if ("hasAudio" in result) {
     return JSON.stringify({
       jobId: job.jobId, kind: job.kind, ok: true, seconds: result.seconds, hasAudio: result.hasAudio, meanDb: result.meanDb, maxDb: result.maxDb,
@@ -494,6 +479,4 @@ export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: AnyResult
 /** A message safe to send back: no links, at most 200 characters. */
 export const safeMessage = (text: string): string => text.replace(/[a-z][a-z0-9+.-]*:\/\/\S*[^\s:,.]/gi, "[link]").trim().slice(0, 200);
 
-// ---- time limits and retries (src/limits.ts) ---------------------------------------------------------------
-
-export * from "./limits.ts";
+export * from "./runtime.ts";
