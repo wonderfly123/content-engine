@@ -152,6 +152,7 @@ export const routes: RouteAttack[] = [
   { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim), action: "save_caption", caption: "taken over" } }) },
   { route: "app/api/reels/route.ts", method: "PATCH", name: "uploaded cut, send back", build: (victim) => ({ body: { ref: uploaded(victim), action: "request_changes", note: "taken over" } }) },
   { route: "app/api/reels/route.ts", method: "DELETE", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
+  { route: "app/api/reels/slides/route.ts", method: "POST", name: "uploaded cut, reorder pictures", build: (victim) => ({ body: { ref: uploaded(victim), order: ["slide-02.jpg", "slide-01.jpg"] } }) },
   { route: "app/api/reels/accept/route.ts", method: "POST", name: "uploaded cut", build: (victim) => ({ form: { ref: uploaded(victim), voice: "0", hook: "" } }) },
   {
     route: "app/api/reels/accept/route.ts",
@@ -220,6 +221,8 @@ export const routes: RouteAttack[] = [
     build: (victim, attacker) => ({ query: { ref: cloud(attacker).cut, footage: "1", file: cloud(victim).asset } }),
     skipOwnerControl: "the request names the attacker's cut",
   },
+  { route: "app/api/reels/media/route.ts", method: "GET", name: "cloud clips, sound of the live preview", build: (victim) => ({ query: { ref: cloud(victim).cut, file: "audio" } }) },
+  { route: "app/api/reels/media/route.ts", method: "GET", name: "cloud clips, voice-over of the live preview", build: (victim) => ({ query: { ref: cloud(victim).cut, file: "voice" } }), skipOwnerControl: "the seeded cut has no voice-over: 404 for everyone" },
   { route: "app/api/reels/thumb/route.ts", method: "GET", name: "cloud clips, a shot's thumbnail", build: (victim) => ({ query: { ref: cloud(victim).cut, file: cloud(victim).asset } }) },
   {
     route: "app/api/reels/thumb/route.ts",

@@ -15,9 +15,10 @@ import { CaptionsOverlay, type CaptionsDraft } from "./captions-step";
 import { ClipEditorTextPanel } from "./clip-editor-text-panel";
 import { ClipTimeline } from "./clip-timeline";
 import { HookOverlay } from "./hook-overlay";
-import { footageUrl, thumbUrl } from "./shared";
+import { footageUrl, mediaUrl, thumbUrl } from "./shared";
 import { useTextBoxSelection } from "./text-box";
 import { useClipPlayer } from "./use-clip-player";
+import { ClipSoundTags, useClipSound } from "./use-clip-sound";
 
 interface ClipEditorProps {
   cut: ReelCutView;
@@ -133,6 +134,12 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const srcOf = useCallback((file: string) => footageUrl(cut, file), [cut.ref]);
   const player = useClipPlayer(clips, srcOf);
+  // The same sound the render will play (the bed or the uploaded video's audio, any voice-over, shots with their own sound), so trims are heard.
+  const sound = useClipSound(player, clips, {
+    audioSrc: cut.cloudSound ? mediaUrl(cut, "audio") : null,
+    voiceSrc: cut.cloudSound?.voice ? mediaUrl(cut, "voice") : null,
+    bed: Boolean(cut.cloudSound?.bed),
+  });
   // The text box selected on the video; selecting one pauses playback. A click on the video with a box selected only
   // deselects it (the press is seen before the box lets go), it does not also start playback.
   const boxes = useTextBoxSelection(() => player.pause());
@@ -212,8 +219,8 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
     },
     onSuccess: (_d, body) => {
-      // A cut with cloud clips renders after the save: the review shows "Rendering your edit" until the new video is in.
-      toast.success("revert" in body ? "Back to the original cut" : cut.cloudClips ? "Saved. Your edit is rendering; the cut shows it when it is ready." : "Saved. The preview now shows your edit.");
+      // A cut with cloud clips renders after the save: the review plays the edit live while the final video is made.
+      toast.success("revert" in body ? "Back to the original cut" : cut.cloudClips ? "Saved. Playing your edit while the final video is made." : "Saved. The preview now shows your edit.");
       onSaved();
       onClose();
     },
@@ -272,6 +279,7 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
               <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
               <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />
             </div>
+            <ClipSoundTags sound={sound} />
             {hook && player.time < placement.seconds && (
               <HookOverlay text={hook} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color} onMove={(x, y) => onPlacement({ ...placement, x, y })}
                 edit={{ ...boxes.of("hook"), brand: cut.brand, onStyle: onHookStyle, onText: onHookText }} />

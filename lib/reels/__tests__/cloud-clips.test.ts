@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { clipsProblem, duplicateClip, flatten, moveClip, overlayInto, splitAt, trimLeft, trimRight, type EditorClip } from "@/lib/reels/clips";
-import { failRender, fromClip, landRender, liveRender, renderAudioKey, renderState, revertToOriginal, sameClips, timelineMatches, toClip, RENDER_TOO_LONG } from "@/lib/reels/cloud-clips";
+import { failRender, fromClip, landRender, liveRender, needsOtherRender, playbackAudioKey, renderAudioKey, renderState, revertToOriginal, sameClips, timelineMatches, toClip, RENDER_TOO_LONG } from "@/lib/reels/cloud-clips";
 import type { CloudClip, UploadedCut } from "@/lib/reels/stores/types";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -110,5 +110,38 @@ describe("renders in flight", () => {
     expect(failed.preview).toBe(cut.preview);
     expect(failed.clips).toMatchObject({ list: cut.clips!.list, render: null, lastRender: { ok: false, error: "Your edit could not be rendered.", computeSeconds: 3 } });
     expect(renderState(failed, now).renderError).toBe("Your edit could not be rendered.");
+  });
+});
+
+describe("the sound of the live preview", () => {
+  const now = new Date("2026-01-01T12:00:00Z");
+  const voice = { key: "v.webm", sizeBytes: 1, contentType: "audio/webm" as const };
+  const list: CloudClip[] = [{ assetId: A, in: 0, dur: 2, speed: 1 }];
+  const cutWith = (clips: Partial<NonNullable<UploadedCut["clips"]>>): Pick<UploadedCut, "clips" | "preview"> => ({ preview: "p.mp4", clips: { list, ...clips } });
+
+  it("audio is what a render plays; voice is the render in flight's own, else the video's; none without cloud clips", () => {
+    expect(playbackAudioKey(cutWith({}), "audio", now)).toBe("p.mp4");
+    expect(playbackAudioKey(cutWith({ bed: { key: "bed.m4a", sizeBytes: 1, contentType: "audio/mp4" } }), "audio", now)).toBe("bed.m4a");
+    expect(playbackAudioKey(cutWith({}), "voice", now)).toBeNull();
+    expect(playbackAudioKey(cutWith({ voice }), "voice", now)).toBe("v.webm");
+    const live = { jobId: "j", requestedAt: now.toISOString(), by: "u", list, key: "k" };
+    expect(playbackAudioKey(cutWith({ voice, render: live }), "voice", now)).toBeNull();
+    expect(playbackAudioKey(cutWith({ voice, render: { ...live, voice: { ...voice, key: "new.webm" } } }), "voice", now)).toBe("new.webm");
+    expect(playbackAudioKey({ preview: "p.mp4" }, "audio", now)).toBeNull();
+  });
+
+  it("another render is needed for a voice-over taken or kept, other text, or other captions", () => {
+    const text = { value: "Hi", seconds: 3, x: 50, y: 20 };
+    const none = { voice: false, text: null, captions: null };
+    expect(needsOtherRender({}, none)).toBe(false);
+    expect(needsOtherRender({ text }, { ...none, text: { ...text } })).toBe(false);
+    expect(needsOtherRender({}, { ...none, voice: true })).toBe(true);
+    expect(needsOtherRender({ voice }, none)).toBe(true);
+    expect(needsOtherRender({ text }, none)).toBe(true);
+    expect(needsOtherRender({}, { ...none, text })).toBe(true);
+    expect(needsOtherRender({ text }, { ...none, text: { ...text, x: 40 } })).toBe(true);
+    const captions = { lines: [{ from: 0, to: 1, text: "a" }], y: 70, size: 6, color: "yellow" };
+    expect(needsOtherRender({ captions }, { ...none, captions: { ...captions } })).toBe(false);
+    expect(needsOtherRender({ captions }, none)).toBe(true);
   });
 });

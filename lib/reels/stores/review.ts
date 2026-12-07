@@ -9,7 +9,8 @@
  * `editing` for whoever made the cut. Send back leaves a note and marks changes requested.
  *
  * A cut uploaded with its shots by library asset (`cut.clips`, lib/reels/cloud-clips.ts) offers Edit clips and notes
- * pinned to clips without local files; while a render of it is in flight it cannot be accepted. Without local files
+ * pinned to clips without local files; while a render of it is in flight it can be accepted only when that render already
+ * carries what the reviewer wants (acceptDuringRender: the render is marked accepted). Without local files
  * it offers a voice-over and opening text too: Accept renders them into the video in the cloud
  * (lib/reels/cloud-accept.ts). The recording goes from the browser straight to R2 first (POST /api/reels/voice), so the
  * accept form carries `voice=1` and no audio. The cut stays in Review and edit while that renders and moves to Final
@@ -24,7 +25,7 @@ import { CAPTION_CONTROL, CAPTION_MAX_CHARS, captionStyleOf } from "@/lib/reels/
 import { addClipNotes, addOverallNote, overallNotes, pinClipNotes, type ClipNote, type ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { parseEdl } from "@/lib/reels/clips";
 import { clipAssets } from "@/lib/reels/cloud-assets";
-import { acceptCloudCut } from "@/lib/reels/cloud-accept";
+import { acceptCloudCut, acceptDuringRender } from "@/lib/reels/cloud-accept";
 import { hasCloudClips, liveRender, sameClips, toClip, RENDERING_NOW } from "@/lib/reels/cloud-clips";
 import { keptSeconds, type ReelRange } from "@/lib/reels/edits";
 import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
@@ -191,9 +192,13 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   if (!inFirstReview(row.cut.stage)) throw new Error("this cut is not waiting for review");
   // A picture piece has nothing for the editor to do: any trim, recording or opening text that was sent is refused, and accepting it moves it straight to Final review.
   if (isPictureKind(row.cut.kind)) return acceptPicture(scope, ref, input, admin);
-  // A saved clip edit is rendering: the video is about to change, so it cannot be accepted yet.
-  if (liveRender(row.cut, new Date())) throw new Error(RENDERING_NOW);
   const cap = await capabilityOf(row, admin);
+  // A saved clip edit is rendering. If the reviewer wants nothing more on the video than that render carries, the render
+  // itself is marked accepted; anything else waits for the new video.
+  if (liveRender(row.cut, new Date())) {
+    if (!cap.local && hasCloudClips(row.cut)) return acceptDuringRender(scope, ref, row, input, admin);
+    throw new Error(RENDERING_NOW);
+  }
   // Without local files a cut with cloud clips takes a voice-over and opening text through a cloud render.
   if (!cap.local && hasCloudClips(row.cut)) {
     const rendering = await acceptCloudCut(scope, ref, row, input, admin, ctx);
