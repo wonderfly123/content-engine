@@ -13,6 +13,8 @@
       "images": { "base": { "dockerfile": "./Dockerfile" } }
     }
   ],
+  // Workers AI: whisper for transcribe jobs (src/index.ts).
+  "ai": { "binding": "AI" },
   "durable_objects": {
     "bindings": [{ "name": "RENDER_RUNNER", "class_name": "RenderRunner" }]
   },
@@ -24,6 +26,26 @@
     "RENDER_POOL_SIZE": "6",
     // 4 vCPU, 12 GiB, 20 GB disk (developers.cloudflare.com/containers/platform/limits).
     "RENDER_INSTANCE": "standard-4"
-  }
+  },
   // Secret, never in this file: CF_RENDER_SECRET (npx wrangler secret put CF_RENDER_SECRET).
+
+  // The builders' own copy (worker nekter-render-builder): `npx wrangler deploy --env builder`. Same code; its own
+  // container application, runners and secret, so builder jobs never touch the app's worker. Bindings do not inherit.
+  "env": {
+    "builder": {
+      "containers": [
+        {
+          "name": "nekter-render-builder-renderrunner",
+          "class_name": "RenderRunner",
+          "scheduling_policy": "durable_object",
+          "images": { "base": { "dockerfile": "./Dockerfile" } }
+        }
+      ],
+      "ai": { "binding": "AI" },
+      "durable_objects": {
+        "bindings": [{ "name": "RENDER_RUNNER", "class_name": "RenderRunner" }]
+      },
+      "vars": { "RENDER_POOL_SIZE": "2", "RENDER_INSTANCE": "standard-4" }
+    }
+  }
 }

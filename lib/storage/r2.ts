@@ -312,6 +312,32 @@ export async function putObjectFile(key: string, file: string, contentType: stri
   return { size };
 }
 
+/**
+ * Copies one object to another key inside the bucket (S3 CopyObject, up to 5 GB; the bytes never come through this
+ * server). S3-style APIs can answer 200 with an error in the body, which counts as a failure.
+ */
+export async function copyObject(srcKey: string, dstKey: string): Promise<void> {
+  const { path: srcPath } = target(srcKey);
+  const res = await send("copy", "PUT", dstKey, { headers: { "x-amz-copy-source": uriEncode(srcPath, true) } });
+  const text = await res.text().catch(() => "");
+  if (/<Error>/.test(text)) throw new StorageRequestError("copy", res.status, errorCode(text));
+}
+
+/** Writes a small text object (a JSON note next to a job's files) with one PUT. */
+export async function putObjectText(key: string, body: string, contentType: string): Promise<void> {
+  await send("put", "PUT", key, { headers: { "content-type": contentType }, body });
+}
+
+/** A small text object, or null when it does not exist. */
+export async function getObjectText(key: string): Promise<string | null> {
+  try {
+    return await (await send("get", "GET", key)).text();
+  } catch (err) {
+    if (err instanceof StorageRequestError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 export async function deleteObject(key: string): Promise<void> {
   await send("delete", "DELETE", key);
 }

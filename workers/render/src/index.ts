@@ -18,17 +18,28 @@
  * body read has its own time limit, and one alarm step is cut off at STEP_LIMIT_MS, so an alarm cannot hang. A callback the app answers with 5xx, or that cannot be sent, is tried again with
  * backoff (MAX_CALLBACK_ATTEMPTS). A repeated jobId while the first is still stored is ignored, so it never starts a
  * second run. Alarms run at least once, so a runner restarted mid-job picks the job up again from storage.
+ *
+ * Builder mode: a job with an `owner` may leave callbackUrl out. Its result is then stored as `result:<jobId>` for 24 hours
+ * (purged by the alarm) and read with `GET /jobs/<jobId>?owner=<owner>` (same bearer): 200 { state: "queued" | "running" |
+ * "done", result? }, 404 when unknown, expired, or the owner differs. A repeated jobId is ignored while its result is stored.
+ *
+ * Transcribe jobs: the container answers with a small mp3 (base64); the runner calls Workers AI (whisper) in the same step
+ * that sees it and concludes with only the transcript, so the audio is never written to storage.
  */
 import { DurableObject } from "cloudflare:workers";
 import { deliverCallback } from "./callback.ts";
 import {
   bearerMatches, callbackBody, instanceType, JOB_TIMEOUT_MS, MAX_BODY_CHARS, MAX_CALLBACK_ATTEMPTS, MAX_RUN_ATTEMPTS, MAX_START_WAITS, poolSize, retryDelayMs, runnerName, safeMessage,
   START_TIMEOUT_MS, START_WAIT_MS, STEP_LIMIT_MS, validateJob, withTimeout,
-  type Job, type JobResult,
+  type AnyResult, type Job, type TranscribeJob, type TranscribeResult,
 } from "./contract.ts";
+import { cleanResult } from "./result.ts";
+import { mapWhisper, TRANSCRIBE_MODEL } from "./transcribe.ts";
 
 export interface Env {
   RENDER_RUNNER: DurableObjectNamespace<RenderRunner>;
+  /** Workers AI (whisper, for transcribe jobs). */
+  AI: Ai;
   /** Worker secret: the bearer token callers send and the callback's signing key (the app's CF_RENDER_SECRET). */
   CF_RENDER_SECRET?: string;
   /** How many runners (and so containers at most) work at once. */
@@ -39,12 +50,26 @@ export interface Env {
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+const STATUS_PATH = /^\/jobs\/([^/]+)$/;
+const JOB_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const OWNER = /^[A-Za-z0-9_-]{1,80}$/;
+
+/** GET /jobs/<jobId>?owner=<owner>: where a builder-mode job stands; 404 for a job that is unknown, expired, or someone else's. */
+async function jobStatus(jobId: string, url: URL, env: Env): Promise<Response> {
+  const owner = url.searchParams.get("owner") ?? "";
+  if (!OWNER.test(owner)) return json(400, { error: 'Add the job\'s "owner" as a query parameter.' });
+  const status = JOB_ID.test(jobId) ? await env.RENDER_RUNNER.getByName(runnerName(jobId, poolSize(env.RENDER_POOL_SIZE))).status(jobId, owner) : null;
+  return status ? json(200, status) : json(404, { error: "No such job." });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method !== "POST") return json(405, { error: "Use POST." });
+    const poll = request.method === "GET" ? STATUS_PATH.exec(new URL(request.url).pathname) : null;
+    if (request.method !== "POST" && !poll) return json(405, { error: "Use POST." });
     const secret = env.CF_RENDER_SECRET?.trim();
     if (!secret) return json(500, { error: "The render service has no secret set." });
     if (!(await bearerMatches(request.headers.get("authorization"), secret))) return json(401, { error: "Wrong or missing bearer token." });
+    if (poll) return jobStatus(poll[1], new URL(request.url), env);
     let raw: string;
     try {
       raw = await request.text();
@@ -101,8 +126,29 @@ interface Entry {
   notBefore: number;
   /** When the container accepted the job (ms). */
   startedAt?: number;
-  result?: JobResult;
+  result?: AnyResult;
 }
+
+/** A builder-mode result as kept for polling. */
+interface StoredResult {
+  owner: string;
+  kind: Job["kind"];
+  result: AnyResult;
+  /** When it was stored (ms). */
+  at: number;
+}
+
+export interface JobStatus {
+  state: "queued" | "running" | "done";
+  result?: AnyResult;
+}
+
+/** How long a builder-mode result is kept. */
+const RESULT_TTL_MS = 24 * 60 * 60_000;
+/** Workers AI may take this long for one transcription (inside the alarm step's own limit). */
+const WHISPER_MS = 150_000;
+const WHISPER_FAILED = "The transcription service could not read the audio.";
+const pad = (n: number): string => String(n).padStart(15, "0");
 
 /** A failure of the container itself (not of the clip): worth asking again. */
 class ContainerError extends Error {}
@@ -127,16 +173,40 @@ export class RenderRunner extends DurableObject<Env> {
   /** Stores the job (once per job id while it is stored) and makes sure the alarm will run. */
   async enqueue(job: Job): Promise<void> {
     const idKey = `id:${job.jobId}`;
-    if (await this.ctx.storage.get(idKey)) return;
+    // Also ignored while its result is stored (builder mode), so a resent job never runs twice.
+    if ((await this.ctx.storage.get(idKey)) || (await this.ctx.storage.get(`result:${job.jobId}`))) return;
     const key = `job:${String(Date.now()).padStart(15, "0")}:${job.jobId}`;
     const entry: Entry = { job, stage: "submit", attempts: 0, callbackAttempts: 0, pollFails: 0, busyWaits: 0, startWaits: 0, notBefore: 0 };
     await this.ctx.storage.put({ [key]: entry, [idKey]: key });
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now());
+    await this.wakeNow();
+  }
+
+  /**
+   * Makes sure the alarm runs now. An alarm already set may be far away (the purge of a stored result is 24 hours out),
+   * so a new or overdue job pulls it forward instead of waiting for it.
+   */
+  private async wakeNow(): Promise<void> {
+    const at = await this.ctx.storage.getAlarm();
+    if (at === null || at > Date.now() + POLL_MS) await this.ctx.storage.setAlarm(Date.now());
+  }
+
+  /** Where a builder-mode job stands, for its owner: null when it is unknown, expired or someone else's. */
+  async status(jobId: string, owner: string): Promise<JobStatus | null> {
+    const stored = await this.ctx.storage.get<StoredResult>(`result:${jobId}`);
+    if (stored) return stored.owner === owner && stored.at + RESULT_TTL_MS > Date.now() ? { state: "done", result: stored.result } : null;
+    const key = await this.ctx.storage.get<string>(`id:${jobId}`);
+    const entry = key ? await this.ctx.storage.get<Entry>(key) : undefined;
+    if (!entry || entry.job.owner !== owner) return null;
+    if (entry.stage === "callback" && entry.result) return { state: "done", result: entry.result };
+    // A job that is due but whose alarm is far away (set by an older runner) is picked up now.
+    if (entry.notBefore <= Date.now()) await this.wakeNow();
+    return { state: entry.stage === "poll" ? "running" : "queued" };
   }
 
   /** One step of the job that is due and first in line; then the alarm is set for whatever is left. Never throws. */
   async alarm(): Promise<void> {
     try {
+      await this.purgeExpired();
       const due = await this.nextDue();
       if (due) {
         try {
@@ -180,11 +250,31 @@ export class RenderRunner extends DurableObject<Env> {
 
   private async scheduleNext(): Promise<void> {
     const all = [...(await this.pending()).values()];
-    if (all.length === 0) return;
     const running = all.some((e) => e.stage === "poll");
-    // While a job runs, queued submits wait for it: their own notBefore does not matter yet.
-    const at = Math.min(...all.filter((e) => !(running && e.stage === "submit")).map((e) => e.notBefore), Infinity);
+    // While a job runs, queued submits wait for it: their own notBefore does not matter yet. The next purge is an alarm too.
+    const at = Math.min(...all.filter((e) => !(running && e.stage === "submit")).map((e) => e.notBefore), await this.nextExpiry());
     if (at !== Infinity) await this.ctx.storage.setAlarm(Math.max(Date.now(), at));
+  }
+
+  /** When the oldest stored result expires (ms), or Infinity with none. The index keys `expires:<time>:<jobId>` sort by time. */
+  private async nextExpiry(): Promise<number> {
+    const [first] = (await this.ctx.storage.list<string>({ prefix: "expires:", limit: 1 })).keys();
+    return first ? Number(first.split(":")[1]) : Infinity;
+  }
+
+  /** Deletes the results that have been kept for 24 hours (60 at a time: a delete takes at most 128 keys; the alarm comes straight back for more). */
+  private async purgeExpired(): Promise<void> {
+    const expired = await this.ctx.storage.list<string>({ prefix: "expires:", end: `expires:${pad(Date.now() + 1)}`, limit: 60 });
+    if (expired.size === 0) return;
+    await this.ctx.storage.delete([...expired.keys(), ...[...expired.values()].map((id) => `result:${id}`)]);
+  }
+
+  /** Builder mode: keeps the result under `result:<jobId>` for 24 hours (the alarm purges it) and drops the job. */
+  private async storeResult(key: string, entry: Entry, result: AnyResult): Promise<void> {
+    const at = Date.now();
+    const stored: StoredResult = { owner: entry.job.owner ?? "", kind: entry.job.kind, result, at };
+    await this.ctx.storage.put({ [`result:${entry.job.jobId}`]: stored, [`expires:${pad(at + RESULT_TTL_MS)}:${entry.job.jobId}`]: entry.job.jobId });
+    await this.finish(key, entry);
   }
 
   private async finish(key: string, entry: Entry): Promise<void> {
@@ -195,14 +285,15 @@ export class RenderRunner extends DurableObject<Env> {
     await this.ctx.storage.put(key, entry);
   }
 
-  /** Moves the job to its callback with `result`. */
-  private async conclude(key: string, entry: Entry, result: JobResult): Promise<void> {
+  /** Moves the job to its callback with `result`; a job with no callback keeps the result for polling instead. */
+  private async conclude(key: string, entry: Entry, result: AnyResult): Promise<void> {
+    const r = result.ok ? { ok: true, seconds: result.seconds, computeSeconds: result.computeSeconds, ...("sizeBytes" in result ? { sizeBytes: result.sizeBytes } : {}) } : { ok: false, error: result.error };
+    console.log(JSON.stringify({ jobId: entry.job.jobId, kind: entry.job.kind, attempts: entry.attempts, ...r }));
+    if (!entry.job.callbackUrl) return this.storeResult(key, entry, result);
     entry.result = result;
     entry.stage = "callback";
     entry.notBefore = 0;
     await this.save(key, entry);
-    const r = result.ok ? { ok: true, seconds: result.seconds, sizeBytes: result.sizeBytes, computeSeconds: result.computeSeconds } : { ok: false, error: result.error };
-    console.log(JSON.stringify({ jobId: entry.job.jobId, kind: entry.job.kind, attempts: entry.attempts, ...r }));
   }
 
   /** The job was lost or the container failed: ask again, or give up with `message` once the tries are used. */
@@ -283,8 +374,8 @@ export class RenderRunner extends DurableObject<Env> {
       res = undefined;
     }
     if (res?.status === 200 && res.body && typeof res.body === "object") {
-      const body = res.body as { state?: string; result?: JobResult };
-      if (body.state === "done" && body.result) return this.conclude(key, entry, cleanResult(body.result));
+      const body = res.body as { state?: string; result?: AnyResult };
+      if (body.state === "done" && body.result) return entry.job.kind === "transcribe" ? this.concludeTranscribe(key, entry, entry.job, body.result) : this.conclude(key, entry, cleanResult(body.result));
       entry.pollFails = 0;
       entry.notBefore = Date.now() + POLL_MS;
       return this.save(key, entry);
@@ -295,10 +386,31 @@ export class RenderRunner extends DurableObject<Env> {
     await this.save(key, entry);
   }
 
+  /**
+   * The container's answer to a transcribe job holds the audio (mp3, base64). In this same step it goes to whisper, and the
+   * job concludes with only the transcript: the audio is never saved. A whisper failure ends the job with a plain sentence.
+   */
+  private async concludeTranscribe(key: string, entry: Entry, job: TranscribeJob, raw: AnyResult): Promise<void> {
+    const base = cleanResult(raw);
+    if (!base.ok || !("hasAudio" in base)) return this.conclude(key, entry, base);
+    const audio = "audioBase64" in raw && typeof raw.audioBase64 === "string" ? raw.audioBase64 : "";
+    if (!base.hasAudio || !audio) return this.conclude(key, entry, { ...base, hasAudio: false, text: "", segments: [] });
+    const started = Date.now();
+    let words: ReturnType<typeof mapWhisper>;
+    try {
+      words = mapWhisper(await withTimeout(this.env.AI.run(TRANSCRIBE_MODEL, { audio, language: job.language }), WHISPER_MS, () => new Error("TimeoutError")));
+    } catch (err) {
+      console.error(`whisper failed: ${safeMessage(String((err as Error)?.message ?? err))}`);
+      return this.conclude(key, entry, { ok: false, error: WHISPER_FAILED });
+    }
+    const done: TranscribeResult = { ...base, ...words, computeSeconds: Math.round((base.computeSeconds + (Date.now() - started) / 1000) * 10) / 10 };
+    return this.conclude(key, entry, done);
+  }
+
   /** True when the app answered below 500 (a refusal is logged, not retried). */
   private async callback(entry: Entry): Promise<boolean> {
     const body = callbackBody(entry.job, entry.result ?? { ok: false, error: "Rendering failed." });
-    return deliverCallback(entry.job.callbackUrl, this.env.CF_RENDER_SECRET?.trim() ?? "", body, (m) => console.error(m));
+    return deliverCallback(entry.job.callbackUrl ?? "", this.env.CF_RENDER_SECRET?.trim() ?? "", body, (m) => console.error(m));
   }
 
   /** One request to the container with its time limit; the body is read (as JSON) or dropped inside the same limit. Throws on any failure. */
@@ -390,18 +502,4 @@ export class RenderRunner extends DurableObject<Env> {
     }
     throw new ContainerStartError();
   }
-}
-
-/** The container's result with only the known fields and a link-free message. */
-function cleanResult(r: JobResult): JobResult {
-  return r.ok
-    ? {
-        ok: true, seconds: Number(r.seconds), sizeBytes: Number(r.sizeBytes), width: Number(r.width), height: Number(r.height), computeSeconds: Number(r.computeSeconds),
-        text: r.text === true, voice: r.voice === true, captions: r.captions === true,
-        textSizePct: typeof r.textSizePct === "number" && Number.isFinite(r.textSizePct) ? r.textSizePct : null,
-        textColor: typeof r.textColor === "string" && /^#[0-9A-F]{6}$/.test(r.textColor) ? r.textColor : null,
-        textWidthPct: typeof r.textWidthPct === "number" && Number.isFinite(r.textWidthPct) ? r.textWidthPct : null,
-        captionsWidthPct: typeof r.captionsWidthPct === "number" && Number.isFinite(r.captionsWidthPct) ? r.captionsWidthPct : null,
-      }
-    : { ok: false, error: safeMessage(String(r.error ?? "Rendering failed.")) || "Rendering failed." };
 }

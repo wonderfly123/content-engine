@@ -7,10 +7,15 @@
  * Nothing in this file knows which app calls it. Copying the service into another app changes names only
  * (README.md, "Using this in another app").
  */
+import { finite, isRecord, validUrl, MAX_URL_CHARS, type ValidateOptions } from "./links.ts";
 import { MAX_OUTPUT_SECONDS, shotFrames, FPS } from "./plan.ts";
+import { cleanReport, validReport, type RenderReport, type ReportResult } from "./report.ts";
 import {
   CAPTION_DEFAULT_SIZE_PCT, CAPTION_DEFAULT_Y, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_DEFAULT_WIDTH_PCT, TEXT_MAX_SIZE_PCT, TEXT_MAX_WIDTH_PCT, TEXT_MIN_SIZE_PCT, TEXT_MIN_WIDTH_PCT,
 } from "./text.ts";
+import { validTranscribe, type TranscribeSource, type TranscriptSegment } from "./transcribe.ts";
+
+export { validUrl, MAX_URL_CHARS, type ValidateOptions };
 
 // ---- the jobs ----------------------------------------------------------------------------------------------
 
@@ -27,12 +32,32 @@ export interface RenderClip {
   cropX: number | null;
   /** Keep the clip's own sound under its place in the timeline. */
   sound: boolean;
+  /** A colour LUT for this shot: presigned GET of a .cube, applied with lut3d (absent = none). */
+  lut?: { url: string };
 }
 
 export interface Output {
   /** https presigned PUT. */
   url: string;
   contentType: "video/mp4";
+}
+
+/** The cut's sound bed as used (music after in, gain and fade, plus the processed voice-over, no shot's own sound), uploaded as AAC m4a. */
+export interface BedOutput {
+  /** https presigned PUT. */
+  url: string;
+  contentType: "audio/mp4";
+}
+
+/** The bed: the audio of a file, from `in` seconds into it, trimmed or padded with silence to the video length. */
+export interface RenderAudio {
+  url: string;
+  /** Seconds into the bed file where the cut starts (0 to 3600); absent means 0. */
+  in?: number;
+  /** Gain in dB (-30 to 6); absent means 0. */
+  gainDb?: number;
+  /** Seconds the bed fades out over at the end of the cut (0 to 5); absent means none. */
+  fadeOut?: number;
 }
 
 /** Opening text burned into the first seconds of the cut: bold, centred lines, no outline or shadow (src/text.ts). */
@@ -79,8 +104,8 @@ export interface RenderJob {
   kind: "render";
   jobId: string;
   clips: RenderClip[];
-  /** The bed: the audio of this file from 0, trimmed or padded with silence to the video length. */
-  audio: { url: string } | null;
+  /** The bed: the audio of this file (from `in`, with gain and fade), trimmed or padded with silence to the video length. */
+  audio: RenderAudio | null;
   /** Opening text, or null for none. */
   text: RenderText | null;
   /** A recorded voice-over (audio only) that plays from 0 over the bed, or null for none. */
@@ -88,7 +113,14 @@ export interface RenderJob {
   /** Captions, or null for none. */
   captions: RenderCaptions | null;
   output: Output;
-  callbackUrl: string;
+  /** Absent only in builder mode (`owner` set): the result is stored for polling instead (README.md). */
+  callbackUrl?: string;
+  /** Builder mode: who may poll the result (the app sends the brand id). */
+  owner?: string;
+  /** Also upload the sound bed as used. */
+  bedOutput?: BedOutput;
+  /** Also measure the finished file and upload frame sheets. */
+  report?: RenderReport;
 }
 
 export interface ProxyJob {
@@ -96,13 +128,23 @@ export interface ProxyJob {
   jobId: string;
   source: { url: string };
   output: Output;
-  callbackUrl: string;
+  callbackUrl?: string;
+  owner?: string;
 }
 
-export type Job = RenderJob | ProxyJob;
+export interface TranscribeJob {
+  kind: "transcribe";
+  jobId: string;
+  source: TranscribeSource;
+  /** 2-letter language code, default "en". */
+  language: string;
+  callbackUrl?: string;
+  owner?: string;
+}
+
+export type Job = RenderJob | ProxyJob | TranscribeJob;
 
 export const MAX_CLIPS = 200;
-export const MAX_URL_CHARS = 4096;
 /** 200 clips with 4 KiB links is about 850 KB, inside a Durable Object's 2 MB value limit. */
 export const MAX_BODY_CHARS = 1024 * 1024;
 export const MAX_SPEED = 2000;
@@ -113,37 +155,14 @@ export const MAX_CAPTION_LINES = 400;
 export const CAPTION_MAX_CHARS = 200;
 /** Seconds; no source in a library is longer than a day. */
 const MAX_SOURCE_SECONDS = 86_400;
+/** Seconds into the bed file where the cut may start. */
+const MAX_BED_IN_SECONDS = 3600;
+export const MAX_OWNER_CHARS = 80;
 
 export type Validated = { ok: true; job: Job } | { ok: false; error: string };
 
-export interface ValidateOptions {
-  /** Accept http links and local hosts. Only the local end-to-end check turns this on. */
-  allowInsecure?: boolean;
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const bad = (error: string): Validated => ({ ok: false, error });
-
-/** Hosts a presigned link never has: names that stay inside a network, and bare IP addresses. */
-function privateHost(host: string): boolean {
-  const h = host.toLowerCase();
-  return h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || !h.includes(".");
-}
-
-/** The link as given when it is a usable https link (or http when allowed), else null. */
-export function validUrl(value: unknown, opts: ValidateOptions = {}): string | null {
-  if (typeof value !== "string" || value.length === 0 || value.length > MAX_URL_CHARS) return null;
-  let u: URL;
-  try {
-    u = new URL(value);
-  } catch {
-    return null;
-  }
-  if (opts.allowInsecure) return u.protocol === "https:" || u.protocol === "http:" ? value : null;
-  if (u.protocol !== "https:" || u.username || u.password || privateHost(u.hostname)) return null;
-  return value;
-}
+const OWNER = /^[A-Za-z0-9_-]{1,80}$/;
 
 function validOutput(v: unknown, opts: ValidateOptions): Output | null {
   if (!isRecord(v) || v.contentType !== "video/mp4") return null;
@@ -163,7 +182,40 @@ function validClip(v: unknown, n: number, opts: ValidateOptions): { clip: Render
   if (cropX !== null && (!finite(cropX) || cropX < 0 || cropX > 1)) return { error: `${at} needs "cropX" from 0 to 1, or null.` };
   const sound = v.sound === undefined ? false : v.sound;
   if (typeof sound !== "boolean") return { error: `${at} needs "sound" as true or false.` };
-  return { clip: { url, in: v.in, dur: v.dur, speed: v.speed, cropX, sound } };
+  const clip: RenderClip = { url, in: v.in, dur: v.dur, speed: v.speed, cropX, sound };
+  if (v.lut !== undefined && v.lut !== null) {
+    const lutUrl = isRecord(v.lut) ? validUrl(v.lut.url, opts) : null;
+    if (!lutUrl) return { error: `${at} needs "lut.url" as an https link, or "lut" null.` };
+    clip.lut = { url: lutUrl };
+  }
+  return { clip };
+}
+
+/** The bed of a render job: its link, and the optional start, gain and fade (only the ones given are kept). */
+function validAudio(v: unknown, opts: ValidateOptions): { audio: RenderAudio | null } | { error: string } {
+  if (v === null || v === undefined) return { audio: null };
+  const url = isRecord(v) ? validUrl(v.url, opts) : null;
+  if (!isRecord(v) || !url) return { error: '"audio.url" must be an https link, or "audio" null.' };
+  const audio: RenderAudio = { url };
+  if (v.in !== undefined) {
+    if (!finite(v.in) || v.in < 0 || v.in > MAX_BED_IN_SECONDS) return { error: `"audio.in" must be seconds from 0 to ${MAX_BED_IN_SECONDS}.` };
+    audio.in = v.in;
+  }
+  if (v.gainDb !== undefined) {
+    if (!finite(v.gainDb) || v.gainDb < -30 || v.gainDb > 6) return { error: '"audio.gainDb" must be from -30 to 6.' };
+    audio.gainDb = v.gainDb;
+  }
+  if (v.fadeOut !== undefined) {
+    if (!finite(v.fadeOut) || v.fadeOut < 0 || v.fadeOut > 5) return { error: '"audio.fadeOut" must be seconds from 0 to 5.' };
+    audio.fadeOut = v.fadeOut;
+  }
+  return { audio };
+}
+
+function validBedOutput(v: unknown, opts: ValidateOptions): { bedOutput?: BedOutput } | { error: string } {
+  if (v === null || v === undefined) return {};
+  const url = isRecord(v) && v.contentType === "audio/mp4" ? validUrl(v.url, opts) : null;
+  return url ? { bedOutput: { url, contentType: "audio/mp4" } } : { error: '"bedOutput" needs an https "url" and "contentType" audio/mp4.' };
 }
 
 /** Any control character but "\n": C0, DEL and C1. */
@@ -227,17 +279,31 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
   if (!isRecord(raw)) return bad("The job must be a JSON object.");
   const jobId = raw.jobId;
   if (typeof jobId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(jobId)) return bad('"jobId" must be 8 to 64 letters, digits, dashes or underscores.');
-  const callbackUrl = validUrl(raw.callbackUrl, opts);
-  if (!callbackUrl) return bad('"callbackUrl" must be an https link.');
+  let owner: string | undefined;
+  if (raw.owner !== undefined && raw.owner !== null) {
+    if (typeof raw.owner !== "string" || !OWNER.test(raw.owner)) return bad(`"owner" must be 1 to ${MAX_OWNER_CHARS} letters, digits, dashes or underscores.`);
+    owner = raw.owner;
+  }
+  // Only a job with an owner may leave the callback out: its result is then kept for polling.
+  const noCallback = (raw.callbackUrl === undefined || raw.callbackUrl === null) && owner !== undefined;
+  const callbackUrl = noCallback ? undefined : validUrl(raw.callbackUrl, opts);
+  if (!noCallback && !callbackUrl) return bad(owner ? '"callbackUrl" must be an https link, or left out.' : '"callbackUrl" must be an https link.');
+  const who = { ...(callbackUrl ? { callbackUrl } : {}), ...(owner ? { owner } : {}) };
+
+  if (raw.kind === "transcribe") {
+    const t = validTranscribe(raw, opts);
+    if ("error" in t) return bad(t.error);
+    return { ok: true, job: { kind: "transcribe", jobId, source: t.source, language: t.language, ...who } };
+  }
   const output = validOutput(raw.output, opts);
   if (!output) return bad('"output" needs an https "url" and "contentType" video/mp4.');
 
   if (raw.kind === "proxy") {
     const url = isRecord(raw.source) ? validUrl(raw.source.url, opts) : null;
     if (!url) return bad('"source.url" must be an https link.');
-    return { ok: true, job: { kind: "proxy", jobId, source: { url }, output, callbackUrl } };
+    return { ok: true, job: { kind: "proxy", jobId, source: { url }, output, ...who } };
   }
-  if (raw.kind !== "render") return bad('"kind" must be "render" or "proxy".');
+  if (raw.kind !== "render") return bad('"kind" must be "render", "proxy" or "transcribe".');
 
   if (!Array.isArray(raw.clips) || raw.clips.length < 1 || raw.clips.length > MAX_CLIPS) return bad(`"clips" must hold 1 to ${MAX_CLIPS} clips.`);
   const clips: RenderClip[] = [];
@@ -249,12 +315,8 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
     clips.push(c.clip);
   }
   if (frames > MAX_OUTPUT_SECONDS * FPS) return bad(`The cut would be longer than ${MAX_OUTPUT_SECONDS} seconds.`);
-  let audio: { url: string } | null = null;
-  if (raw.audio !== null && raw.audio !== undefined) {
-    const url = isRecord(raw.audio) ? validUrl(raw.audio.url, opts) : null;
-    if (!url) return bad('"audio.url" must be an https link, or "audio" null.');
-    audio = { url };
-  }
+  const audio = validAudio(raw.audio, opts);
+  if ("error" in audio) return bad(audio.error);
   const text = validText(raw.text);
   if ("error" in text) return bad(text.error);
   let voice: { url: string } | null = null;
@@ -265,7 +327,15 @@ export function validateJob(raw: unknown, opts: ValidateOptions = {}): Validated
   }
   const captions = validCaptions(raw.captions);
   if ("error" in captions) return bad(captions.error);
-  return { ok: true, job: { kind: "render", jobId, clips, audio, text: text.text, voice, captions: captions.captions, output, callbackUrl } };
+  const bedOutput = validBedOutput(raw.bedOutput, opts);
+  if ("error" in bedOutput) return bad(bedOutput.error);
+  let report: RenderReport | undefined;
+  if (raw.report !== undefined && raw.report !== null) {
+    const r = validReport(raw.report, opts, frames / FPS);
+    if ("error" in r) return bad(r.error);
+    report = r.report;
+  }
+  return { ok: true, job: { kind: "render", jobId, clips, audio: audio.audio, text: text.text, voice, captions: captions.captions, output, ...who, ...bedOutput, ...(report ? { report } : {}) } };
 }
 
 // ---- secrets -------------------------------------------------------------------------------------------------
@@ -303,15 +373,49 @@ export type JobResult =
       textSizePct?: number | null; textColor?: string | null;
       /** Render jobs: the line width the opening text and the captions were wrapped to (null without each). */
       textWidthPct?: number | null; captionsWidthPct?: number | null;
+      /** Render jobs: bytes of the uploaded sound bed (when the job asked for one). */
+      bedSizeBytes?: number;
+      /** Render jobs: true when the job had colour LUTs and they were applied (absent otherwise). */
+      luts?: boolean;
+      /** Render jobs: what the quality report found (when the job asked for one). */
+      report?: ReportResult;
     }
   | { ok: false; error: string };
+
+/**
+ * The result of a transcribe job. The container's own answer carries `audioBase64` (the mp3, for the runner to hand to
+ * Workers AI in the same step); what the runner concludes with, stores and sends never does.
+ */
+export interface TranscribeResult {
+  ok: true;
+  /** Seconds of audio read. */
+  seconds: number;
+  hasAudio: boolean;
+  meanDb: number | null;
+  maxDb: number | null;
+  computeSeconds: number;
+  /** The words; with no audio stream "" and []. Absent in the container's answer. */
+  text?: string;
+  segments?: TranscriptSegment[];
+  /** Container only: the extracted mp3, base64. */
+  audioBase64?: string;
+}
+
+/** Everything a job can end with. */
+export type AnyResult = JobResult | TranscribeResult;
 
 /** A pixel size: a whole number from 1 to 32768. */
 export const validPixels = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 32768;
 
 /** The exact callback body (the signature covers these bytes). Key order: jobId, kind, ok, then the rest. */
-export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: JobResult): string {
+export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: AnyResult): string {
   if (!result.ok) return JSON.stringify({ jobId: job.jobId, kind: job.kind, ok: false, error: result.error });
+  if ("hasAudio" in result) {
+    return JSON.stringify({
+      jobId: job.jobId, kind: job.kind, ok: true, seconds: result.seconds, hasAudio: result.hasAudio, meanDb: result.meanDb, maxDb: result.maxDb,
+      text: result.text ?? "", segments: result.segments ?? [], computeSeconds: result.computeSeconds,
+    });
+  }
   const base = {
     jobId: job.jobId, kind: job.kind, ok: true,
     seconds: result.seconds, sizeBytes: result.sizeBytes, width: result.width, height: result.height, computeSeconds: result.computeSeconds,
@@ -324,6 +428,10 @@ export function callbackBody(job: Pick<Job, "jobId" | "kind">, result: JobResult
     ...base, text, voice: result.voice === true, captions,
     textSizePct: text && finite(result.textSizePct) ? result.textSizePct : null, textColor: text && typeof result.textColor === "string" ? result.textColor : null,
     textWidthPct: text && finite(result.textWidthPct) ? result.textWidthPct : null, captionsWidthPct: captions && finite(result.captionsWidthPct) ? result.captionsWidthPct : null,
+    // Only when the job used them, so a render without them has exactly the body it always had.
+    ...(finite(result.bedSizeBytes) ? { bedSizeBytes: result.bedSizeBytes } : {}),
+    ...(result.luts === true ? { luts: true } : {}),
+    ...(cleanReport(result.report) ? { report: cleanReport(result.report) } : {}),
   });
 }
 

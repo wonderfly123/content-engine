@@ -14,7 +14,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_BODY_CHARS, validateJob, type Job, type JobResult } from "../src/contract.ts";
+import { MAX_BODY_CHARS, validateJob, type AnyResult, type Job } from "../src/contract.ts";
 import { runJob } from "./jobs.ts";
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -23,7 +23,7 @@ const ALLOW_INSECURE = process.env.RENDER_ALLOW_INSECURE === "1";
 /** Finished jobs kept for polling. */
 const KEEP_DONE = 20;
 
-const jobs = new Map<string, { state: "running" } | { state: "done"; result: JobResult }>();
+const jobs = new Map<string, { state: "running" } | { state: "done"; result: AnyResult }>();
 let activeJob: string | null = null;
 
 const send = (res: ServerResponse, status: number, body: unknown) => {

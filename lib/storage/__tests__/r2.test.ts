@@ -9,7 +9,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   completeMultipartUpload,
+  copyObject,
   createMultipartUpload,
+  getObjectText,
+  putObjectText,
   headObject,
   presignGet,
   presignUploadPart,
@@ -128,6 +131,34 @@ describe("R2 operations", () => {
     expect(err).toBeInstanceOf(StorageRequestError);
     expect(err.message).not.toContain("r2.cloudflarestorage.com");
     expect(err.message).not.toContain("secret");
+  });
+
+  it("copies inside the bucket with a signed x-amz-copy-source and counts an error body as a failure", async () => {
+    const SRC = "builder/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000003/video.mp4";
+    const DST = "ws/00000000-0000-4000-8000-000000000001/reels/00000000-0000-4000-8000-000000000009/v1-abc.mp4";
+    respond(new Response("<CopyObjectResult><ETag>x</ETag></CopyObjectResult>"));
+    await copyObject(SRC, DST);
+    expect(calls[0].init.method).toBe("PUT");
+    expect(calls[0].url).toBe(`https://acct123.r2.cloudflarestorage.com/nekter-media/${DST}`);
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers["x-amz-copy-source"]).toBe(`/nekter-media/${SRC}`);
+    expect(headers.authorization).toMatch(/SignedHeaders=host;x-amz-content-sha256;x-amz-copy-source;x-amz-date/);
+    expect(calls[0].init.body).toBeUndefined();
+    respond(new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 200 }));
+    await expect(copyObject(SRC, DST)).rejects.toMatchObject({ operation: "copy", code: "NoSuchKey" });
+    respond(new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 }));
+    await expect(copyObject(SRC, DST)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("writes and reads a small text object, null when it is missing", async () => {
+    respond(new Response(null, { status: 200 }));
+    await putObjectText(KEY, '{"a":1}', "application/json");
+    expect(calls[0].init.method).toBe("PUT");
+    expect(calls[0].init.body).toBe('{"a":1}');
+    respond(new Response('{"a":1}'));
+    expect(await getObjectText(KEY)).toBe('{"a":1}');
+    respond(new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 }));
+    expect(await getObjectText(KEY)).toBeNull();
   });
 });
 
