@@ -13,35 +13,8 @@ import { PhonePreview } from "@/components/organic/phone-preview";
 import { ProfileGrid } from "@/components/organic/profile-grid";
 import { useBrandStore } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
-import { gridTiles, pickSelected, toScheduledItems, type LiveTile, type ScheduledPost } from "@/lib/instagram/grid";
-import type { ReelCutView } from "@/lib/reels/stores/types";
-
-interface GridData {
-  username: string | null;
-  live: LiveTile[];
-  liveError: string | null;
-  draftThumbs: Record<string, string>;
-}
-
-async function fetchPosts(brandId: string): Promise<ScheduledPost[]> {
-  const params = new URLSearchParams({ brandId, limit: "100", status: "queued,publishing,failed", channel: "instagram" });
-  const res = await fetch(`/api/posts?${params.toString()}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return ((await res.json()) as { data: { posts: ScheduledPost[] } | null }).data?.posts ?? [];
-}
-
-async function fetchCuts(slug: string): Promise<ReelCutView[]> {
-  const res = await fetch(`/api/reels?brand=${encodeURIComponent(slug)}`, { cache: "no-store" });
-  // Without the cuts the posts still show, with their draft's picture.
-  if (!res.ok) return [];
-  return ((await res.json()) as { cuts: ReelCutView[] }).cuts;
-}
-
-async function fetchGrid(brandId: string): Promise<GridData | null> {
-  const res = await fetch(`/api/instagram/grid?brandId=${encodeURIComponent(brandId)}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return ((await res.json()) as { data: GridData }).data;
-}
+import { gridTiles, pickSelected, toScheduledItems } from "@/lib/instagram/grid";
+import { cutsKey, fetchCuts, fetchGrid, fetchPosts, gridKey, postsKey } from "@/lib/instagram/grid-client";
 
 /** The Scheduled page: the selected post as it would look on Instagram, the profile grid with it in place, and every scheduled post. */
 export function ScheduledView() {
@@ -51,9 +24,9 @@ export function ScheduledView() {
   const qc = useQueryClient();
   const wanted = useSearchParams().get("post");
 
-  const postsQ = useQuery({ queryKey: ["ig-scheduled-posts", brandId], queryFn: () => fetchPosts(brandId!), enabled: Boolean(brandId), refetchInterval: 60_000 });
-  const cutsQ = useQuery({ queryKey: ["reels", brand?.slug], queryFn: () => fetchCuts(brand!.slug), enabled: Boolean(brand?.slug) });
-  const gridQ = useQuery({ queryKey: ["ig-grid", brandId], queryFn: () => fetchGrid(brandId!), enabled: Boolean(brandId), staleTime: 60_000 });
+  const postsQ = useQuery({ queryKey: postsKey(brandId), queryFn: () => fetchPosts(brandId!), enabled: Boolean(brandId), refetchInterval: 60_000 });
+  const cutsQ = useQuery({ queryKey: cutsKey(brand?.slug), queryFn: () => fetchCuts(brand!.slug), enabled: Boolean(brand?.slug) });
+  const gridQ = useQuery({ queryKey: gridKey(brandId), queryFn: () => fetchGrid(brandId!), enabled: Boolean(brandId), staleTime: 60_000 });
 
   const select = useCallback((id: string) => router.replace(`/instagram/scheduled?post=${id}`, { scroll: false }), [router]);
   const changed = () => {

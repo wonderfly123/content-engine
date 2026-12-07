@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { gridTiles, offGridReason, pickSelected, toScheduledItems, truncateCaption, type LiveTile, type ScheduledPost } from "../grid";
+import { gridTiles, offGridReason, pickSelected, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
 
 const post = (over: Partial<ScheduledPost>): ScheduledPost => ({
   id: "p1", draftId: "d1", status: "queued", scheduledFor: "2026-12-10T15:00:00Z", format: "reel", ...over,
@@ -85,5 +85,37 @@ describe("truncateCaption", () => {
     const r = truncateCaption("word ".repeat(60), 20);
     expect(r.truncated).toBe(true);
     expect(r.text.length).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("withPendingCut", () => {
+  const base = toScheduledItems(
+    [post({ id: "a", scheduledFor: "2026-12-08T10:00:00Z" }), post({ id: "b", scheduledFor: "2026-12-12T10:00:00Z" })],
+    [],
+  );
+  const mine = cut({ ref: "mine", postId: undefined, stage: "final_review" });
+
+  it("places the pending cut by time among the scheduled posts", () => {
+    const { items, pending } = withPendingCut(base, mine, { when: "2026-12-10T10:00:00Z", coverAt: 2, mode: "normal" });
+    expect(items.map((i) => i.post.id)).toEqual(["a", "pending-mine", "b"]);
+    expect(pending.cut?.coverAt).toBe(2);
+    expect(pending.offGrid).toBeNull();
+    expect(gridTiles(items, []).map((t) => (t.kind === "scheduled" ? t.item.post.id : ""))).toEqual(["b", "pending-mine", "a"]);
+  });
+
+  it("is off the grid for a story, a trial reel or the Reels tab only", () => {
+    const reason = (mode: Parameters<typeof withPendingCut>[2]["mode"]) => withPendingCut(base, mine, { when: "2026-12-10T10:00:00Z", coverAt: null, mode }).pending.offGrid;
+    expect(reason("story")).toBe("Not on the grid (Story)");
+    expect(reason("trial-manual")).toBe("Not on the grid (trial reel)");
+    expect(reason("trial-auto")).toBe("Not on the grid (trial reel)");
+    expect(reason("reels-only")).toBe("Not on the grid (Reels tab only)");
+    const { items } = withPendingCut(base, mine, { when: "2026-12-10T10:00:00Z", coverAt: null, mode: "story" });
+    expect(gridTiles(items, []).map((t) => (t.kind === "scheduled" ? t.item.post.id : ""))).toEqual(["b", "a"]);
+  });
+
+  it("replaces an existing item for the same cut", () => {
+    const existing = toScheduledItems([post({ id: "old", scheduledFor: "2026-12-09T10:00:00Z" })], [cut({ ref: "mine", postId: "old" })]);
+    const { items } = withPendingCut(existing, cut({ ref: "mine", postId: "old" }), { when: "2026-12-11T10:00:00Z", coverAt: 1, mode: "normal" });
+    expect(items.map((i) => i.post.id)).toEqual(["pending-mine"]);
   });
 });

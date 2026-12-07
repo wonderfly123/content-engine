@@ -35,6 +35,7 @@ import { isTextColor } from "@/lib/reels/text-style";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
 import { NEEDS_LOCAL, inFirstReview } from "./refusals";
+import { cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
 import { isPictureKind, type CloudClip, type CutScope, type ReelCutView, type UploadedCut } from "./types";
 
 export { NEEDS_LOCAL, inFirstReview };
@@ -43,6 +44,7 @@ export type PatchInput =
   | { action: "request_changes"; note?: string; clipNotes?: ClipNoteDraft[] }
   | { action: "remove_note"; remove?: { kind: "overall" | "clip"; index: number; text: string } }
   | { action: "save_caption"; caption?: string }
+  | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null }
   | { action: "save_voice_script"; voiceScript?: string }
   | { action: "save_captions"; captions?: CaptionsEdit };
 
@@ -118,6 +120,7 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       if (clips.length) c.clipNotes = clips;
       else delete c.clipNotes;
       c.changesRequested = true;
+      delete c.choicesSavedAt;
       if (c.stage === "final_review") c.stage = "editing";
     } else if (input.action === "remove_note") {
       const remove = input.remove;
@@ -140,6 +143,14 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       if (!c.note && !c.clipNotes?.length) c.changesRequested = false;
     } else if (input.action === "save_caption") {
       c.caption = (input.caption ?? "").trim();
+    } else if (input.action === "save_choices") {
+      if (c.stage !== "final_review") throw new Error("this cut is not in Final review");
+      if (!input.mode) throw new Error("say where it goes");
+      c.caption = (input.caption ?? "").trim();
+      Object.assign(c, cutFieldsFor(input.mode));
+      if (input.coverAt === null || input.coverAt === undefined) delete c.coverAt;
+      else c.coverAt = input.coverAt;
+      c.choicesSavedAt = new Date().toISOString();
     } else if (input.action === "save_captions") {
       applyCaptionsEdit(c, input.captions);
     } else {

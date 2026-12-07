@@ -2,6 +2,7 @@
  * Pure helpers for the Scheduled view: which scheduled posts will show on the Instagram profile grid, in what
  * order, and how they sit above the account's real posts. Safe for the browser: no server imports.
  */
+import { cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 /** A scheduled post as /api/posts returns it (the draft's caption, format and meta are joined in). */
@@ -69,6 +70,26 @@ export function toScheduledItems(posts: ScheduledPost[], cuts: ReelCutView[]): S
       return { post, cut, offGrid: offGridReason(post, cut) };
     })
     .sort((a, b) => Date.parse(a.post.scheduledFor) - Date.parse(b.post.scheduledFor) || a.post.id.localeCompare(b.post.id));
+}
+
+/**
+ * The scheduled items with one more: this cut as it would be once approved (a preview, nothing is saved). Any item
+ * already made from this same cut is left out so it is not shown twice. Placed by time and mode like any other.
+ */
+export function withPendingCut(
+  items: ScheduledItem[],
+  cut: ReelCutView,
+  { when, coverAt, mode }: { when: string; coverAt: number | null; mode: ReelMode },
+): { items: ScheduledItem[]; pending: ScheduledItem } {
+  const { trial, placement } = cutFieldsFor(mode);
+  const pendingCut: ReelCutView = { ...cut, trial, placement: placement ?? undefined, coverAt: coverAt ?? undefined };
+  const post: ScheduledPost = { id: `pending-${cut.ref}`, draftId: "", status: "queued", scheduledFor: new Date(when).toISOString(), format: "reel" };
+  const pending: ScheduledItem = { post, cut: pendingCut, offGrid: offGridReason(post, pendingCut) };
+  const others = items.filter((i) => i.post.id !== cut.postId && i.cut?.ref !== cut.ref);
+  return {
+    items: [...others, pending].sort((a, b) => Date.parse(a.post.scheduledFor) - Date.parse(b.post.scheduledFor) || a.post.id.localeCompare(b.post.id)),
+    pending,
+  };
 }
 
 /** The post to show: the one asked for, else the soonest. */
