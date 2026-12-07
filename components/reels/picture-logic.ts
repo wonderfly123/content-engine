@@ -38,5 +38,8 @@ export function pictureScheduleBody(cut: Pick<ReelCutView, "ref">, caption: stri
 export function pictureAcceptForm(cut: Pick<ReelCutView, "ref">): FormData {
   const form = new FormData();
   form.set("ref", cut.ref);
+  // Accept takes a voice-over choice and opening text for every cut; a picture piece has neither.
+  form.set("voice", "0");
+  form.set("hook", "");
   return form;
 }

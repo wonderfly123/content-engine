@@ -112,9 +112,10 @@ describe("reviewing", () => {
     expect(cut.caption).toBe("New caption");
   });
 
-  it("only deletes a cut that is still in the first review", async () => {
+  it("deletes a cut after it is accepted into Final review", async () => {
     await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
-    await expect(deleteCut(scopeOf(a), ref)).rejects.toThrow(/not waiting for review/);
+    await deleteCut(scopeOf(a), ref);
+    expect((await rowOf(ref)).status).toBe("deleted");
   });
 });
 

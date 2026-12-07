@@ -8,6 +8,7 @@ import { SECTIONS, type SectionValue, type StyleSectionId } from "@/lib/editor/s
 import type { EditorStyleResponse } from "@/lib/editor/style-view";
 import { decideRequest, styleRequest, type StyleChange } from "./api";
 import { SectionCard } from "./section-card";
+import { TextColorSetting } from "./text-color";
 
 /** Settings > Editor style: how the cloud editor cuts this brand's videos. */
 export function EditorStyle({ brandId, brandName }: { brandId: string; brandName: string }) {
@@ -57,6 +58,8 @@ export function EditorStyle({ brandId, brandName }: { brandId: string; brandName
           different. What you ask for in a chat still comes first.
         </p>
       </div>
+
+      <TextColorSetting brandId={brandId} />
 
       {data.suggestions.length > 0 && (
         <div className="rounded-md border bg-muted/40 p-3">

@@ -14,7 +14,7 @@ import { AccessError } from "@/lib/auth/workspace";
 import { CAPTION_CONTROL, CAPTION_MAX_CHARS, MAX_CAPTION_LINES, captionStyleOf, DEFAULT_CAPTION_STYLE, type CaptionLine, type CutCaptions } from "./captions";
 import { HOOK_MAX_SECONDS, HOOK_MIN_SECONDS } from "./hook-placement";
 import type { CloudClip, HookChoice } from "./stores/types";
-import { HOUSE_PALETTE, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_WIDTH_MAX, TEXT_WIDTH_MIN } from "./text-style";
+import { HOUSE_PALETTE, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_WIDTH_MAX, TEXT_WIDTH_MIN, type TextPalette } from "./text-style";
 
 const refuse = (message: string) => new AccessError(403, message);
 const COLOR_NAMES = HOUSE_PALETTE.colors.map((c) => c.name) as [string, ...string[]];
@@ -86,9 +86,10 @@ export type UploadCaptionInput = z.input<typeof uploadCaptionSchema>;
 
 /**
  * The cut's captions from the upload, or the refusal. `list` is the checked clip list: every caption must name one of
- * its assets (another brand's asset, or one the cut does not use, gets the same answer).
+ * its assets (another brand's asset, or one the cut does not use, gets the same answer). A style with no colour gets
+ * the brand's default text colour (`palette.fallback`: yellow for a brand without one).
  */
-export function checkUploadCaptions(raw: unknown, rawStyle: unknown, list: readonly CloudClip[]): CutCaptions {
+export function checkUploadCaptions(raw: unknown, rawStyle: unknown, list: readonly CloudClip[], palette: TextPalette = HOUSE_PALETTE): CutCaptions {
   const parsed = uploadCaptionsSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -108,5 +109,5 @@ export function checkUploadCaptions(raw: unknown, rawStyle: unknown, list: reado
     if (!used.has(assetId)) throw refuse(`${at} names asset ${assetId}, which no clip of this cut uses. A caption belongs to the clip it is spoken in.`);
     return { assetId, from: c.from, to: c.to, text };
   });
-  return { lines, on: true, style: captionStyleOf({ ...DEFAULT_CAPTION_STYLE, ...style.data }) };
+  return { lines, on: true, style: captionStyleOf({ ...DEFAULT_CAPTION_STYLE, color: palette.fallback, ...style.data }, palette) };
 }

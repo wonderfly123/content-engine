@@ -135,7 +135,7 @@ Until the secret is set the Worker answers 500 to every job. The first deploy ta
 Worker side (`wrangler.jsonc`):
 
 - `CF_RENDER_SECRET` (secret): the bearer token callers send and the callback's signing key.
-- `RENDER_POOL_SIZE` (var, default 2): runners working at once; each runs at most one container and one job at a time.
+- `RENDER_POOL_SIZE` (var, 6 in wrangler.jsonc; 2 if unset): runners working at once; each runs at most one container and one job at a time.
 - `RENDER_INSTANCE` (var, default `standard-4`: 4 vCPU, 12 GiB, 20 GB disk).
 
 The image installs `fonts-urw-base35` for the opening text (`/usr/share/fonts/opentype/urw-base35/NimbusSans-Bold.otf`, `FONT_FILE` in

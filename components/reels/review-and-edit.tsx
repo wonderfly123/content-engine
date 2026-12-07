@@ -10,8 +10,9 @@ import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, samePlacement, type HookPlacement } from "@/lib/reels/hook-placement";
+import { HOOK_STYLE_LOCKED_NOTE, hookStyleEditable, reviewSteps } from "@/lib/reels/review-steps";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { hookStyleOf, sameHookStyle, type HookStyle } from "@/lib/reels/text-style";
+import { hookStyleOf, sameHookStyle, textPalette, type HookStyle } from "@/lib/reels/text-style";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step";
@@ -58,9 +59,13 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  *
  * The opening text and the captions are boxes on the video (TextBox): drag to move, a corner to resize the words, a side
  * to fit fewer or more words on a line, a small bar for the colour (from the brand's palette), double-click to change
- * the words. A local cut's opening text only moves and changes words there (its editor draws the house look). A cut sent
- * with caption lines also gets a Captions step: on/off and the words of each line. Accept renders whatever differs from
- * the video. The server builds that render from what is saved; the browser only sends names and numbers it clamps.
+ * the words. A local cut's opening text only moves and changes words (its editor draws the house look; a note says so).
+ * A cut sent with caption lines also gets captions: on/off and the words of each line. Accept renders whatever differs
+ * from the video. The server builds that render from what is saved; the browser only sends names and numbers it clamps.
+ *
+ * Where Edit clips is there (`cut.clips`) the opening text and captions are edited only in it (its side panel and its
+ * player); this panel has no step for them and its player only shows them as they will be burned in. The state stays
+ * here either way, so Accept sends it as one. A cut without Edit clips keeps both steps here.
  *
  * The opening text and the captions are drawn over the video only while they are not already burned into it
  * (`cut.textBurned`, `cut.captions.burned`), so they never show twice.
@@ -71,7 +76,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const canEdit = useCan("edit");
   // Voice-over and opening text: from the local files, or rendered in the cloud for a cut with its library clip list.
   const extras = local || cut.cloudExtras;
-  const cloud = !local && cut.cloudExtras;
+  const cloud = hookStyleEditable(cut);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const onEnd = useRef<(() => void) | null>(null);
   const [trim, setTrim] = useState<TrimState>(() => (cut.edits ? trimFromKeep(cut.edits.keep) : NO_TRIM));
@@ -86,14 +91,16 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
-  const [hookStyle, setHookStyle] = useState<HookStyle>(() => hookStyleOf(cut));
+  // The brand's default text colour is what new opening text starts with; a colour stored on the cut wins.
+  const brandPalette = textPalette(cut.brand, cut.textColor);
+  const [hookStyle, setHookStyle] = useState<HookStyle>(() => hookStyleOf(cut, brandPalette));
   // The text box selected on the video. Selecting one pauses the video, so the words stay on screen while they change.
   const boxes = useTextBoxSelection(() => videoRef.current?.pause());
   const changeHookStyle = (s: Partial<HookStyle>) => setHookStyle((h) => ({ ...h, ...s }));
   const captions = useCaptionsDraft(cut);
   const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
   // The video has exactly this text, look and place burned in: the box over it is a ghost (moving or changing it brings it back).
-  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned && sameHookStyle(hookStyle, hookStyleOf(cut)) && samePlacement(placement, placementOf(cut, cut.seconds));
+  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned && sameHookStyle(hookStyle, hookStyleOf(cut, brandPalette)) && samePlacement(placement, placementOf(cut, cut.seconds));
   const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
@@ -170,9 +177,11 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     );
   };
 
-  // Step numbers stay consecutive whichever steps this cut has.
-  let step = 1;
-  const steps = { voice: extras ? ++step : 0, hook: extras ? ++step : 0, captions: cut.captions ? ++step : 0, caption: ++step };
+  // Step numbers stay consecutive whichever steps this cut has; with Edit clips the text steps live there.
+  const steps = reviewSteps({ extras, clips: cut.clips, captions: Boolean(cut.captions) });
+  // The opening text is a box to move and resize here; the captions are, only where there is no Edit clips.
+  const hookEditable = canEdit && extras;
+  const textEditable = canEdit && !cut.clips;
   const seek = (t: number) => {
     const v = videoRef.current;
     if (!v) return;
@@ -185,14 +194,14 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       <>
         {/* The text is drawn here while the playhead is inside its window, as a box to edit on the video. Where the preview already has exactly this text burned in, the box is only there to click (a ghost), so the words never show twice. */}
         <Player cut={cut} file={cut.preview} videoRef={videoRef}>
-          {hook.trim() && (!burnedIn || canEdit) && time < placement.seconds && (
+          {hook.trim() && (!burnedIn || hookEditable) && time < placement.seconds && (
             <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color}
-              onMove={canEdit ? (x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) })) : undefined}
-              edit={canEdit ? { ...boxes.of("hook"), brand: cut.brand, ghost: burnedIn, onStyle: cloud ? changeHookStyle : undefined, onText: extras && !busy ? setHook : undefined } : undefined} />
+              onMove={hookEditable ? (x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) })) : undefined}
+              edit={hookEditable ? { ...boxes.of("hook"), brand: cut.brand, ghost: burnedIn, onStyle: cloud ? changeHookStyle : undefined, onText: extras && !busy ? setHook : undefined } : undefined} />
           )}
           {/* Captions are drawn after the opening text, so over it, as the render burns them. */}
-          {cut.captions && (!captions.inVideo || (canEdit && !busy)) && (
-            <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} box={canEdit && !busy ? { ...boxes.of("captions"), brand: cut.brand, ghost: captions.inVideo } : undefined} />
+          {cut.captions && (!captions.inVideo || (textEditable && !busy)) && (
+            <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} box={textEditable && !busy ? { ...boxes.of("captions"), brand: cut.brand, ghost: captions.inVideo } : undefined} />
           )}
         </Player>
         {!canEdit ? null : cut.clips ? (
@@ -204,6 +213,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
                 <Maximize2 className="mr-2 h-4 w-4" aria-hidden="true" />{cut.renderError ? "Open Edit clips again" : "Edit clips"}
               </Button>
             )}
+            {steps.textInEditClips && <p className="text-xs text-muted-foreground">Captions are in Edit clips.</p>}
             {cut.renderError && !cut.rendering && (
               <p className="text-xs text-destructive" role="alert">{cut.renderError} The earlier video is still in place. Press Accept or open Edit clips to try again.</p>
             )}
@@ -212,7 +222,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
                 {takeLocksEdit ? "Your voice-over is timed to this cut. Redo the take to edit the clips." : "This is your edit of the cut."}
               </p>
             )}
-            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook.trim()} placement={placement} onPlacement={setPlacement} hookStyle={hookStyle}
+            <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook} placement={placement} onPlacement={setPlacement} hookStyle={hookStyle}
               onHookStyle={cloud ? changeHookStyle : undefined} onHookText={extras ? setHook : undefined} captions={cut.captions ? { lines: cut.captions.lines, draft: captions } : undefined} />
           </>
         ) : (
@@ -234,17 +244,17 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
           <VoiceRecorder videoRef={videoRef} startAt={keep[0]?.from ?? 0} onEnd={onEnd} script={cut.script} voiceScript={voiceScript} method={cloud ? "record" : method} cutRef={cut.ref} take={take} onTake={setTake} onRecordingChange={setRecording} captions={local} disabled={busy || duration <= 0 || keep.length === 0} />
         )}
       </Step>}
-      {extras && <Step n={steps.hook} title="Opening text">
+      {steps.hook > 0 && <Step n={steps.hook} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{local && voice ? ", and separate from the captions" : ""}.</p>
         <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
         {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
         {hook.trim() && !burnedIn && (
           <p className="text-xs text-muted-foreground">
-            {cloud ? "Click the text on the video to move it, resize it or change its colour." : "Drag the text on the video to move it."} Shows for {placement.seconds.toFixed(1)}s; change that in Edit clips.
+            {cloud ? "Click the text on the video, then drag it to move it or drag a corner to resize it. Double-click to change the words." : `Drag the text on the video to move it. ${HOOK_STYLE_LOCKED_NOTE}`} Shows for {placement.seconds.toFixed(1)}s.
           </p>
         )}
       </Step>}
-      {cut.captions && <Step n={steps.captions} title="Captions">
+      {steps.captions > 0 && <Step n={steps.captions} title="Captions">
         <p className="text-xs text-muted-foreground">The words people say, shown on the video while they say them.</p>
         <CaptionsStep cut={cut} draft={captions} onSeek={seek} disabled={busy || recording} />
       </Step>}

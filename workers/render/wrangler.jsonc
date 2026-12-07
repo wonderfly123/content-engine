@@ -21,7 +21,7 @@
   },
   "vars": {
     // Runners working at once (each runs at most one container, one job at a time).
-    "RENDER_POOL_SIZE": "2",
+    "RENDER_POOL_SIZE": "6",
     // 4 vCPU, 12 GiB, 20 GB disk (developers.cloudflare.com/containers/platform/limits).
     "RENDER_INSTANCE": "standard-4"
   }

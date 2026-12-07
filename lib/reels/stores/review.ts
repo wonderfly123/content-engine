@@ -245,4 +245,4 @@ async function acceptPicture(scope: CutScope, ref: string, input: AcceptInput, a
   }, admin);
 }
 
-export const deleteCut = (scope: CutScope, ref: string): Promise<void> => removeUploadedCut(scope, ref, ["cut_review", "voiceover"]);
+export const deleteCut = (scope: CutScope, ref: string): Promise<void> => removeUploadedCut(scope, ref, ["cut_review", "voiceover", "final_review", "editing"]);

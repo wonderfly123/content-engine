@@ -28,6 +28,7 @@ import { parseHookPlacement, placementOf } from "./hook-placement";
 import { getUploadedRow, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL, NO_CLIP_LIST_EXTRAS, inFirstReview } from "./stores/refusals";
 import { isPictureKind, type CutScope, type CutText, type CutVoice, type ReelCutView, type UploadedCut } from "./stores/types";
+import { brandTextPalette } from "./brand-text-color";
 import { hookStyleOf, parseHookStyle } from "./text-style";
 
 /** Largest voice-over recording accepted. */
@@ -94,14 +95,15 @@ export interface CloudAcceptInput {
 export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView | null> {
   if (input.audio) throw new Error(RECORDING_IN_FORM);
   const placement = parseHookPlacement(input.placement, row.cut.seconds) ?? placementOf(row.cut, row.cut.seconds);
-  const stored = hookStyleOf(row.cut);
+  const palette = await brandTextPalette(scope.brandId, scope.slug);
+  const stored = hookStyleOf(row.cut, palette);
   const style = parseHookStyle(input.style, stored.width) ?? stored;
   const wanted: CutText | null = input.hook ? cutText(input.hook, placement, style) : null;
   const textChange = textDiffers(wanted, burnedTextOf(row.cut));
   // A voice-over already in the video is taken out by accepting with No voice-over.
   const voiceChange = input.voice || Boolean(row.cut.clips?.voice);
   // The captions as they are saved now, on the current clips, against the ones in the video (none on an uploaded video).
-  const captions = resolveCaptions(row.cut.captions, row.cut.clips!.list);
+  const captions = resolveCaptions(row.cut.captions, row.cut.clips!.list, palette);
   const captionsChange = !sameCaptions(captions, row.cut.clips?.burnedCaptions);
   if (!textChange && !voiceChange && !captionsChange) return null;
   if (input.keep) throw new Error(TRIM_WITH_EXTRAS);
@@ -133,7 +135,7 @@ export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutR
     change: (c, at) => {
       refuseExtras(c, at);
       if (!sameClips(c.clips!.list, list) || c.preview !== row.cut.preview) throw new Error("the clips changed; reload and try again");
-      if (!sameCaptions(resolveCaptions(c.captions, list), captions)) throw new Error("The captions changed meanwhile. Accept again.");
+      if (!sameCaptions(resolveCaptions(c.captions, list, palette), captions)) throw new Error("The captions changed meanwhile. Accept again.");
       if (voice && c.clips?.voiceUpload?.key !== voice.key) throw new Error("A newer recording was started. Accept again.");
       // The reviewer's choice is kept whatever happens to the render, so a failed one can be accepted again.
       c.hook = input.hook;
