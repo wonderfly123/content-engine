@@ -159,6 +159,6 @@ describe("validateJob: transcribe", () => {
     expect(error(transcribe({ source: null }))).toMatch(/source\.url/);
     expect(error(transcribe({ owner: undefined }))).toBe('"callbackUrl" must be an https link.');
     expect(error(transcribe({ jobId: "x" }))).toMatch(/jobId/);
-    expect(error(render({ kind: "other" }))).toBe('"kind" must be "render", "proxy" or "transcribe".');
+    expect(error(render({ kind: "other" }))).toBe('"kind" must be "render", "proxy", "transcribe", "pictures" or "prepare".');
   });
 });

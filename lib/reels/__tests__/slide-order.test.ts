@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySlideOrder, isPermutation, moveItem, NO_SLIDE_ORDER_ON_SCHEDULED } from "../slide-order";
+import { applySlideOrder, isPermutation, moveItem, NO_SLIDE_ORDER_ON_SCHEDULED, postedKey } from "../slide-order";
 import type { UploadedCut } from "../stores/types";
 
 const slide = (n: number) => ({ file: `slide-0${n}.jpg`, key: `k/${n}`, sizeBytes: 1, mediaId: `m${n}`, width: 1, height: 1 });
@@ -29,6 +29,15 @@ describe("applySlideOrder", () => {
     applySlideOrder(c, ["slide-02.jpg", "slide-03.jpg", "slide-01.jpg"]);
     expect(c.slides?.map((s) => s.file)).toEqual(["slide-02.jpg", "slide-03.jpg", "slide-01.jpg"]);
     expect(c).toMatchObject({ preview: "k/2", final: "k/2", mediaId: "m2", thumb: { key: "k/2", mediaId: null } });
+  });
+  it("a slide's copy with its text moves with it, and the cover and list picture use the copy", () => {
+    const text = { text: "Hi", x: 50, y: 15, size: 7, width: 88, color: "white" };
+    const c = cut({ slides: [slide(1), { ...slide(2), burned: { key: "k/2-text", sizeBytes: 2, mediaId: "m2t", text } }, slide(3)], slideText: { "slide-02.jpg": text } });
+    applySlideOrder(c, ["slide-02.jpg", "slide-01.jpg", "slide-03.jpg"]);
+    expect(c.slides?.[0].burned?.key).toBe("k/2-text");
+    expect(c.slideText).toEqual({ "slide-02.jpg": text });
+    expect(c).toMatchObject({ preview: "k/2-text", final: "k/2-text", mediaId: "m2t", thumb: { key: "k/2-text", mediaId: null } });
+    expect(postedKey(c.slides![1])).toBe("k/1");
   });
   it("refuses a scheduled cut, a bad order and a single picture", () => {
     expect(() => applySlideOrder(cut({ stage: "scheduled" }), ["slide-02.jpg", "slide-01.jpg", "slide-03.jpg"])).toThrow(NO_SLIDE_ORDER_ON_SCHEDULED);

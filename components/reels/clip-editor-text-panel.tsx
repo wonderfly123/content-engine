@@ -9,7 +9,7 @@ import { CaptionsStep, type CaptionsDraft } from "./captions-step";
 import { HookPicker } from "./shared";
 
 /** A size control that always works, next to the handles on the video: the same range the render takes. */
-function SizeSlider({ label, value, onChange, onCommit, disabled }: { label: string; value: number; onChange: (size: number) => void; onCommit?: () => void; disabled?: boolean }) {
+export function SizeSlider({ label, value, onChange, onCommit, disabled }: { label: string; value: number; onChange: (size: number) => void; onCommit?: () => void; disabled?: boolean }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-xs">

@@ -20,6 +20,9 @@ import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
 import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
 import { captionStyleOf, captionWindows, resolveCaptions, sameCaptions } from "@/lib/reels/captions";
 import { hasCloudClips, liveRender, renderState, toClip } from "@/lib/reels/cloud-clips";
+import { pictureRenderState } from "@/lib/reels/picture-render-rules";
+import { preparingView, slideStamp } from "@/lib/reels/slide-pictures";
+import { postedKey } from "@/lib/reels/slide-order";
 import { presignGet } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { HOUSE_PALETTE, type TextPalette } from "@/lib/reels/text-style";
@@ -100,11 +103,16 @@ export function captionsView(cut: UploadedCut, palette: TextPalette = HOUSE_PALE
  * the assets a cloud-clips cut uses (missing means not ready).
  */
 export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>, palette: TextPalette = HOUSE_PALETTE): ReelCutView {
-  const { preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions, ...rest } = row.cut;
+  const {
+    preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions,
+    slideText, pictureRender: _pictureRender, lastPictureRender: _lastPictureRender, pictureUploads: _uploads, slidePrepares: _prepares, lastSlidePrepare: _lastPrepare, ...rest
+  } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
+  const picture = isPictureKind(kind);
   const preparing = cloudAssetIds(row).filter((id) => copies?.get(id) !== "ready").length;
   const now = new Date();
-  const render = cloudClips ? renderState(row.cut, now) : { rendering: null, renderError: null };
+  // A picture piece "renders" while its text is put on the pictures (lib/reels/picture-render.ts).
+  const render = cloudClips ? renderState(row.cut, now) : picture ? pictureRenderState(row.cut, now) : { rendering: null, renderError: null };
   const live = cloudClips ? liveRender(row.cut, now) : null;
   const cloudExtras = cloudClips && !isPictureKind(kind) && Boolean(row.cut.preview) && renderTarget() !== null;
   const edited = Boolean(local?.original) || Boolean(cloud?.original);
@@ -121,6 +129,9 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     preview: "preview",
     kind: kind ?? "video",
     slides: (slides ?? []).map((s) => s.file),
+    slideText: picture ? { ...(slideText ?? {}) } : {},
+    slideSize: picture && slides?.[0] ? { width: slides[0].width, height: slides[0].height } : null,
+    ...(picture ? { slideStamps: Object.fromEntries((slides ?? []).map((s) => [s.file, slideStamp(s)])), ...preparingView(row.cut, now) } : {}),
     ...(final ? { final: "final" } : {}),
     stage: stage ?? row.cut.stage,
     job: row.job,
@@ -245,13 +256,16 @@ export const isPictureFile = (file: string): boolean => SLIDE_FILE.test(file) ||
  * A short-lived link to the cut's preview or finished file on R2; null when the cut has no such file. For a picture
  * piece `file` may also be one of its slide names or `thumb.jpg`: the key is read from the row's own `slides` /
  * `thumb`, never built from the request, so a name the row does not have (and any picture name on a video row) is null.
+ * A slide is its copy with the text burned in when it has one (what Final review shows and what posts); `clean` asks
+ * for the picture as uploaded, which Review and edit draws the text over.
  */
-export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile | string): Promise<string | null> {
+export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile | string, opts: { clean?: boolean } = {}): Promise<string | null> {
   const row = await getUploadedRow(scope, ref);
   if (!row) return null;
   if (isPictureFile(file)) {
     if (!isPictureKind(row.cut.kind)) return null;
-    const key = file === THUMB_FILE ? row.cut.thumb?.key : row.cut.slides?.find((s) => s.file === file)?.key;
+    const slide = row.cut.slides?.find((s) => s.file === file);
+    const key = file === THUMB_FILE ? row.cut.thumb?.key : slide && (opts.clean ? slide.key : postedKey(slide));
     return key ? presignGet(key, MEDIA_LINK_SECONDS) : null;
   }
   const key = file === "final" ? row.cut.final : file === "preview" ? row.cut.preview : undefined;

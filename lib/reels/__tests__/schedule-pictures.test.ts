@@ -79,6 +79,18 @@ describe("scheduleUploadedCut for a picture piece", () => {
     expect(rows[1].thumbnailUrl).toBeNull();
   });
 
+  it("posts a slide's copy with its text when it has one, and the clean picture otherwise", async () => {
+    await makePiece("carousel", 2);
+    const [row] = await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, ref));
+    const slides = row.cut.slides!.map((s, i) => (i === 1 ? { ...s, burned: { key: "ws/w/pieces/p/text-slide-02.jpg", sizeBytes: 9, mediaId: null, text: { text: "Hi", x: 50, y: 15, size: 7, width: 88, color: "white" } } } : s));
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, slides } }).where(eq(schema.reelCuts.id, ref));
+    const view = await scheduleUploadedCut(scopeOf(a), ref, approve);
+    const [post] = await db.select().from(schema.posts).where(eq(schema.posts.id, view.postId!));
+    const links = await db.select().from(schema.draftAssets).where(eq(schema.draftAssets.draftId, post.draftId)).orderBy(asc(schema.draftAssets.slotIndex));
+    const rows = await Promise.all(links.map(async (l) => (await db.select().from(schema.assets).where(eq(schema.assets.id, l.assetId)))[0]));
+    expect(rows.map((r) => r.storageUrl)).toEqual([`r2://${slideAt(0).key}`, "r2://ws/w/pieces/p/text-slide-02.jpg"]);
+  });
+
   it("schedules a single picture as an image post", async () => {
     await makePiece("image", 1);
     const view = await scheduleUploadedCut(scopeOf(a), ref, approve);
