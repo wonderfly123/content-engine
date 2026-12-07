@@ -31,7 +31,9 @@ describe("resolveSettingsTab", () => {
   it("falls back to Persona & Voice with a brand and to AI keys without one", () => {
     expect(resolveSettingsTab(undefined, full)).toBe("persona");
     expect(resolveSettingsTab("nonsense", full)).toBe("persona");
-    expect(resolveSettingsTab(undefined, { hasBrand: false, brandAdmin: false, organizationAdmin: false })).toBe("ai-keys");
+    expect(resolveSettingsTab(undefined, { hasBrand: false, brandAdmin: false, organizationAdmin: true })).toBe("ai-keys");
+    // Nothing is visible without a brand to someone who is not an organization admin.
+    expect(resolveSettingsTab(undefined, { hasBrand: false, brandAdmin: false, organizationAdmin: false })).toBe("persona");
   });
 
   it("does not open a tab the caller cannot see", () => {
@@ -39,6 +41,9 @@ describe("resolveSettingsTab", () => {
     expect(resolveSettingsTab("music", editor)).toBe("persona");
     expect(resolveSettingsTab("storage", editor)).toBe("persona");
     expect(resolveSettingsTab("team", editor)).toBe("persona");
+    // The Organization group is an organization admin's: AI keys included.
+    expect(resolveSettingsTab("ai-keys", editor)).toBe("persona");
+    expect(resolveSettingsTab("integrations", { hasBrand: false, brandAdmin: false, organizationAdmin: false })).toBe("persona");
     const noBrand = { hasBrand: false, brandAdmin: false, organizationAdmin: true };
     expect(resolveSettingsTab("persona", noBrand)).toBe("ai-keys");
     expect(resolveSettingsTab("social-accounts", noBrand)).toBe("ai-keys");

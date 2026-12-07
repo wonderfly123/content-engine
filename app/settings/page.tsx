@@ -127,6 +127,16 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       )}
       <Tabs defaultValue={defaultTab} orientation="vertical" className="flex-col gap-6 md:flex-row md:items-start">
         <nav aria-label="Settings" className="w-full shrink-0 space-y-5 md:sticky md:top-4 md:w-52">
+          {homeOwner && (
+            <div>
+              <p className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Organization</p>
+              {organizationName && <p className="mb-1 truncate px-2 text-sm text-muted-foreground/80">{organizationName}</p>}
+              <TabsList className={cn(listClass, !organizationName && "mt-1")}>
+                <TabsTrigger className={triggerClass} value="team">Team</TabsTrigger>
+                <TabsTrigger className={triggerClass} value="ai-keys">AI keys</TabsTrigger>
+              </TabsList>
+            </div>
+          )}
           <div>
             <p className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Brand</p>
             <p className="mb-1 truncate px-2 text-sm text-muted-foreground/80">{activeBrand?.name ?? "No brand selected"}</p>
@@ -140,14 +150,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               {brandAdmin && <TabsTrigger className={triggerClass} value="storage">Storage</TabsTrigger>}
               <TabsTrigger className={triggerClass} value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
               <TabsTrigger className={triggerClass} value="social-accounts" disabled={!activeBrand}>Social accounts</TabsTrigger>
-            </TabsList>
-          </div>
-          <div>
-            <p className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Organization</p>
-            {organizationName && <p className="mb-1 truncate px-2 text-sm text-muted-foreground/80">{organizationName}</p>}
-            <TabsList className={cn(listClass, !organizationName && "mt-1")}>
-              {homeOwner && <TabsTrigger className={triggerClass} value="team">Team</TabsTrigger>}
-              <TabsTrigger className={triggerClass} value="ai-keys">AI keys</TabsTrigger>
             </TabsList>
           </div>
         </nav>
