@@ -8,7 +8,7 @@ Each shot is read straight from its presigned link with input seeking (`-ss` bef
 is never downloaded whole; only the shots' segments and the result touch the container's disk, and they are removed
 after every job.
 
-- `src/index.ts`: the Worker `nekter-render` (checks the bearer secret and the job, answers 202) and `RenderRunner`, the
+- `src/index.ts`: the Worker `nekter-render` (checks the bearer secret and the job, answers 202); `src/runner.ts`: `RenderRunner`, the
   Durable Object that stores each job, runs it in its container from an alarm, and sends the signed callback. A job can
   take 25 minutes, so the runner submits it and polls every 5 seconds instead of holding one long request.
 - `container/server.ts`: the HTTP server inside the container (Node + Debian ffmpeg). `container/jobs.ts` runs the
@@ -16,7 +16,7 @@ after every job.
 - `src/contract.ts` (jobs, validation, signing, callback body), `src/plan.ts` (frame counts, crop, tonemap, LUT, audio plan,
   every ffmpeg argument list), `src/text.ts` (opening text and captions: wrapping, line positions, drawtext filters),
   `src/report.ts` (the quality report: validation, ffmpeg lists, parsing of ffmpeg's log), `src/transcribe.ts` (the transcribe
-  job: validation, ffmpeg lists, whisper's answer mapped), `src/links.ts` (link checks) and `src/result.ts` (the result the runner
+  job: validation, ffmpeg lists, whisper's answer mapped), `src/links.ts` (link checks), `src/limits.ts` (time limits, retries, the pool) and `src/result.ts` (the result the runner
   concludes with): pure, no Cloudflare or Node imports. Tested by `test/*.test.ts`, which `npm test` runs at the root.
 - `container/shared.ts`, `container/report.ts`, `container/transcribe.ts`: the container's shared helpers, the report and the
   transcribe extraction.
