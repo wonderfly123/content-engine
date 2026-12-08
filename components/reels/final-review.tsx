@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { GridPreview } from "@/components/organic/grid-preview";
@@ -90,8 +90,15 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const burned = cut.hookBurned ?? "";
   const [hook, setHook] = useState(cut.hook ?? burned);
   const textChanges = local && hook.trim() !== burned;
+  const qc = useQueryClient();
+  const [savedHook, setSavedHook] = useState(cut.hook ?? burned);
+  const saveHook = useMutation({
+    mutationFn: (text: string) => patch(cut, { action: "save_hook", hook: text }).then(() => text),
+    onSuccess: (text) => { setSavedHook(text); toast.success("Opening text saved"); void qc.invalidateQueries({ queryKey: ["reels"] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const saveChoices = useMutation({
-    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, caption: story ? "" : caption }),
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -109,7 +116,8 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {local && (
         <>
           <label className="text-xs font-medium text-muted-foreground">Opening text (first seconds of the video)</label>
-          <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
+          <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook}
+            save={{ dirty: hook.trim() !== savedHook.trim(), pending: saveHook.isPending, onSave: () => saveHook.mutate(hook.trim()) }} />
           <p className="text-xs text-muted-foreground">
             {textChanges
               ? hook.trim() ? "Not on the video yet. When you approve, the editor adds this text and then puts it on the calendar at the time below." : "When you approve, the editor takes the text off and then puts it on the calendar."

@@ -101,6 +101,16 @@ describe("reviewing", () => {
     expect((await rowOf(ref)).cut.choicesSavedAt).toBeUndefined();
   });
 
+  it("Save text keeps the opening text without accepting, in first review and Final review", async () => {
+    await patchCut(scopeOf(a), ref, { action: "save_hook", hook: "  New words  " }, false);
+    expect((await rowOf(ref)).cut).toMatchObject({ stage: "cut_review", hook: "New words" });
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
+    await patchCut(scopeOf(a), ref, { action: "save_hook", hook: "Later" }, false);
+    expect((await rowOf(ref)).cut).toMatchObject({ stage: "final_review", hook: "Later" });
+    await patchCut(scopeOf(a), ref, { action: "save_choices", caption: "c", mode: "normal", coverAt: 1, hook: "With choices" }, false);
+    expect((await rowOf(ref)).cut.hook).toBe("With choices");
+  });
+
   it("Accept with a trim goes to the maker with the trim; without one, straight to Final review", async () => {
     const trimmed = await acceptCut(scopeOf(a), ref, { keep: [{ from: 1, to: 8 }, { from: 10, to: 20 }], voice: false, hook: "", placement: null, audio: null }, false);
     expect(trimmed.stage).toBe("editing");
