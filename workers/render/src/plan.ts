@@ -287,6 +287,17 @@ export interface MixInput {
 const STEREO = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
 
 /**
+ * The limiter at the end of every mix, after `gainDb` of make-up gain. ffmpeg's alimiter auto-levels by default (level=1):
+ * it scales its output by 1/limit, back up to 0 dBFS, so loud voice came out near 0 dBTP. That scaling is now the make-up
+ * gain in front of the limiter (1.5 dB for the old 0.84, 0.9 dB for the old 0.9), so loudness is unchanged and only the
+ * peaks move. level=0 keeps the gain; working at 4x the sample rate catches the peaks between samples, -2 dBFS leaves room
+ * for the AAC encode, and a second pass catches what the first lets through on hard-driven voice. On the WME talking cuts
+ * pushed 4 dB too hot, true peak stays at -1.3 dBTP or lower.
+ */
+export const limiter = (gainDb: number): string =>
+  `volume=${gainDb}dB,aresample=192000,alimiter=limit=0.79:level=0,alimiter=limit=0.79:level=0,aresample=48000`;
+
+/**
  * Lays the sound under the video: the video copied untouched, AAC 48 kHz stereo (finalizeArgs then writes the delivered
  * file). The bed is the link's audio from 0 trimmed or padded with silence to the video's length;
  * shots with their own sound are mixed in at their places, with the bed lowered under them. With no bed and no such
@@ -344,8 +355,8 @@ function mixGraph(m: MixInput, withVideo: boolean): { inputs: string[]; chains: 
     chains.push(ducksUnderVoice ? `${voice},asplit=2[v1][v2]` : `${voice}[v2]`);
     if (ducksUnderVoice) chains.push("[bed0][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500[bed]");
     labels.push("[v2]");
-    chains.push(`${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:${t}[a]`);
-  } else chains.push(labels.length === 1 ? `[bed]anull[a]` : `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,alimiter=limit=0.9,atrim=0:${t}[a]`);
+    chains.push(`${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,${limiter(1.5)},atrim=0:${t}[a]`);
+  } else chains.push(labels.length === 1 ? `[bed]anull[a]` : `${labels.join("")}amix=inputs=${labels.length}:duration=longest:normalize=0,${limiter(0.9)},atrim=0:${t}[a]`);
   return { inputs, chains: chains.join(";") };
 }
 
