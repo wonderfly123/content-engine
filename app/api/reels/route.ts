@@ -28,7 +28,7 @@ const refOf = (body: unknown): unknown => (body as { ref?: unknown } | null)?.re
 
 const patchSchema = z.object({
   ref: z.string().uuid(),
-  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_voice_script", "save_captions"]),
+  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions"]),
   // One waiting note to take back: its place in the list, and its text so a list that changed meanwhile is not cut wrongly.
   remove: z.object({ kind: z.enum(["overall", "clip"]), index: z.number().int().min(0), text: z.string().min(1) }).optional(),
   note: z.string().max(2000).optional(),
@@ -38,6 +38,8 @@ const patchSchema = z.object({
   // Final review choices saved without scheduling: where it goes and the cover frame (with `caption`).
   mode: z.enum(REEL_MODES).optional(),
   coverAt: z.number().min(0).finite().nullable().optional(),
+  // Opening text saved without accepting (save_hook, or with save_choices).
+  hook: z.string().max(120).optional(),
   voiceScript: z.string().max(MAX_SPOKEN_CHARS).optional(),
   // The reviewer's captions: on or off, one style (a colour by name; y, size and the box width are clamped), and the words of each stored line in order.
   captions: z

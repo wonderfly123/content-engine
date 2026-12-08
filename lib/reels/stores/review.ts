@@ -44,7 +44,8 @@ export type PatchInput =
   | { action: "request_changes"; note?: string; clipNotes?: ClipNoteDraft[] }
   | { action: "remove_note"; remove?: { kind: "overall" | "clip"; index: number; text: string } }
   | { action: "save_caption"; caption?: string }
-  | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null }
+  | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null; hook?: string }
+  | { action: "save_hook"; hook?: string }
   | { action: "save_voice_script"; voiceScript?: string }
   | { action: "save_captions"; captions?: CaptionsEdit };
 
@@ -150,7 +151,12 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       Object.assign(c, cutFieldsFor(input.mode));
       if (input.coverAt === null || input.coverAt === undefined) delete c.coverAt;
       else c.coverAt = input.coverAt;
+      if (input.hook !== undefined) c.hook = input.hook.trim();
       c.choicesSavedAt = new Date().toISOString();
+    } else if (input.action === "save_hook") {
+      // The opening text kept as a draft: it goes on the video only when the cut is accepted or approved.
+      if (!inFirstReview(c.stage) && c.stage !== "final_review") throw new Error("this cut is not waiting for review");
+      c.hook = (input.hook ?? "").trim();
     } else if (input.action === "save_captions") {
       applyCaptionsEdit(c, input.captions);
     } else {
