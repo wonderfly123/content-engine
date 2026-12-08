@@ -13,6 +13,8 @@ export const LUT_NAMES = [
   "windandsea-cocoa-warm",
   /** Nikon N-Log straight to the cocoa look (nikon-nlog-to-rec709 then windandsea-cocoa-warm), for ungraded Nikon originals. */
   "nikon-nlog-to-windandsea-cocoa-warm",
+  /** The cocoa look for Danny's camera: its earlier grade left a yellow-green cast and grey blacks, corrected before the look. */
+  "windandsea-cocoa-warm-danny",
 ] as const;
 export type LutName = (typeof LUT_NAMES)[number];
 
