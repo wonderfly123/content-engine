@@ -12,6 +12,7 @@
  * Every refusal is an AccessError with a plain sentence: the connector shows its message as is.
  */
 import { z } from "zod";
+import { isLutName, LUT_NAMES } from "@/lib/builder/luts";
 import { AccessError } from "@/lib/auth/workspace";
 import { clipAssets, cloudClipsProblem } from "./cloud-assets";
 import { timelineMatches, timelineTolerance, toClip } from "./cloud-clips";
@@ -25,6 +26,8 @@ export const uploadClipSchema = z.object({
   speed: z.number().positive("A clip's speed must be more than 0.").max(2000, "A clip's speed is at most 2000."),
   crop_x: z.number().min(0, "crop_x is between 0 and 1.").max(1, "crop_x is between 0 and 1.").nullable().optional(),
   sound: z.boolean().optional(),
+  /** A colour grade the shot was rendered with (LUT_NAMES), kept so a re-render in the app applies it again. */
+  lut: z.string().refine(isLutName, { message: `lut must be one of ${LUT_NAMES.join(", ")}.` }).nullable().optional(),
 });
 export const uploadClipsSchema = z.array(uploadClipSchema).min(1, "clips needs at least one clip.").max(MAX_CLIPS, `clips can hold at most ${MAX_CLIPS} clips.`);
 export type UploadClipInput = z.input<typeof uploadClipSchema>;
@@ -54,6 +57,7 @@ export async function checkClipList(scope: { workspaceId: string; brandId: strin
     speed: c.speed,
     ...(c.crop_x === undefined || c.crop_x === null ? {} : { cropX: c.crop_x }),
     ...(c.sound ? { sound: true } : {}),
+    ...(isLutName(c.lut) ? { lut: c.lut } : {}),
   }));
   if (!hasBed && list.some((c) => c.sound)) throw refuse(NEEDS_BED);
   const found = await clipAssets(scope, list.map((c) => c.assetId));

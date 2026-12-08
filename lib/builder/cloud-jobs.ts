@@ -223,11 +223,18 @@ export async function startPreviewRender(scope: BuilderScope, input: PreviewInpu
 
   const jobId = randomUUID();
   const lutLinks = new Map<LutName, string>();
-  for (const name of new Set(luts.filter((l): l is LutName => Boolean(l)))) lutLinks.set(name, presignGet(lutKey(name), BUILDER_LINK_SECONDS));
+  // The content tag of each LUT used (its ETag), part of the shot cache key: a .cube re-uploaded under the same name must not reuse shots graded with the old one.
+  const lutTags = new Map<LutName, string>();
+  for (const name of new Set(luts.filter((l): l is LutName => Boolean(l)))) {
+    const head = await withStorage(() => headObject(lutKey(name)));
+    if (!head) throw refuse(`The colour grade ${name} is not in storage yet. Upload it with scripts/upload-luts.ts, or leave lut out.`);
+    lutTags.set(name, head.etag ?? `size-${head.size}`);
+    lutLinks.set(name, presignGet(lutKey(name), BUILDER_LINK_SECONDS));
+  }
   const clipJobs: RenderJobClip[] = list.map((c, i) => {
     const sourceKey = found.get(c.assetId)!.originalKey;
     // The shot graded clean, kept for the next render of this brand (the render service reads it when there, writes it when not).
-    const cacheKey = shotCacheKey(scope, { sourceKey, in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, lutKey: luts[i] ? lutKey(luts[i]!) : null });
+    const cacheKey = shotCacheKey(scope, { sourceKey, in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, lutKey: luts[i] ? lutKey(luts[i]!) : null, lutTag: luts[i] ? lutTags.get(luts[i]!)! : null });
     return {
       url: presignGet(sourceKey, BUILDER_LINK_SECONDS),
       in: c.in,

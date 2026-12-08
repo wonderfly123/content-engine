@@ -240,6 +240,27 @@ describe("render_preview: the job sent", () => {
     expect((await keysOf(preview({ clips: [{ ...shots()[0], asset_id: other }] })))[0]).not.toBe(base[0]);
   });
 
+  it("keys a graded shot by the LUT's content: the same name re-uploaded (a new ETag) makes a new key, an unchanged one the same, and an ungraded shot is not affected", async () => {
+    const graded = preview({ clips: [{ ...shots()[0], lut: "nikon-nlog-to-rec709" }, shots()[1]] });
+    const keysOf = async (etag: string | null) => {
+      r2.headObject.mockImplementation(async (key: string) => ({ size: 5000, contentType: null, etag: key.startsWith("shared/luts/") ? etag : null }));
+      await startPreviewRender(scopeOf(a), graded);
+      return (lastPost().body as { clips: Array<{ cache: { put: string } }> }).clips.map((c) => c.cache.put);
+    };
+    const first = await keysOf('"aaa"');
+    expect(await keysOf('"aaa"')).toEqual(first);
+    const second = await keysOf('"bbb"');
+    expect(second[0]).not.toBe(first[0]);
+    expect(second[1]).toBe(first[1]);
+    expect(r2.headObject).toHaveBeenCalledWith("shared/luts/nikon-nlog-to-rec709.cube");
+  });
+
+  it("refuses a lut that is not in storage", async () => {
+    r2.headObject.mockImplementation(async (key: string) => (key.startsWith("shared/luts/") ? null : { size: 5000, contentType: null, etag: null }));
+    expect(await refusal(startPreviewRender(scopeOf(a), preview({ clips: [{ ...shots()[0], lut: "nikon-nlog-to-rec709" }, shots()[1]] })))).toMatch(/nikon-nlog-to-rec709 is not in storage/);
+    expect(worker.posts).toHaveLength(0);
+  });
+
   it("sends no audio, text or captions when none were given, and each shot without a grade has no lut", async () => {
     await startPreviewRender(scopeOf(a), preview());
     const job = lastPost().body as Record<string, any>;
