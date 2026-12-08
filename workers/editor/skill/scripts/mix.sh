@@ -26,7 +26,7 @@ if [ "$T" = "none" ]; then
   what="its own sound only"
 elif [ -f "$VO" ]; then
   ffmpeg -v error -y -i "$V" -ss "$S" -i "$T" -i "$VO" -filter_complex \
-    "[1:a]$MUSIC[m];[2:a]$VOICE,asplit=3[v1][v2][v3];[m][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500,asplit=2[duck][d2];[duck][v2]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.84[a]" \
+    "[1:a]$MUSIC[m];[2:a]$VOICE,asplit=3[v1][v2][v3];[m][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500,asplit=2[duck][d2];[duck][v2]amix=inputs=2:duration=first:normalize=0,volume=1.5dB,aresample=192000,alimiter=limit=0.79:level=0,alimiter=limit=0.79:level=0,aresample=48000[a]" \
     -map 0:v:0 -map "[a]" -c:v copy -t "$D" $OUTA "$TMP" \
     -map "[d2]" -t "$D" -ac 1 -ar 16000 -c:a pcm_s16le "${V%.mp4}.music.wav" -map "[v3]" -t "$D" -ac 1 -ar 16000 -c:a pcm_s16le "${V%.mp4}.said.wav" </dev/null || { rm -f "$TMP"; echo "FAIL mixing"; exit 1; }
   what="music from ${S}s, lowered under the shots that keep their own sound"
