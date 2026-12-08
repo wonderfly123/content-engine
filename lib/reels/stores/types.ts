@@ -18,6 +18,7 @@
  * while it is being uploaded, `clips.voice` once it is in the video) and the text (`clips.burned`). None of that, nor
  * any key, reaches the browser: the view drops `clips` and says what the cut offers (`cloudExtras`, `extrasNote`).
  */
+import type { LutName } from "@/lib/builder/luts";
 import type { StoredCutMusic } from "@/lib/editor/manifest";
 import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions";
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
@@ -181,6 +182,8 @@ export interface CloudClip {
   speed: number;
   cropX?: number;
   sound?: boolean;
+  /** The colour grade the shot was rendered with (lib/builder/luts.ts), so a re-render applies it again. */
+  lut?: LutName;
 }
 
 /** A sound bed on R2 (see CloudClips.bed). */

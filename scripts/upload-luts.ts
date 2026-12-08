@@ -1,9 +1,11 @@
 /**
- * Puts the five colour grades (.cube) from /Volumes/Seagate/shared/luts into storage at shared/luts/<name>.cube, where a
- * cloud render (render_preview `lut`) reads them. Safe to run again: a LUT already there with the same size is skipped.
+ * Puts the colour grades (.cube, LUT_NAMES) from /Volumes/Seagate/shared/luts into storage at shared/luts/<name>.cube, where a
+ * cloud render (render_preview `lut`) reads them. Safe to run again: a LUT already there with the same content (its ETag is the
+ * MD5 of a single-part upload) is skipped.
  *
  *   npx tsx scripts/upload-luts.ts [folder] [--env <file>]
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { startCli } from "./lib/cli-env";
@@ -19,7 +21,8 @@ async function main(): Promise<void> {
     const body = readFileSync(join(folder, `${name}.cube`));
     const key = lutKey(name);
     const head = await headObject(key);
-    if (head && head.size === body.length) {
+    const md5 = createHash("md5").update(body).digest("hex");
+    if (head && head.size === body.length && head.etag?.replace(/"/g, "") === md5) {
       console.log(`${name}: already there`);
       continue;
     }

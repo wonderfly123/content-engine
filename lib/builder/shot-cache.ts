@@ -2,7 +2,7 @@
  * The shot cache of builder renders (workers/render README "Shot cache"): each shot of a render_preview is kept graded and
  * clean (no opening text, no captions) at `builder/<workspaceId>/<brandId>/shots/<hash>.mp4`, so a render after a small
  * change grades only the shots that changed. The hash covers everything that changes a segment's pixels or frames: the
- * source object, in, dur, speed and crop_x, the grade (LUT) or none, the output size and frame rate, and the cache version.
+ * source object, in, dur, speed and crop_x, the grade (LUT: its key and the content tag of the .cube) or none, the output size and frame rate, and the cache version.
  * The render service gets a presigned GET and PUT of each key and never a credential.
  *
  * SHOT_CACHE_VERSION is a copy of the worker's CACHE_VERSION (workers/render/src/shot-cache.ts; the worker folder is its own
@@ -25,13 +25,18 @@ export interface ShotIdentity {
   cropX: number | null;
   /** The storage key of its LUT, or null for none. */
   lutKey: string | null;
+  /**
+   * The LUT object's content tag (its R2 ETag, from a HEAD at render time), so a .cube re-uploaded under the same name
+   * makes new keys instead of reusing shots graded with the old one. Only read when lutKey is set.
+   */
+  lutTag?: string | null;
 }
 
 /** The hex sha256 of everything that makes the shot's clean segment, in a fixed order. */
 export function shotHash(shot: ShotIdentity): string {
   const parts = [
     `v${SHOT_CACHE_VERSION}`, shot.sourceKey, String(shot.in), String(shot.dur), String(shot.speed), shot.cropX === null ? "centre" : String(shot.cropX),
-    shot.lutKey ?? "no-lut", `${SHOT_OUTPUT.width}x${SHOT_OUTPUT.height}@${SHOT_OUTPUT.fps}`,
+    shot.lutKey === null ? "no-lut" : `${shot.lutKey}#${shot.lutTag ?? ""}`, `${SHOT_OUTPUT.width}x${SHOT_OUTPUT.height}@${SHOT_OUTPUT.fps}`,
   ];
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }

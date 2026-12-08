@@ -39,7 +39,7 @@ export const fromClip = (c: Clip): CloudClip => ({
   ...(c.sound ? { sound: true } : {}),
 });
 
-const key = (c: CloudClip) => [c.assetId.toLowerCase(), round(c.in), round(c.dur), round(c.speed), c.cropX === undefined ? "" : round(c.cropX), c.sound ? 1 : 0].join("|");
+const key = (c: CloudClip) => [c.assetId.toLowerCase(), round(c.in), round(c.dur), round(c.speed), c.cropX === undefined ? "" : round(c.cropX), c.sound ? 1 : 0, c.lut ?? ""].join("|");
 
 /** The same shots in the same order (to the millisecond). */
 export function sameClips(a: readonly CloudClip[], b: readonly CloudClip[]): boolean {

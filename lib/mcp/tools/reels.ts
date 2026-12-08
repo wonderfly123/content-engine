@@ -170,7 +170,7 @@ export const finishCutUpload = defineTool({
       .optional()
       .describe(
         "The cut's shots in play order, when every shot is a library video of this brand: asset_id, in (seconds into the asset), dur (seconds of the asset used), " +
-          "speed (1 = real time), crop_x (0-1 horizontal crop for landscape footage, or null) and sound (true when the shot keeps its own sound). Only with cut_ref.",
+          "speed (1 = real time), crop_x (0-1 horizontal crop for landscape footage, or null), sound (true when the shot keeps its own sound) and, for a shot rendered with a colour grade (render_preview `lut`), the same `lut` name so the app applies it again when the reviewer edits the clips. Only with cut_ref.",
       ),
     ...hookInput,
     captions: z
