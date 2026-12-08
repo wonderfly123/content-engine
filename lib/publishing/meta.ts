@@ -147,7 +147,11 @@ export class MetaPublisher implements Publisher {
    * the profile grid (Reels tab only; Meta: "When false, it can only appear in the Reels tab"). A normal Reel sends no
    * share_to_feed, exactly as before.
    *
-   * Story (format='story'): the same endpoint with media_type=STORIES and video_url; no caption, cover or trial.
+   * Story (format='story'): the same endpoint with media_type=STORIES and video_url; no caption, cover, trial or
+   * collaborators.
+   *
+   * Collaborators: `collaborators` on the Reel, image and carousel parent container is a JSON array of usernames
+   * (form-encoded, e.g. ["a","b"]). It is left out when there are none, and never sent on a carousel's children.
    *
    * Image (format='image'): POST /{ig-user-id}/media with image_url and caption (no media_type: a plain image
    * container).
@@ -204,7 +208,7 @@ export class MetaPublisher implements Publisher {
     if (post.format === 'image') {
       return this.createContainer(
         igUserId,
-        new URLSearchParams({ image_url: pictures[0].storage_url, caption: post.caption, access_token: conn.access_token }),
+        this.withCollaborators(new URLSearchParams({ image_url: pictures[0].storage_url, caption: post.caption, access_token: conn.access_token }), post),
       );
     }
     if (post.format === 'carousel') {
@@ -225,12 +229,15 @@ export class MetaPublisher implements Publisher {
       }
       return this.createContainer(
         igUserId,
-        new URLSearchParams({
-          media_type: 'CAROUSEL',
-          children: children.join(','),
-          caption: post.caption,
-          access_token: conn.access_token,
-        }),
+        this.withCollaborators(
+          new URLSearchParams({
+            media_type: 'CAROUSEL',
+            children: children.join(','),
+            caption: post.caption,
+            access_token: conn.access_token,
+          }),
+          post,
+        ),
       );
     }
 
@@ -269,7 +276,14 @@ export class MetaPublisher implements Publisher {
       );
     }
 
-    return this.createContainer(igUserId, body);
+    return this.createContainer(igUserId, this.withCollaborators(body, post));
+  }
+
+  /** Adds the collaborators to a container body when there are any (never call it for a Story or a carousel child). */
+  private withCollaborators(body: URLSearchParams, post: Post): URLSearchParams {
+    const names = post.collaborators?.filter((n) => n.trim() !== '') ?? [];
+    if (names.length > 0) body.set('collaborators', JSON.stringify(names));
+    return body;
   }
 
   /** The images of an image or carousel post in slot order, or a PublisherError (no network call has been made yet). */

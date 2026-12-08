@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AccessError, guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
-import { REEL_MODES } from "@/lib/reels/placement";
+import { collaboratorsFor, REEL_MODES } from "@/lib/reels/placement";
 import { unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
 import { approveCut } from "@/lib/reels/schedule-row";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
@@ -21,6 +21,8 @@ const bodySchema = z.object({
   coverAt: z.number().min(0).max(3600).optional(),
   /** Opening on-screen text the reviewer picked or wrote; empty or missing means none. */
   hook: z.string().max(120).optional(),
+  /** Instagram usernames to invite as collaborators; checked below (up to 3, not for a Story). */
+  collaborators: z.array(z.string().max(60)).max(20).optional(),
 });
 
 /**
@@ -33,8 +35,10 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { ref, caption, when, mode, coverAt, hook } = parsed.data;
+  const collabs = collaboratorsFor(mode, parsed.data.collaborators);
+  if (!collabs.ok) return NextResponse.json({ error: collabs.problem }, { status: 400 });
   try {
-    const done = await approveCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook }, await readsLocalReels());
+    const done = await approveCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook, collaborators: collabs.names }, await readsLocalReels());
     return NextResponse.json(done);
   } catch (err) {
     if (err instanceof AccessError) throw err;

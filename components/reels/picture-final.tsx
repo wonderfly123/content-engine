@@ -9,8 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { collabLabel } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
+import { CollabWith, checkCollabText, collabText } from "./collab-with";
 import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
 import { useSlideReorder } from "./use-slide-reorder";
@@ -36,6 +38,7 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
       <p className="text-sm text-muted-foreground">
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {pictureTypeLabel(cut)}. See the Calendar.
       </p>
+      {collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
       {canApprove && (
         <>
@@ -57,11 +60,13 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   const [note, setNote] = useState("");
+  const [collabInput, setCollabInput] = useState(() => collabText(cut.collaborators));
+  const collab = checkCollabText(collabInput);
 
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pictureScheduleBody(cut, caption, when)),
+      body: JSON.stringify(pictureScheduleBody(cut, caption, when, collab.ok ? collab.names : [])),
     }),
     onSuccess: () => { toast.success("Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -79,8 +84,9 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
       <Textarea id={`caption-${cut.ref}`} value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
       {canApprove ? (
         <>
+          <CollabWith id={`collab-${cut.ref}`} value={collabInput} onChange={setCollabInput} problem={collab.ok ? null : collab.problem} />
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="min-h-10" aria-label="Post time" />
-          <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when}>
+          <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when || !collab.ok}>
             <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? "Scheduling…" : "Approve and schedule"}
           </Button>
           <p className="text-xs text-muted-foreground">{postsToLine(cut)}</p>

@@ -38,6 +38,8 @@ const patchSchema = z.object({
   // Final review choices saved without scheduling: where it goes and the cover frame (with `caption`).
   mode: z.enum(REEL_MODES).optional(),
   coverAt: z.number().min(0).finite().nullable().optional(),
+  // Instagram usernames to invite as collaborators (save_choices); checked in patchCut.
+  collaborators: z.array(z.string().max(60)).max(20).optional(),
   // Opening text saved without accepting (save_hook, or with save_choices).
   hook: z.string().max(120).optional(),
   voiceScript: z.string().max(MAX_SPOKEN_CHARS).optional(),

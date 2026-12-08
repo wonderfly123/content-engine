@@ -11,7 +11,7 @@ import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync } fro
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "./placement";
+import { collaboratorsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "./placement";
 
 export { REEL_MODES, type ReelMode };
 
@@ -24,6 +24,8 @@ export interface ScheduleCutInput {
   caption: string;
   when: Date;
   mode: ReelMode;
+  /** Instagram usernames to invite as collaborators (up to 3). Not for a Story. */
+  collaborators?: string[];
   /** Seconds into the video of the frame the reviewer confirmed as the cover. Not used for a Story. */
   coverAt?: number;
   title?: string;
@@ -54,6 +56,8 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   if (Number.isNaN(when.getTime())) throw new Error("cannot read the scheduled time");
   if (when.getTime() < Date.now() + 60_000) throw new Error("the scheduled time is in the past; scheduled posts publish as soon as they are due");
   if (!REEL_MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
+  const collabs = collaboratorsFor(mode, input.collaborators);
+  if (!collabs.ok) throw new Error(collabs.problem);
   if (!process.env.BLOB_READ_WRITE_TOKEN?.startsWith("vercel_blob_rw_")) throw new Error("BLOB_READ_WRITE_TOKEN is not set in .env.local");
 
   const probe = JSON.parse(
@@ -119,7 +123,7 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   }).returning({ id: schema.briefs.id });
   const [draft] = await db.insert(schema.drafts).values({
     briefId: brief.id, brandId: brand.id, channel: "instagram", format: modeDetails(mode).format, caption: story ? "" : caption, status: "scheduled", reviewedAt: new Date(),
-    metaJson: { title, ...modeMeta(mode), sourceFile: video },
+    metaJson: { title, ...modeMeta(mode, collabs.names), sourceFile: video },
   }).returning({ id: schema.drafts.id });
   const links: Array<{ draftId: string; assetId: string; slotIndex: number; role: "primary" | "cover" }> = [{ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" }];
   if (!story) {
