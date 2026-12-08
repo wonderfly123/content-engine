@@ -10,6 +10,7 @@
  *
  * Safe for the browser: no server imports.
  */
+import { checkCollaborators } from "@/lib/publishing/collaborators";
 import { storyProblem } from "@/lib/publishing/story-limits";
 
 export const REEL_MODES = ["trial-manual", "trial-auto", "normal", "reels-only", "story"] as const;
@@ -25,9 +26,20 @@ export function modeDetails(mode: ReelMode): { format: "reel" | "story"; trial: 
 }
 
 /** The `drafts.meta_json` fields a mode sets. A draft without `reelsOnly` is a Reel on the grid, as before. */
-export function modeMeta(mode: ReelMode): { trialReel: "manual" | "auto" | null; reelsOnly?: true } {
+export function modeMeta(mode: ReelMode, collaborators: string[] = []): { trialReel: "manual" | "auto" | null; reelsOnly?: true; collaborators?: string[] } {
   const d = modeDetails(mode);
-  return d.reelsOnly ? { trialReel: null, reelsOnly: true } : { trialReel: d.trial };
+  const base = d.reelsOnly ? { trialReel: null, reelsOnly: true as const } : { trialReel: d.trial };
+  return collaborators.length > 0 && mode !== "story" ? { ...base, collaborators } : base;
+}
+
+/**
+ * The collaborators for a post, cleaned, or the problem in plain words. A video's mode decides (a Story cannot have
+ * collaborators); a picture piece has no mode and always can. No list means none.
+ */
+export function collaboratorsFor(mode: ReelMode | undefined, list: readonly string[] | undefined): { ok: true; names: string[] } | { ok: false; problem: string } {
+  const checked = checkCollaborators(list);
+  if (checked.ok && mode === "story" && checked.names.length > 0) return { ok: false, problem: "A Story can't have collaborators. Instagram only allows them on Reels, pictures and carousels." };
+  return checked;
 }
 
 /** Why this video cannot be scheduled the way the person chose, in plain words; null when it can. */
@@ -57,7 +69,15 @@ export function placementLabel(cut: { trial?: "manual" | "auto" | null; placemen
 }
 
 /** The cut fields a mode sets once the post is made (the cut's own record of the choice). */
-export function cutFieldsFor(mode: ReelMode): { trial: "manual" | "auto" | null; placement: "reels-only" | "story" | null } {
+export function cutFieldsFor(mode: ReelMode, collaborators?: string[]): { trial: "manual" | "auto" | null; placement: "reels-only" | "story" | null; collaborators?: string[] } {
   const d = modeDetails(mode);
-  return { trial: d.trial, placement: mode === "story" ? "story" : d.reelsOnly ? "reels-only" : null };
+  const placement: "reels-only" | "story" | null = mode === "story" ? "story" : d.reelsOnly ? "reels-only" : null;
+  const fields = { trial: d.trial, placement };
+  // Given a list (even an empty one), the cut's own record is set to it: an empty list clears an earlier one.
+  return collaborators === undefined ? fields : { ...fields, collaborators: mode !== "story" && collaborators.length > 0 ? collaborators : undefined };
+}
+
+/** "Collab with @a, @b" for a scheduled cut that has collaborators; null when it has none. */
+export function collabLabel(cut: { collaborators?: string[] | null }): string | null {
+  return cut.collaborators?.length ? `Collab with ${cut.collaborators.map((n) => `@${n}`).join(", ")}` : null;
 }

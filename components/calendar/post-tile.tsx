@@ -16,7 +16,7 @@ export interface CalendarPost {
   externalUrl?: string | null;
   caption?: string;
   /** The draft's settings; says whether a Reel is a trial or stays off the grid. */
-  metaJson?: { trialReel?: string | null; reelsOnly?: boolean } | null;
+  metaJson?: { trialReel?: string | null; reelsOnly?: boolean; collaborators?: string[] } | null;
 }
 
 /** The small tag on a tile: a Story, a trial Reel and a Reel kept off the grid read differently from a normal Reel. */
@@ -88,6 +88,11 @@ export function PostTile({
       <span className="rounded bg-muted px-1 py-px text-[9px] font-medium uppercase tracking-wide">
         {tileLabel(post)}
       </span>
+      {(post.metaJson?.collaborators?.length ?? 0) > 0 && (
+        <span className="rounded bg-muted px-1 py-px text-[9px] font-medium uppercase tracking-wide" title={`Collab with ${post.metaJson?.collaborators?.map((n) => `@${n}`).join(", ")}`}>
+          collab
+        </span>
+      )}
       <span className="ml-auto tabular-nums text-muted-foreground">
         {timeLabel(post.scheduledFor)}
       </span>

@@ -46,6 +46,8 @@ export interface ReelCut {
   trial?: "manual" | "auto" | null;
   /** Where an approved Reel goes besides the default (Reels and grid): the Reels tab only, or a Story. Unset = Reels and grid. */
   placement?: "reels-only" | "story" | null;
+  /** Instagram usernames invited as collaborators on the post (up to 3, no `@`). Unset = none. Not for a Story. */
+  collaborators?: string[];
   /** Cover (thumbnail) frame, in seconds into the final video. Suggested by the editor, confirmed by the reviewer. */
   coverAt?: number;
   /** Final review choices saved without scheduling: ready to schedule. ISO time of the save; cleared on schedule or send back. */
@@ -58,7 +60,7 @@ export interface ReelCut {
   hookSeconds?: number;
   hookPos?: { x: number; y: number };
   /** Set when the reviewer approved with opening text that is not on the video yet: the editor adds the text, then schedules with exactly these details. */
-  approval?: { when: string; mode: "trial-manual" | "trial-auto" | "normal" | "reels-only" | "story"; coverAt?: number };
+  approval?: { when: string; mode: "trial-manual" | "trial-auto" | "normal" | "reels-only" | "story"; coverAt?: number; collaborators?: string[] };
   scheduledFor?: string;
   postId?: string;
   updatedAt?: string;

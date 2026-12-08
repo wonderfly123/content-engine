@@ -66,6 +66,11 @@ export interface Post {
   trial?: 'manual' | 'auto' | null;
   /** A normal Reel that stays off the profile grid (Instagram `share_to_feed=false`, Reels tab only). Ignored for trial Reels and Stories. */
   reels_only?: boolean;
+  /**
+   * Instagram usernames invited as collaborators (up to 3, already cleaned). Sent for Reels, single images and the
+   * carousel as a whole; never for Stories. Empty or missing means none.
+   */
+  collaborators?: string[];
   /** Reels without a cover image: the frame to use as the cover, in milliseconds (Instagram `thumb_offset`). */
   thumb_offset_ms?: number | null;
 }

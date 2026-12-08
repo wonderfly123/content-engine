@@ -11,10 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
-import { modeProblem, placementLabel, type ReelMode } from "@/lib/reels/placement";
+import { collabLabel, modeProblem, placementLabel, type ReelMode } from "@/lib/reels/placement";
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipNotes } from "./clip-notes";
+import { CollabWith, checkCollabText, collabText } from "./collab-with";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
@@ -38,6 +39,7 @@ export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => voi
       <p className="text-sm text-muted-foreground">
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {placementLabel(cut)}. See the Calendar.
       </p>
+      {collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
       {canApprove && (
         <>
@@ -68,6 +70,11 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const mode: ReelMode = where === "trial-manual" && autoGraduate ? "trial-auto" : where;
   const story = mode === "story";
   const storyNote = modeProblem(mode, { seconds: cut.seconds });
+  // "Collab with": up to 3 usernames, typed with commas or spaces. A Story has none, so the field is hidden and nothing is sent.
+  const [collabInput, setCollabInput] = useState(() => collabText(cut.collaborators));
+  const collab = checkCollabText(collabInput);
+  const collaborators = !story && collab.ok ? collab.names : [];
+  const collabProblem = !story && !collab.ok ? collab.problem : null;
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Notes can be pinned to clips when the finished video still runs on the clip list's timing (no trim was applied to it).
@@ -81,7 +88,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { coverAt }), hook: local ? hook.trim() : burned }),
+      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { coverAt, collaborators }), hook: local ? hook.trim() : burned }),
     }),
     onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -98,7 +105,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onError: (e) => toast.error((e as Error).message),
   });
   const saveChoices = useMutation({
-    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, collaborators, caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -107,7 +114,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const incomplete = !story && (!caption.trim() || coverAt === null || !coverConfirmed);
+  const incomplete = !story && (!caption.trim() || coverAt === null || !coverConfirmed || !!collabProblem);
   const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
 
   return (
@@ -127,6 +134,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {canApprove && (
         <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
       )}
+      {canApprove && !story && <CollabWith id={`collab-${cut.ref}`} value={collabInput} onChange={setCollabInput} problem={collabProblem} />}
       {!story && (
         <>
         <label className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</label>

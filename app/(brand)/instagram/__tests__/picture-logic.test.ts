@@ -59,6 +59,10 @@ describe("what a picture piece sends", () => {
     expect(Object.keys(body).sort()).toEqual(["caption", "ref", "when"]);
     expect(body).toEqual({ ref: "abc", caption: "Hello", when: new Date("2026-12-05T09:00").toISOString() });
   });
+  it("adds collaborators only when there are some", () => {
+    expect(pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00", ["a", "b"])).toMatchObject({ collaborators: ["a", "b"] });
+    expect(pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00", [])).not.toHaveProperty("collaborators");
+  });
   it("accepts with no voice-over and no opening text, and no trim (the accept route requires both fields)", () => {
     const form = pictureAcceptForm(carousel);
     expect(Object.fromEntries(form.entries())).toEqual({ ref: carousel.ref, voice: "0", hook: "" });

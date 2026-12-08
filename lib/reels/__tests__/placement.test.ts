@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { storyProblem } from "@/lib/publishing/story-limits";
-import { cutFieldsFor, modeDetails, modeMeta, modeProblem, placementLabel, PLACEMENT_OPTIONS, REEL_MODES } from "@/lib/reels/placement";
+import { collabLabel, collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, placementLabel, PLACEMENT_OPTIONS, REEL_MODES } from "@/lib/reels/placement";
 
 describe("where a video goes", () => {
   it("keeps the old modes' meaning and adds two", () => {
@@ -39,5 +39,36 @@ describe("where a video goes", () => {
     expect(modeProblem("story", { seconds: 90 })).toMatch(/Reel/);
     expect(modeProblem("normal", { seconds: 900 })).toBeNull();
     expect(modeProblem(undefined, { seconds: 900 })).toBeNull();
+  });
+});
+
+describe("collaborators and where it goes", () => {
+  it("modeMeta carries them for a Reel and leaves them out for a Story or an empty list", () => {
+    expect(modeMeta("normal", ["a", "b"])).toEqual({ trialReel: null, collaborators: ["a", "b"] });
+    expect(modeMeta("reels-only", ["a"])).toEqual({ trialReel: null, reelsOnly: true, collaborators: ["a"] });
+    expect(modeMeta("trial-auto", ["a"])).toEqual({ trialReel: "auto", collaborators: ["a"] });
+    expect(modeMeta("story", ["a"])).toEqual({ trialReel: null });
+    expect(modeMeta("normal", [])).toEqual({ trialReel: null });
+  });
+
+  it("collaboratorsFor cleans the list, and refuses a bad one or a Story with any", () => {
+    expect(collaboratorsFor("normal", ["@A", "a", " b "])).toEqual({ ok: true, names: ["a", "b"] });
+    expect(collaboratorsFor(undefined, ["a"])).toEqual({ ok: true, names: ["a"] });
+    expect(collaboratorsFor("story", undefined)).toEqual({ ok: true, names: [] });
+    expect(collaboratorsFor("story", ["a"])).toMatchObject({ ok: false, problem: expect.stringMatching(/Story can't have collaborators/) });
+    expect(collaboratorsFor("normal", ["a b!"])).toMatchObject({ ok: false });
+  });
+
+  it("cutFieldsFor sets or clears the cut's collaborators only when given a list", () => {
+    expect(cutFieldsFor("normal")).not.toHaveProperty("collaborators");
+    expect(cutFieldsFor("normal", ["a"])).toMatchObject({ collaborators: ["a"] });
+    expect(cutFieldsFor("normal", []).collaborators).toBeUndefined();
+    expect(cutFieldsFor("story", ["a"]).collaborators).toBeUndefined();
+  });
+
+  it("collabLabel reads Collab with @a, @b, or nothing", () => {
+    expect(collabLabel({ collaborators: ["a", "b"] })).toBe("Collab with @a, @b");
+    expect(collabLabel({})).toBeNull();
+    expect(collabLabel({ collaborators: [] })).toBeNull();
   });
 });

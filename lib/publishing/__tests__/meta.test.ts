@@ -141,6 +141,34 @@ describe('MetaPublisher', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('a Reel sends collaborators as a JSON array, and nothing when there are none', async () => {
+    const bodies: URLSearchParams[] = [];
+    const pub = reelPublisher(async (_url, init) => {
+      bodies.push(init?.body as URLSearchParams);
+      return new Response(JSON.stringify({ id: 'c' }), { status: 200 });
+    });
+    await pub.publish({ ...reelPost, collaborators: ['one', 'two', 'three'] }, [{ ...videoAsset }]);
+    await pub.publish({ ...reelPost, trial: 'manual', collaborators: ['one'] }, [{ ...videoAsset }]);
+    await pub.publish({ ...reelPost, collaborators: [] }, [{ ...videoAsset }]);
+    await pub.publish({ ...reelPost }, [{ ...videoAsset }]);
+    expect(bodies[0].get('media_type')).toBe('REELS');
+    expect(JSON.parse(bodies[0].get('collaborators')!)).toEqual(['one', 'two', 'three']);
+    expect(bodies[1].get('collaborators')).toBe('["one"]');
+    expect(bodies[2].has('collaborators')).toBe(false);
+    expect(bodies[3].has('collaborators')).toBe(false);
+  });
+
+  it('a Story never sends collaborators', async () => {
+    const calls: URLSearchParams[] = [];
+    const pub = reelPublisher(async (_url, init) => {
+      calls.push(init?.body as URLSearchParams);
+      return new Response(JSON.stringify({ id: 's' }), { status: 200 });
+    });
+    await pub.publish({ ...reelPost, format: 'story', collaborators: ['one'] }, [{ ...videoAsset, duration_sec: 20 }]);
+    expect(calls[0].get('media_type')).toBe('STORIES');
+    expect(calls[0].has('collaborators')).toBe(false);
+  });
+
   it('publish maps Graph errors: expired token vs other API errors', async () => {
     const expired = reelPublisher(async () =>
       new Response(JSON.stringify({ error: { message: 'expired', code: 190, type: 'OAuthException' } }), { status: 400 }),
@@ -252,6 +280,26 @@ describe('MetaPublisher', () => {
       expect(parent.get('children')).toBe('c1,c2,c3');
       expect(parent.get('caption')).toBe('swipe');
       expect(parent.has('image_url')).toBe(false);
+    });
+
+    it('sends collaborators as a JSON array on an image and on the carousel parent, never on the children', async () => {
+      const image = recorder(['img-1']);
+      await image.pub.publish({ ...imagePost, collaborators: ['a', 'b.c'] }, [img(1)]);
+      expect(image.calls[0].body.get('collaborators')).toBe('["a","b.c"]');
+
+      const { calls, pub } = recorder(['c1', 'c2', 'parent']);
+      await pub.publish({ ...carouselPost, collaborators: ['a'] }, [img(1), img(2)]);
+      expect(calls[0].body.has('collaborators')).toBe(false);
+      expect(calls[1].body.has('collaborators')).toBe(false);
+      expect(calls[2].body.get('media_type')).toBe('CAROUSEL');
+      expect(calls[2].body.get('collaborators')).toBe('["a"]');
+    });
+
+    it('sends no collaborators on a picture post when the list is empty or missing', async () => {
+      const { calls, pub } = recorder(['x', 'c1', 'c2', 'parent']);
+      await pub.publish({ ...imagePost, collaborators: [] }, [img(1)]);
+      await pub.publish({ ...carouselPost }, [img(1), img(2)]);
+      expect(calls.every((c) => !c.body.has('collaborators'))).toBe(true);
     });
 
     it('refuses bad picture sets before any HTTP call', async () => {

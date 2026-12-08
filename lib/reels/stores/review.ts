@@ -35,7 +35,7 @@ import { isTextColor } from "@/lib/reels/text-style";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
 import { NEEDS_LOCAL, inFirstReview } from "./refusals";
-import { cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
+import { collaboratorsFor, cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
 import { isPictureKind, type CloudClip, type CutScope, type ReelCutView, type UploadedCut } from "./types";
 
 export { NEEDS_LOCAL, inFirstReview };
@@ -44,7 +44,7 @@ export type PatchInput =
   | { action: "request_changes"; note?: string; clipNotes?: ClipNoteDraft[] }
   | { action: "remove_note"; remove?: { kind: "overall" | "clip"; index: number; text: string } }
   | { action: "save_caption"; caption?: string }
-  | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null; hook?: string }
+  | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null; hook?: string; collaborators?: string[] }
   | { action: "save_hook"; hook?: string }
   | { action: "save_voice_script"; voiceScript?: string }
   | { action: "save_captions"; captions?: CaptionsEdit };
@@ -147,8 +147,10 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
     } else if (input.action === "save_choices") {
       if (c.stage !== "final_review") throw new Error("this cut is not in Final review");
       if (!input.mode) throw new Error("say where it goes");
+      const collabs = collaboratorsFor(input.mode, input.collaborators);
+      if (!collabs.ok) throw new Error(collabs.problem);
       c.caption = (input.caption ?? "").trim();
-      Object.assign(c, cutFieldsFor(input.mode));
+      Object.assign(c, cutFieldsFor(input.mode, collabs.names));
       if (input.coverAt === null || input.coverAt === undefined) delete c.coverAt;
       else c.coverAt = input.coverAt;
       if (input.hook !== undefined) c.hook = input.hook.trim();

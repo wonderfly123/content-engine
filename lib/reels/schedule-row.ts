@@ -12,7 +12,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { cutFieldsFor, modeProblem } from "./placement";
+import { collaboratorsFor, cutFieldsFor, modeProblem } from "./placement";
 import { type ReelMode, scheduleCut } from "./schedule";
 import { CloudScheduleError, scheduleUploadedCut } from "./schedule-cloud";
 import { getUploadedRow, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
@@ -27,6 +27,8 @@ export interface ApproveInput {
   mode?: ReelMode;
   coverAt?: number;
   hook?: string;
+  /** Instagram usernames to invite as collaborators (up to 3); a picture piece can have them too, a Story cannot. */
+  collaborators?: string[];
 }
 
 export interface Approved {
@@ -39,13 +41,15 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   const row = await getUploadedRow(scope, ref);
   if (!row) throw new Error("cut not found");
   // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud.
-  if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when }) };
+  if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, collaborators: input.collaborators }) };
   const { mode, coverAt } = input;
   // A Story has no cover frame; every other video needs one.
   if (mode === undefined || (coverAt === undefined && mode !== "story")) throw new Error("invalid request");
   // Refuse a Story that cannot be one before anything else happens (the length is on the row; the size is checked where the file is read).
   const tooLong = modeProblem(mode, { seconds: row.cut.seconds });
   if (tooLong) throw new CloudScheduleError(tooLong);
+  const collabs = collaboratorsFor(mode, input.collaborators);
+  if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
   const cap = await capabilityOf(row, admin);
   const hook = (input.hook ?? "").trim();
   const caption = input.caption.trim();
@@ -59,7 +63,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
       if (c.stage !== "final_review" || !c.final) throw new Error("this cut is not ready for final approval");
       c.hook = hook;
       c.caption = caption;
-      c.approval = { when, mode, coverAt };
+      c.approval = { when, mode, coverAt, ...(collabs.names.length > 0 ? { collaborators: collabs.names } : {}) };
       c.coverAt = coverAt;
       c.note = `Approved for ${input.when.toLocaleString()}. ${hook ? `Add opening text: "${hook}"` : "Remove the opening text"}, then schedule it.`;
       c.changesRequested = true;
@@ -69,7 +73,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   }
 
   if (!cap.local || !row.cut.local?.final) {
-    return { cut: await scheduleUploadedCut(scope, ref, { caption, when: input.when, mode, coverAt, hook }) };
+    return { cut: await scheduleUploadedCut(scope, ref, { caption, when: input.when, mode, coverAt, hook, collaborators: collabs.names }) };
   }
 
   if (row.cut.stage !== "final_review") throw new Error("this cut is not ready for final approval");
@@ -80,13 +84,14 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
     caption,
     when: input.when,
     mode,
+    collaborators: collabs.names,
     coverAt,
     title: `${row.job} · ${row.cut.title}`,
     job: row.job,
     cutId: row.cutId,
     edl: row.cut.local.edl,
   });
-  return { cut: await recordScheduled(scope, ref, { postId: done.postId, when: done.when, caption, coverAt, mode }, admin) };
+  return { cut: await recordScheduled(scope, ref, { postId: done.postId, when: done.when, caption, coverAt, mode, collaborators: collabs.names }, admin) };
 }
 
 export interface ScheduledDetails {
@@ -95,6 +100,7 @@ export interface ScheduledDetails {
   caption: string;
   coverAt?: number;
   mode: ReelMode;
+  collaborators?: string[];
 }
 
 /**
@@ -115,7 +121,7 @@ export async function recordScheduled(scope: CutScope, ref: string, done: Schedu
     c.scheduledFor = done.when.toISOString();
     c.postId = done.postId;
     if (done.coverAt !== undefined) c.coverAt = done.coverAt;
-    Object.assign(c, cutFieldsFor(done.mode));
+    Object.assign(c, cutFieldsFor(done.mode, done.collaborators ?? []));
   }, admin);
 }
 

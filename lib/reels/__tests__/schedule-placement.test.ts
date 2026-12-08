@@ -42,7 +42,7 @@ async function draftOf(postId: string) {
   const links = await db.select().from(schema.draftAssets).where(eq(schema.draftAssets.draftId, draft.id));
   return { post, draft, links };
 }
-const approve = (mode: ReelMode | undefined, extra: { caption?: string; coverAt?: number } = {}) =>
+const approve = (mode: ReelMode | undefined, extra: { caption?: string; coverAt?: number; collaborators?: string[] } = {}) =>
   scheduleUploadedCut(scopeOf(a), ref, { caption: "Hello", when: LATER, mode, coverAt: 1, ...extra });
 
 describe("scheduleUploadedCut: where it goes", () => {
@@ -111,6 +111,21 @@ describe("scheduleUploadedCut: where it goes", () => {
     const [row] = await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, ref));
     await db.update(schema.mediaObjects).set({ sizeBytes: 120 * 1024 * 1024 }).where(eq(schema.mediaObjects.id, row.cut.mediaId!));
     await expect(approve("story")).rejects.toThrow(/100 MB/);
+  });
+
+  it("collaborators: saved on the draft and the cut for a Reel; refused for a Story or a bad list, and nothing is made", async () => {
+    const view = await approve("normal", { collaborators: ["@Alice", "bob"] });
+    const { draft } = await draftOf(view.postId!);
+    expect(draft.metaJson).toMatchObject({ collaborators: ["alice", "bob"] });
+    expect(view.collaborators).toEqual(["alice", "bob"]);
+  });
+
+  it("collaborators: refused for a Story or a bad list before anything is made", async () => {
+    const before = (await db.select().from(schema.posts)).length;
+    await expect(approve("story", { collaborators: ["a"] })).rejects.toThrow(/Story can't have collaborators/);
+    await expect(approve("normal", { collaborators: ["a", "b", "c", "d"] })).rejects.toThrow(/up to 3/);
+    await expect(approve("normal", { collaborators: ["bad name"] })).rejects.toBeInstanceOf(CloudScheduleError);
+    expect((await db.select().from(schema.posts)).length).toBe(before);
   });
 
   it("everything but a Story still needs a caption and a cover", async () => {
