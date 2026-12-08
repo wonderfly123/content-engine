@@ -259,7 +259,7 @@ describe("bed under the shots' own sound", () => {
     expect(graph).toContain("[2:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=2000:all=1,apad=whole_dur=10.0000[s0]");
     expect(graph).toContain("adelay=6400:all=1");
     expect(graph).toContain(`volume='${duckExpression([{ start: 2, seconds: 2 }, { start: 6.4, seconds: 1.5 }])}':eval=frame`);
-    expect(graph).toContain("[bed][s0][s1]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.9,atrim=0:10.0000[a]");
+    expect(graph).toContain("[bed][s0][s1]amix=inputs=3:duration=longest:normalize=0,volume=0.9dB,aresample=192000,alimiter=limit=0.79:level=0,alimiter=limit=0.79:level=0,aresample=48000,atrim=0:10.0000[a]");
   });
 
   describe("voice-over", () => {
@@ -286,7 +286,7 @@ describe("bed under the shots' own sound", () => {
           "[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=12.0000,atrim=0:12.0000[bed0]",
           `${VOICE_CHAIN(2, "12.0000")},asplit=2[v1][v2]`,
           "[bed0][v1]sidechaincompress=threshold=0.008:ratio=20:attack=10:release=500[bed]",
-          "[bed][v2]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:12.0000[a]",
+          "[bed][v2]amix=inputs=2:duration=longest:normalize=0,volume=1.5dB,aresample=192000,alimiter=limit=0.79:level=0,alimiter=limit=0.79:level=0,aresample=48000,atrim=0:12.0000[a]",
         ].join(";"),
       );
     });
@@ -298,7 +298,7 @@ describe("bed under the shots' own sound", () => {
         [
           "[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=5.0000,atrim=0:5.0000[bed]",
           `${VOICE_CHAIN(2, "5.0000")}[v2]`,
-          "[bed][v2]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:5.0000[a]",
+          "[bed][v2]amix=inputs=2:duration=longest:normalize=0,volume=1.5dB,aresample=192000,alimiter=limit=0.79:level=0,alimiter=limit=0.79:level=0,aresample=48000,atrim=0:5.0000[a]",
         ].join(";"),
       );
       expect(graph(a)).not.toContain("sidechaincompress");
@@ -314,7 +314,7 @@ describe("bed under the shots' own sound", () => {
       expect(g).toContain("[2:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=2000:all=1,apad=whole_dur=10.0000[s0]");
       expect(g).toContain(`${VOICE_CHAIN(3, "10.0000")},asplit=2[v1][v2]`);
       expect(g).toContain("[bed0][v1]sidechaincompress");
-      expect(g).toContain("[bed][s0][v2]amix=inputs=3:duration=longest:normalize=0,alimiter=limit=0.84,atrim=0:10.0000[a]");
+      expect(g).toContain("[bed][s0][v2]amix=inputs=3:duration=longest:normalize=0,volume=1.5dB,aresample=192000,alimiter=limit=0.79:level=0,alimiter=limit=0.79:level=0,aresample=48000,atrim=0:10.0000[a]");
     });
 
     it("keeps the mix without a voice exactly as it was", () => {
