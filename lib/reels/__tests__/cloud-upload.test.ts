@@ -35,6 +35,7 @@ import type { BrandAccess } from "@/lib/editor/external-cut";
 import type { ToolContext } from "@/lib/mcp/run-tool";
 import { finishCutUpload, listCutsTool } from "@/lib/mcp/tools/reels";
 import { patchCut } from "@/lib/reels/stores/review";
+import { saveCloudClips } from "@/lib/reels/cloud-render";
 import { finishUpload, startUpload, type StartUploadInput } from "@/lib/reels/uploads";
 
 let db: TestDb;
@@ -174,6 +175,38 @@ describe("finish_cut_upload with clips", () => {
     expect((await rowOf(first)).cut.clips).toBeUndefined();
     // The earlier bed's object and media row stay (nothing is deleted); the cut just no longer names it.
     expect((await db.select().from(schema.mediaObjects).where(sql`${schema.mediaObjects.r2Key} like ${`%/${first}/v1-bed-%`}`))).toHaveLength(1);
+  });
+});
+
+describe("finish_cut_upload with a colour grade (lut)", () => {
+  const graded = (id: string) => [{ asset_id: id, in: 0, dur: 3, speed: 1, lut: "nikon-nlog-to-rec709" }, { asset_id: id, in: 4, dur: 3, speed: 1 }];
+  const scopeOf = (s: Seeded) => ({ workspaceId: s.workspaceId, brandId: s.brandId, slug: s.slug });
+
+  it("stores a known lut on its clip, shows it in list_cuts, and refuses a name that is not on the list", async () => {
+    const ref = await started({ bed: undefined });
+    await finishCutUpload.handler({ cut_ref: ref, clips: graded(clip) }, ctxOf(a));
+    expect((await rowOf(ref)).cut.clips?.list).toEqual([{ assetId: clip, in: 0, dur: 3, speed: 1, lut: "nikon-nlog-to-rec709" }, { assetId: clip, in: 4, dur: 3, speed: 1 }]);
+    const listed = (await listCutsTool.handler({}, ctxOf(a))) as { cuts: Array<{ clips: unknown }> };
+    expect(JSON.stringify(listed.cuts[0].clips)).toContain('"lut":"nikon-nlog-to-rec709"');
+
+    const bad = await started({ bed: undefined, cutId: "cut-bad" });
+    await expect(finishCutUpload.handler({ cut_ref: bad, clips: [{ asset_id: clip, in: 0, dur: 6, speed: 1, lut: "../../etc/passwd" }] }, ctxOf(a))).rejects.toThrow(/^Clip 1: lut must be one of dji-dlogm-to-rec709/);
+    expect((await rowOf(bad)).status).toBe("pending");
+  });
+
+  it("applies the stored grade again when the reviewer edits the clips in the app, and not to a shot of another asset", async () => {
+    const other = await libraryVideo(a, a.brandId);
+    const ref = await started({ bed: undefined });
+    await finishUpload(accessOf(a), ref, [...graded(clip).slice(0, 1), { asset_id: other, in: 0, dur: 3, speed: 1 }]);
+    worker.fetch.mockClear();
+    // The editor sends clips without grades: the other asset's shot first (reordered), then two shots of the graded asset (one trimmed).
+    const edited = [{ file: other, in: 4, dur: 3, speed: 1 }, { file: clip, in: 0.5, dur: 2.5, speed: 1 }, { file: clip, in: 1, dur: 1, speed: 1 }];
+    await saveCloudClips(scopeOf(a), ref, edited, a.user.userId, false, "https://app.nekter.test");
+    const post = worker.fetch.mock.calls.find(([, init]) => init?.method === "POST");
+    const job = JSON.parse(post![1]!.body as string) as { clips: Array<{ lut?: { url: string } }> };
+    const lut = `https://r2.test/get/shared/luts/nikon-nlog-to-rec709.cube?exp=`;
+    expect(job.clips.map((c) => c.lut?.url.startsWith(lut) ?? false)).toEqual([false, true, true]);
+    expect((await rowOf(ref)).cut.clips?.render?.list.map((c) => c.lut)).toEqual([undefined, "nikon-nlog-to-rec709", "nikon-nlog-to-rec709"]);
   });
 });
 

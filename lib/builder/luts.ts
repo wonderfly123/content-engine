@@ -9,6 +9,10 @@ export const LUT_NAMES = [
   "nikon-nlog-to-rec709",
   "red-log3g10-rwg-to-rec709",
   "sony-slog3-sgamut3-to-rec709",
+  /** A look, not a camera conversion: for already-graded Rec.709 footage (Windandsea cocoa: darker, warmer, deep blacks). */
+  "windandsea-cocoa-warm",
+  /** Nikon N-Log straight to the cocoa look (nikon-nlog-to-rec709 then windandsea-cocoa-warm), for ungraded Nikon originals. */
+  "nikon-nlog-to-windandsea-cocoa-warm",
 ] as const;
 export type LutName = (typeof LUT_NAMES)[number];
 

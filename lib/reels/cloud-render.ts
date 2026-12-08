@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { ensureWebCopies } from "@/lib/assets/web-copy";
+import { lutKey, type LutName } from "@/lib/builder/luts";
 import { storageRoom } from "@/lib/limits/storage";
 import { postRenderJob, renderCallbackUrl, renderTarget, RENDER_LINK_SECONDS, RENDER_NOT_SET_UP, type RenderCallback, type RenderJob } from "@/lib/media/render-worker";
 import { buildReelCutKey, VOICE_CONTENT_TYPES } from "@/lib/storage/keys";
@@ -110,7 +111,10 @@ export async function saveCloudClips(scope: CutScope, ref: string, clips: Clip[]
   if (!row) throw new Error("cut not found");
   refuseEdit(row.cut, new Date());
   const current = row.cut.clips!.list;
-  const list = clips.map(fromClip);
+  // The editor does not know grades: a shot keeps the grade its asset had in the list being edited (a shot of another asset has none).
+  const grades = new Map<string, LutName>();
+  for (const c of current) if (c.lut && !grades.has(c.assetId.toLowerCase())) grades.set(c.assetId.toLowerCase(), c.lut);
+  const list = clips.map(fromClip).map((c) => { const g = grades.get(c.assetId.toLowerCase()); return g ? { ...c, lut: g } : c; });
   const found = await clipAssets(scope, list.map((c) => c.assetId));
   const problem = cloudClipsProblem(list, found, new Set(assetIdsOf(row.cut)));
   if (problem) throw new Error(problem);
@@ -174,7 +178,7 @@ export async function startRender(scope: CutScope, ref: string, start: RenderSta
   const job: RenderJob = {
     kind: "render",
     jobId,
-    clips: list.map((c) => ({ url: presignGet(original(c.assetId), RENDER_LINK_SECONDS), in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, sound: Boolean(c.sound) })),
+    clips: list.map((c) => ({ url: presignGet(original(c.assetId), RENDER_LINK_SECONDS), in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, sound: Boolean(c.sound), ...(c.lut ? { lut: { url: presignGet(lutKey(c.lut), RENDER_LINK_SECONDS) } } : {}) })),
     audio: audioKey ? { url: presignGet(audioKey, RENDER_LINK_SECONDS) } : null,
     output: { url: presignPut(key, RENDER_LINK_SECONDS), contentType: "video/mp4" },
     callbackUrl,

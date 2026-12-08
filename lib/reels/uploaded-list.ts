@@ -19,6 +19,7 @@ import type { BrandAccess } from "@/lib/editor/external-cut";
 import { clipNoteLabel, type ClipNote } from "./clip-notes";
 import { trimFromKeep, type ReelRange } from "./edits";
 import type { ReelStage } from "./store";
+import type { LutName } from "@/lib/builder/luts";
 import type { CloudClip, UploadedCut } from "./stores/types";
 import { effectiveStage, postStates } from "./stores/cloud";
 import type { PieceKind } from "./stores/types";
@@ -51,6 +52,8 @@ export interface ListedClip {
   speed: number;
   crop_x: number | null;
   sound: boolean;
+  /** The colour grade the shot was rendered with, when it has one. */
+  lut?: LutName;
 }
 
 /** The opening text the reviewer chose (or the upload suggested), with its settings, as finish_cut_upload takes them. */
@@ -133,7 +136,7 @@ export function notesText(note: string | undefined, clipNotes: ClipNote[] | unde
 }
 
 export const listedClips = (list: CloudClip[]): ListedClip[] =>
-  list.map((c) => ({ asset_id: c.assetId, in: c.in, dur: c.dur, speed: c.speed, crop_x: c.cropX ?? null, sound: Boolean(c.sound) }));
+  list.map((c) => ({ asset_id: c.assetId, in: c.in, dur: c.dur, speed: c.speed, crop_x: c.cropX ?? null, sound: Boolean(c.sound), ...(c.lut ? { lut: c.lut } : {}) }));
 
 /** The opening text settings of a cut with cloud clips (null for none). */
 export function listedOpeningText(cut: UploadedCut, palette?: TextPalette): ListedOpeningText | null {
