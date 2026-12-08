@@ -165,7 +165,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
       {local && hook.trim() !== savedHook.trim() && (
         <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || saveHook.isPending}>
-          {saveHook.isPending ? "Saving…" : "Save opening text"}
+          {saveHook.isPending ? "Saving…" : "Save"}
         </Button>
       )}
       <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
