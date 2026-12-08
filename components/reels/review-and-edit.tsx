@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Maximize2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -98,6 +98,14 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const voiceScript = useVoiceScript(cut);
   const [recording, setRecording] = useState(false);
   const [hook, setHook] = useState(cut.hook ?? cut.hookBurned ?? "");
+  // The opening text can be kept without accepting; it goes on the video when the cut is accepted.
+  const qc = useQueryClient();
+  const [savedHook, setSavedHook] = useState(cut.hook ?? cut.hookBurned ?? "");
+  const saveHook = useMutation({
+    mutationFn: (text: string) => patch(cut, { action: "save_hook", hook: text }).then(() => text),
+    onSuccess: (text) => { setSavedHook(text); toast.success("Opening text saved"); void qc.invalidateQueries({ queryKey: ["reels"] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   // The brand's default text colour is what new opening text starts with; a colour stored on the cut wins.
   const brandPalette = textPalette(cut.brand, cut.textColor);
   const [hookStyle, setHookStyle] = useState<HookStyle>(() => hookStyleOf(cut, brandPalette));
@@ -274,7 +282,8 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       </Step>}
       {steps.hook > 0 && <Step n={steps.hook} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{local && voice ? ", and separate from the captions" : ""}.</p>
-        <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
+        <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook}
+          save={hookEditable ? { dirty: hook.trim() !== savedHook.trim(), pending: saveHook.isPending, onSave: () => saveHook.mutate(hook.trim()) } : undefined} />
         {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
         {hook.trim() && !burnedIn && (
           <p className="text-xs text-muted-foreground">
