@@ -121,6 +121,29 @@ describe("a ref is checked against the row's brand", () => {
     expect((await rowOf()).cut.stage).toBe("final_review");
   });
 
+  it("stores collaborators on the draft and the cut, and refuses a bad list or a Story with collaborators", async () => {
+    await db.update(schema.reelCuts).set({ cut: { ...(await rowOf()).cut, stage: "final_review", final: "ws/w/p/final.mp4", seconds: 20 } }).where(eq(schema.reelCuts.id, ref));
+    const when = new Date(Date.now() + 86_400_000).toISOString();
+    const base = { ref, caption: "Go", when, mode: "normal", coverAt: 1, hook: "" };
+
+    for (const bad of [["no way!"], ["a", "b", "c", "d"]]) {
+      const refused = await scheduleRoute(json("/api/reels/schedule", "POST", { ...base, collaborators: bad }));
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error: string }).error).toMatch(/Instagram/);
+    }
+    const story = await scheduleRoute(json("/api/reels/schedule", "POST", { ...base, mode: "story", collaborators: ["a"] }));
+    expect(story.status).toBe(400);
+    expect(((await story.json()) as { error: string }).error).toMatch(/Story can't have collaborators/);
+    expect((await rowOf()).cut.stage).toBe("final_review");
+
+    const ok = await scheduleRoute(json("/api/reels/schedule", "POST", { ...base, collaborators: ["@Alice", " bob "] }));
+    expect(ok.status).toBe(200);
+    const cut = (await rowOf()).cut;
+    expect(cut).toMatchObject({ stage: "scheduled", collaborators: ["alice", "bob"] });
+    const [draft] = await db.select().from(schema.drafts).where(eq(schema.drafts.id, (await db.select().from(schema.posts).where(eq(schema.posts.id, cut.postId!)))[0].draftId));
+    expect(draft.metaJson).toMatchObject({ collaborators: ["alice", "bob"] });
+  });
+
   it("accepts a carousel from the first review with the form its Accept button sends", async () => {
     const [row] = await db.select().from(schema.reelCuts).where(eq(schema.reelCuts.id, ref));
     const slides = [1, 2].map((n) => ({ file: `slide-0${n}.jpg`, key: `ws/w/p/slide-0${n}.jpg`, sizeBytes: 10, mediaId: null, width: 1080, height: 1350 }));

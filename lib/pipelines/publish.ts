@@ -35,6 +35,7 @@ import {
   PUBLISH_RETRY_DELAYS_SECONDS,
   assertPostTransition,
 } from "./state";
+import { checkCollaborators } from "@/lib/publishing/collaborators";
 import { recordEvent } from "./events";
 import { closeThreadsForPost } from "@/lib/conversations/store";
 import { resolveStorageUrl } from "@/lib/storage/r2";
@@ -187,6 +188,11 @@ async function publishQueuedPost(
 
   // Build adapter-shaped Post + Assets from the draft.
   const draft = await loadDraftWithAssets(db, post.draftId);
+  // Saved collaborators that are no longer valid fail the post with the reason, rather than posting without them.
+  if (draft.collaboratorsProblem) {
+    await markPostFailed(post, draft.collaboratorsProblem, deps);
+    return "failed";
+  }
   const pubPost: PubPost = {
     id: post.id,
     brand_id: post.brandId,
@@ -197,6 +203,7 @@ async function publishQueuedPost(
     external_container_id: post.externalContainerId,
     trial: draft.trial,
     reels_only: draft.reelsOnly,
+    collaborators: draft.collaborators,
     thumb_offset_ms: draft.thumbOffsetMs,
   };
   const pubAssets: PubAsset[] = draft.assets.map((a) => ({
@@ -397,6 +404,10 @@ interface DraftWithAssets {
   trial: "manual" | "auto" | null;
   /** A Reel that stays off the profile grid, from `drafts.meta_json.reelsOnly`. */
   reelsOnly: boolean;
+  /** Instagram collaborators, from `drafts.meta_json.collaborators`, cleaned. Empty when none. */
+  collaborators: string[];
+  /** Why the saved collaborators cannot be used (checked again here), in plain words; null when they are fine. */
+  collaboratorsProblem: string | null;
   /** Cover frame for a Reel with no cover image, from `drafts.meta_json.coverAtMs`. */
   thumbOffsetMs: number | null;
   assets: Array<{
@@ -413,6 +424,16 @@ interface DraftWithAssets {
     slotIndex: number;
     role: "primary" | "cover" | "b_roll";
   }>;
+}
+
+/** Reads `meta_json.collaborators` (a list of usernames) and checks it again: the clean list, or why it cannot be used. */
+function collaboratorsOf(saved: unknown): { collaborators: string[]; collaboratorsProblem: string | null } {
+  if (saved === undefined || saved === null) return { collaborators: [], collaboratorsProblem: null };
+  if (!Array.isArray(saved) || saved.some((n) => typeof n !== "string")) {
+    return { collaborators: [], collaboratorsProblem: "The saved collaborators are not a list of usernames." };
+  }
+  const checked = checkCollaborators(saved as string[]);
+  return checked.ok ? { collaborators: checked.names, collaboratorsProblem: null } : { collaborators: [], collaboratorsProblem: checked.problem };
 }
 
 async function loadDraftWithAssets(
@@ -461,6 +482,7 @@ async function loadDraftWithAssets(
         ? draft.metaJson.trialReel
         : null,
     reelsOnly: draft.metaJson?.reelsOnly === true,
+    ...collaboratorsOf(draft.metaJson?.collaborators),
     thumbOffsetMs:
       typeof draft.metaJson?.coverAtMs === "number" && Number.isFinite(draft.metaJson.coverAtMs)
         ? draft.metaJson.coverAtMs
