@@ -116,8 +116,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {local && (
         <>
           <label className="text-xs font-medium text-muted-foreground">Opening text (first seconds of the video)</label>
-          <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook}
-            save={{ dirty: hook.trim() !== savedHook.trim(), pending: saveHook.isPending, onSave: () => saveHook.mutate(hook.trim()) }} />
+          <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
           <p className="text-xs text-muted-foreground">
             {textChanges
               ? hook.trim() ? "Not on the video yet. When you approve, the editor adds this text and then puts it on the calendar at the time below." : "When you approve, the editor takes the text off and then puts it on the calendar."
@@ -164,6 +163,11 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       </div>
       {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} mode={mode} />}
       {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
+      {local && hook.trim() !== savedHook.trim() && (
+        <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || saveHook.isPending}>
+          {saveHook.isPending ? "Saving…" : "Save opening text"}
+        </Button>
+      )}
       <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
       </Button>
