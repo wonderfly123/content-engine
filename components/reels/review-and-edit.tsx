@@ -301,7 +301,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       </Step>
       {hookEditable && hook.trim() !== savedHook.trim() && (
         <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || recording || saveHook.isPending}>
-          {saveHook.isPending ? "Saving…" : "Save opening text"}
+          {saveHook.isPending ? "Saving…" : "Save"}
         </Button>
       )}
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
