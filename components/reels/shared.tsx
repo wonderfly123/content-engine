@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
@@ -59,11 +58,7 @@ export function Player({ cut, file, videoRef, children }: { cut: ReelCutView; fi
 }
 
 /** Opening on-screen text: one of the editor's drafts, the reviewer's own words, or none. */
-export function HookPicker({ options, value, onChange, save }: {
-  options: string[]; value: string; onChange: (hook: string) => void;
-  /** Keeps the text without accepting: the button shows while the text differs from the saved one. */
-  save?: { dirty: boolean; pending: boolean; onSave: () => void };
-}) {
+export function HookPicker({ options, value, onChange }: { options: string[]; value: string; onChange: (hook: string) => void }) {
   return (
     <>
       <div className="flex flex-col gap-1" role="radiogroup" aria-label="Opening text">
@@ -77,11 +72,6 @@ export function HookPicker({ options, value, onChange, save }: {
       {/* A text box, not a one-line field: a line break in the text shows as a new line here (a one-line field drops it). */}
       <Textarea value={value} onChange={(e) => onChange(e.target.value)} maxLength={120} rows={Math.min(4, Math.max(1, value.split("\n").length))} placeholder="Or write your own"
         aria-label="Write your own opening text" className="min-h-9 resize-none py-1.5" />
-      {save?.dirty && (
-        <Button size="sm" variant="outline" className="w-fit" onClick={save.onSave} disabled={save.pending}>
-          {save.pending ? "Saving…" : "Save text"}
-        </Button>
-      )}
     </>
   );
 }

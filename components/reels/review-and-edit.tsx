@@ -282,8 +282,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       </Step>}
       {steps.hook > 0 && <Step n={steps.hook} title="Opening text">
         <p className="text-xs text-muted-foreground">On screen for the first seconds of the video. Optional{local && voice ? ", and separate from the captions" : ""}.</p>
-        <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook}
-          save={hookEditable ? { dirty: hook.trim() !== savedHook.trim(), pending: saveHook.isPending, onSave: () => saveHook.mutate(hook.trim()) } : undefined} />
+        <HookPicker options={cut.hookOptions ?? []} value={hook} onChange={setHook} />
         {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
         {hook.trim() && !burnedIn && (
           <p className="text-xs text-muted-foreground">
@@ -300,6 +299,11 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       <Step n={steps.caption} title={cut.captions ? "Post caption" : "Caption"}>
         <CaptionField draft={caption} disabled={busy} />
       </Step>
+      {hookEditable && hook.trim() !== savedHook.trim() && (
+        <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || recording || saveHook.isPending}>
+          {saveHook.isPending ? "Saving…" : "Save opening text"}
+        </Button>
+      )}
       <Button onClick={() => accept.mutate()} disabled={busy || recording || blocked !== null}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{accept.isPending ? "Saving…" : "Accept"}
       </Button>
