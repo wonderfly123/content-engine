@@ -19,7 +19,7 @@ import type { ReelCut, ReelStage } from "@/lib/reels/store";
 import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
 import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
 import { captionStyleOf, captionWindows, resolveCaptions, sameCaptions } from "@/lib/reels/captions";
-import { hasCloudClips, liveRender, renderState, toClip } from "@/lib/reels/cloud-clips";
+import { acceptFinishing, hasCloudClips, liveRender, renderState, toClip } from "@/lib/reels/cloud-clips";
 import { pictureRenderState } from "@/lib/reels/picture-render-rules";
 import { preparingView, slideStamp } from "@/lib/reels/slide-pictures";
 import { postedKey } from "@/lib/reels/slide-order";
@@ -147,6 +147,7 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     captions: captionsView(row.cut, palette),
     textColor: palette.fallback,
     rendering: render.rendering,
+    finishing: cloudClips && acceptFinishing(row.cut, now),
     // The shots and burned-in extras of the render in flight: asset ids and timings only (keys stay on the row).
     pendingClips: live ? live.list.map(toClip) : null,
     pendingEdit: live ? { text: live.text ?? null, captions: live.captions ?? null, accept: Boolean(live.accept) } : null,

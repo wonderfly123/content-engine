@@ -249,6 +249,29 @@ export interface CloudRender {
 }
 
 /**
+ * An Accept made while a clip edit was rendering, whose choices that render does not carry (lib/reels/accept-queue.ts).
+ * When the render `afterJob` lands, the accept render starts with these (lib/reels/cloud-accept-queue.ts).
+ */
+export interface QueuedAccept {
+  /** The clip edit render it waits for. */
+  afterJob: string;
+  /** When it was accepted (ISO time). */
+  at: string;
+  /** Supabase auth user id of whoever accepted. */
+  by: string;
+  /** The brand's slug when accepted (its text palette). */
+  slug: string;
+  /** The app's origin when accepted, for the render callback; null when not known. */
+  origin: string | null;
+  /** The opening text to burn in (null for none), timed to the old video: clamped to the new one when the render starts. */
+  text: CutText | null;
+  /** The recording to play (already checked on R2); null for no voice-over. */
+  voice: CutVoice | null;
+  /** When its clip render landed (ISO time): the accept render is being started. */
+  landedAt?: string;
+}
+
+/**
  * A cut uploaded with its shot list by library asset id (finish_cut_upload `clips`): with it, Edit clips and notes
  * pinned to clips work on the live site, from web copies of the library videos, and a saved edit is rendered in the
  * cloud. The list always matches the current video.
@@ -274,6 +297,8 @@ export interface CloudClips {
   burned?: CutText;
   /** The captions in the current video, from a cloud render, as burned (cut-timeline windows and style). */
   burnedCaptions?: ResolvedCaptions;
+  /** An accept waiting on the render in flight (lib/reels/accept-queue.ts), or absent. */
+  queuedAccept?: QueuedAccept | null;
   /** How the last render ended, and what it cost in container seconds. */
   lastRender?: { at: string; jobId: string; ok: boolean; computeSeconds: number | null; error?: string };
 }
@@ -389,6 +414,11 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   textBurned: boolean;
   /** Since when a saved edit has been rendering (ISO time), or null. */
   rendering: string | null;
+  /**
+   * Accepted and being finished in the background: the render in flight was accepted, or an accept is queued on it
+   * (lib/reels/accept-queue.ts). It shows in Final review, and cannot be opened there until the video lands.
+   */
+  finishing: boolean;
   /** While `rendering`: the shots being rendered, played live from the library footage; otherwise null. */
   pendingClips: PendingClip[] | null;
   /** While `rendering`: what that render burns in; otherwise null. */

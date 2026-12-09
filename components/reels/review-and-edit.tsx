@@ -8,8 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
-import { resolveCaptions } from "@/lib/reels/captions";
-import { cutText, needsOtherRender } from "@/lib/reels/cloud-clips";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
 import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, samePlacement, type HookPlacement } from "@/lib/reels/hook-placement";
 import { HOOK_STYLE_LOCKED_NOTE, hookStyleEditable, reviewSteps } from "@/lib/reels/review-steps";
@@ -30,6 +28,8 @@ import { useVoiceScript } from "./use-voice-script";
 import { VoiceRecorder } from "./voice-recorder";
 
 const WAIT_FOR_VIDEO = "Wait for the new video to finish, then accept with your changes.";
+/** Said when an accept leaves Review and edit while its video is still being made. */
+const ACCEPTED_IN_BACKGROUND = "Accepted. It moved to Final review and your video is being finished in the background.";
 
 /** Sends a cloud cut's take straight to storage: the app gives a one-hour link for it (POST /api/reels/voice). */
 async function uploadTake(cut: ReelCutView, take: Blob): Promise<void> {
@@ -57,8 +57,9 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * voice-over and opening-text steps; with its clip list too (`cut.clips`) it gets Edit clips and notes pinned to
  * clips. A cut uploaded with its library clip list (`cut.cloudClips`) gets Edit clips and clip notes too: a saved edit
  * renders in the cloud, and until it lands the player plays the edit live from the library footage (PendingEditPlayer)
- * under a label, while the old video stays mounted but hidden. Accept is allowed meanwhile only when that render already
- * carries what the reviewer chose (the server marks the render accepted); otherwise it waits for the new video.
+ * under a label, while the old video stays mounted but hidden. Accept never waits for that render: the server marks it
+ * accepted when it already carries what the reviewer chose, otherwise it queues the accept and renders the reviewer's
+ * choices as soon as the edit lands. Either way the cut moves on to Final review, where it is finished in the background.
  * Where cloud rendering is set up such a cut also gets the voice-over and opening-text steps (`cut.cloudExtras`):
  * a take is recorded here (never the AI voice), sent straight to storage on Accept, and Accept renders the text and
  * voice-over into a new video; the cut moves to Final review when it is in. Otherwise `cut.extrasNote` says why the
@@ -162,7 +163,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       return body.cut ?? null;
     },
     onSuccess: (saved) => {
-      toast.success(cut.rendering ? "Accepted. The cut moves to Final review when the new video is ready." : saved?.rendering ? "Accepted. The new video is being made. The cut moves to Final review when it is ready, in a few minutes." : "Accepted. You'll see it again in Final review.");
+      toast.success(cut.rendering || saved?.rendering || saved?.finishing ? ACCEPTED_IN_BACKGROUND : "Accepted. You'll see it again in Final review.");
       onDone();
     },
     onError: (e) => toast.error((e as Error).message),
@@ -183,15 +184,13 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error((e as Error).message),
   });
   const busy = accept.isPending || sendBack.isPending || remove.isPending;
-  // While an edit renders, what Accept may do depends on what that render carries (the server decides, this says so first).
+  // While a cloud edit renders Accept never waits (the server marks the render accepted or queues the accept); only a
+  // cut without its render details (not a cloud edit) waits for the new video.
   const renderBlock = (): string | null => {
     const edit = cut.pendingEdit;
     if (!edit) return WAIT_FOR_VIDEO;
-    if (edit.accept) return "You accepted this cut. It moves to Final review when the new video is ready.";
-    const typed = extras ? hook.trim() : cut.hookBurned ?? "";
-    const shots = (cut.pendingClips ?? []).map((c) => ({ assetId: c.file, in: c.in, dur: c.dur, speed: c.speed }));
-    const wantedCaptions = cut.captions ? resolveCaptions({ on: captions.on, style: captions.style, lines: cut.captions.lines.map((l, i) => ({ ...l, text: captions.texts[i] ?? l.text })) }, shots, brandPalette) : null;
-    return needsOtherRender({ text: edit.text, voice: cut.cloudSound?.voice, captions: edit.captions }, { voice, text: typed ? cutText(typed, placement, hookStyle) : null, captions: wantedCaptions }) ? WAIT_FOR_VIDEO : null;
+    if (edit.accept || cut.finishing) return "You accepted this cut. It is being finished in the background.";
+    return voice && !take ? "Record your voice-over, or choose No voice-over." : null;
   };
   const blocked = cut.rendering ? (renderBlock() ?? (caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null)) : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 

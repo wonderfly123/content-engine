@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { applyProxyResult } from "@/lib/assets/web-copy";
 import { withStorage } from "@/lib/media/http";
 import { picturesCallbackSchema, prepareCallbackSchema, renderCallbackSchema, withRenderSignature } from "@/lib/media/render-worker";
+import { startQueuedAcceptFor } from "@/lib/reels/cloud-accept-queue";
 import { applyRenderResult } from "@/lib/reels/cloud-render";
 import { applyPicturesResult } from "@/lib/reels/picture-render";
 import { applyPrepareResult } from "@/lib/reels/slide-pictures-server";
@@ -36,7 +37,13 @@ export const POST = withRenderSignature(async (_req, body) =>
     }
     const parsed = renderCallbackSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
-    const { status, body: answer } = parsed.data.kind === "render" ? await applyRenderResult(parsed.data) : await applyProxyResult(parsed.data);
+    if (parsed.data.kind === "render") {
+      const { status, body: answer, queued } = await applyRenderResult(parsed.data);
+      // A clip edit landed with an Accept queued on it: its accept render starts now (failures are recorded on the cut).
+      if (queued) await startQueuedAcceptFor(queued);
+      return NextResponse.json(answer, { status });
+    }
+    const { status, body: answer } = await applyProxyResult(parsed.data);
     return NextResponse.json(answer, { status });
   }),
 );

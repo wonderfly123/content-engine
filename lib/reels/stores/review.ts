@@ -9,12 +9,14 @@
  * `editing` for whoever made the cut. Send back leaves a note and marks changes requested.
  *
  * A cut uploaded with its shots by library asset (`cut.clips`, lib/reels/cloud-clips.ts) offers Edit clips and notes
- * pinned to clips without local files; while a render of it is in flight it can be accepted only when that render already
- * carries what the reviewer wants (acceptDuringRender: the render is marked accepted). Without local files
+ * pinned to clips without local files; while a render of it is in flight Accept never waits: the render is marked
+ * accepted when it already carries what the reviewer wants, otherwise the accept is queued on it and its own render starts
+ * when the edit lands (acceptDuringRender, lib/reels/accept-queue.ts). Without local files
  * it offers a voice-over and opening text too: Accept renders them into the video in the cloud
  * (lib/reels/cloud-accept.ts). The recording goes from the browser straight to R2 first (POST /api/reels/voice), so the
- * accept form carries `voice=1` and no audio. The cut stays in Review and edit while that renders and moves to Final
- * review when it lands; an accept that needs no render goes on exactly as below.
+ * accept form carries `voice=1` and no audio. The cut leaves Review and edit at once (`finishing`), shows in Final review
+ * as a tile that cannot be opened while that renders, and is ready there when it lands; an accept that needs no render
+ * goes on exactly as below.
  *
  * Errors are plain sentences; the routes answer them with 400. Access was checked before any of this runs;
  * `admin` is whether the caller passes `requireLocalReels()`.
@@ -27,7 +29,7 @@ import { parseEdl } from "@/lib/reels/clips";
 import { clipAssets } from "@/lib/reels/cloud-assets";
 import { acceptCloudCut, acceptDuringRender } from "@/lib/reels/cloud-accept";
 import { acceptPictures } from "@/lib/reels/picture-render";
-import { hasCloudClips, liveRender, sameClips, toClip, RENDERING_NOW } from "@/lib/reels/cloud-clips";
+import { acceptFinishing, hasCloudClips, liveRender, sameClips, toClip, ACCEPT_ALREADY_IN, RENDERING_NOW } from "@/lib/reels/cloud-clips";
 import { keptSeconds, type ReelRange } from "@/lib/reels/edits";
 import { parseHookPlacement, placementOf, samePlacement } from "@/lib/reels/hook-placement";
 import { resolveInCuts } from "@/lib/reels/store";
@@ -216,10 +218,13 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   // A picture piece has nothing for the editor to do: any trim, recording or opening text that was sent is refused, and accepting it moves it straight to Final review.
   if (isPictureKind(row.cut.kind)) return acceptPicture(scope, ref, row, input, admin, ctx);
   const cap = await capabilityOf(row, admin);
-  // A saved clip edit is rendering. If the reviewer wants nothing more on the video than that render carries, the render
-  // itself is marked accepted; anything else waits for the new video.
+  // Accepted already and being finished in the background.
+  if (acceptFinishing(row.cut, new Date())) throw new Error(ACCEPT_ALREADY_IN);
+  // A saved clip edit is rendering: accept never waits for it. If the reviewer wants nothing more on the video than that
+  // render carries, the render itself is marked accepted; otherwise the accept is queued on it and its own render starts
+  // when the edit lands. Either way the cut leaves Review and edit now.
   if (liveRender(row.cut, new Date())) {
-    if (!cap.local && hasCloudClips(row.cut)) return acceptDuringRender(scope, ref, row, input, admin);
+    if (!cap.local && hasCloudClips(row.cut)) return acceptDuringRender(scope, ref, row, input, admin, ctx);
     throw new Error(RENDERING_NOW);
   }
   // Without local files a cut with cloud clips takes a voice-over and opening text through a cloud render.
@@ -237,6 +242,7 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   return updateUploadedCut(scope, ref, (c, _row, now) => {
     if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
     if (liveRender(c, new Date())) throw new Error(RENDERING_NOW);
+    if (acceptFinishing(c, new Date())) throw new Error(ACCEPT_ALREADY_IN);
     const { keep, voice, hook } = input;
     const placementChanged = Boolean(hook) && sent !== null && !samePlacement(sent, placementOf(c, c.seconds));
     if (now.local) {
