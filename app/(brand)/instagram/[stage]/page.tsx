@@ -66,6 +66,7 @@ export default function InstagramPipelinePage() {
   const stageKey: StageKey = params.stage in STAGES ? (params.stage as StageKey) : "cuts";
   const stage = STAGES[stageKey];
   const brand = useBrandStore((s) => s.active);
+  const brandsLoaded = useBrandStore((s) => s.loaded);
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["reels"] });
   // The open cut lives in the address (?cut=<ref>), so a link opens it, a reload keeps it and closing removes it.
@@ -80,7 +81,7 @@ export default function InstagramPipelinePage() {
     else router.replace(url, { scroll: false });
   }, [router, pathname, search]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: ["reels", brand?.slug],
     queryFn: async () => {
       const res = await fetch(`/api/reels?brand=${encodeURIComponent(brand!.slug)}`, { cache: "no-store" });
@@ -92,6 +93,8 @@ export default function InstagramPipelinePage() {
     refetchInterval: (q) => (q.state.data?.some((c) => c.rendering || c.preparing?.length) ? 5_000 : 15_000),
   });
 
+  // Still loading until the brand is known and its cuts have arrived (a query waiting on the brand is not "empty").
+  const isLoading = isPending && (!brandsLoaded || Boolean(brand?.slug));
   useWriteMissingScripts(data ?? [], refresh);
   // A cut sent back from the first review is with the editor: it leaves this list until the editor clears the notes.
   const sentBack = (c: ReelCutView) => inFirstReview(c) && Boolean(c.changesRequested);
@@ -117,7 +120,11 @@ export default function InstagramPipelinePage() {
         {inClaudeQueue > 0 && <p className="mt-1 text-sm text-muted-foreground"><Link href="/instagram/claude" className="underline underline-offset-2">{inClaudeQueue} in the Claude queue</Link></p>}
       </header>
 
-      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && (
+        <Card>
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">Loading cuts…</CardContent>
+        </Card>
+      )}
       {!isLoading && cuts.length === 0 && (
         <Card>
           <CardContent className="p-8 text-center text-sm text-muted-foreground">
