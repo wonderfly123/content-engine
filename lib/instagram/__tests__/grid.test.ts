@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { gridAsOf, gridTiles, padTiles, offGridReason, pickSelected, plannedItems, refOfPlanId, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
+import { formatIgCount, gridAsOf, gridTiles, padTiles, toIgProfile, offGridReason, pickSelected, plannedItems, refOfPlanId, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
 
 const post = (over: Partial<ScheduledPost>): ScheduledPost => ({
   id: "p1", draftId: "d1", status: "queued", scheduledFor: "2026-12-10T15:00:00Z", format: "reel", ...over,
@@ -161,5 +161,37 @@ describe("plannedItems / gridAsOf", () => {
     const scheduled = toScheduledItems([post({ id: "p1", scheduledFor: "2026-12-10T09:00:00Z" })], [cut({ ref: "g1", postId: "p1" })]);
     const planItems = plannedItems([planned("g1", "2026-12-10", "normal")], instant);
     expect(gridAsOf(scheduled, planItems, [], new Date("2026-12-31T00:00:00Z")).map((t) => t.key)).toEqual(["s-p1"]);
+  });
+});
+
+describe("toIgProfile", () => {
+  it("maps Graph's account fields", () => {
+    expect(toIgProfile({
+      id: "1", username: "@windandsea", name: "Windandsea", biography: "Coconuts\nSan Diego", profile_picture_url: "https://x/p.jpg",
+      followers_count: 12_345, follows_count: 210, media_count: 0,
+    })).toEqual({ username: "windandsea", name: "Windandsea", biography: "Coconuts\nSan Diego", pictureUrl: "https://x/p.jpg", posts: 0, followers: 12_345, following: 210 });
+  });
+  it("leaves out missing, empty or wrong-typed fields", () => {
+    const p = toIgProfile({ username: "a", name: "  ", biography: "", followers_count: "12", follows_count: -1, media_count: Number.NaN });
+    expect(p).toEqual({ username: "a" });
+    expect("name" in p).toBe(false);
+    expect(toIgProfile(null)).toEqual({});
+  });
+});
+
+describe("formatIgCount", () => {
+  it("writes small counts in full with commas", () => {
+    expect(formatIgCount(0)).toBe("0");
+    expect(formatIgCount(987)).toBe("987");
+    expect(formatIgCount(9_999)).toBe("9,999");
+  });
+  it("shortens like Instagram, rounding down and dropping .0", () => {
+    expect(formatIgCount(10_000)).toBe("10K");
+    expect(formatIgCount(12_345)).toBe("12.3K");
+    expect(formatIgCount(12_399)).toBe("12.3K");
+    expect(formatIgCount(123_456)).toBe("123K");
+    expect(formatIgCount(999_999)).toBe("999K");
+    expect(formatIgCount(1_250_000)).toBe("1.2M");
+    expect(formatIgCount(2_000_000_000)).toBe("2B");
   });
 });
