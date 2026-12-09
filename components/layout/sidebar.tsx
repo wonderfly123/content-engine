@@ -69,7 +69,7 @@ export function Sidebar() {
 
   return (
     <TooltipProvider delayDuration={100}>
-     <div className={cn("relative h-screen shrink-0 transition-[width] duration-200", pinnedClosed ? "w-16" : "w-60")}>
+     <div className={cn("relative hidden h-screen shrink-0 transition-[width] duration-200 md:block", pinnedClosed ? "w-16" : "w-60")}>
       <aside
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}

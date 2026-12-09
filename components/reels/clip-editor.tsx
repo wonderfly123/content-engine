@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { MIN_OUT, clipAt, duplicateClip, flatten, outSeconds, overlayInto, splitAt, totalSeconds, type Clip, type CutState, type EditorClip, type OverClip } from "@/lib/reels/clips";
+import { secondsLabel } from "@/lib/reels/cut-display";
 import { captionWindows, shotsOfClips, windowAt, type CaptionLine } from "@/lib/reels/captions";
 import { clampHookSeconds, type HookPlacement } from "@/lib/reels/hook-placement";
 import { DEFAULT_HOOK_STYLE, type HookStyle } from "@/lib/reels/text-style";
@@ -96,7 +97,7 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
         {clipsQ.data && preparing === 0 ? (
           <EditorBody cut={cut} initial={clipsQ.data.clips} onClose={onClose} onSaved={onSaved} overlays={{ hook, placement, onPlacement, hookStyle, onHookStyle, onHookText, captions }} />
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3">
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background">
             <DialogTitle className="text-base">Edit clips · {cut.title}</DialogTitle>
             <p className="text-sm text-muted-foreground">
               {clipsQ.isError
@@ -269,8 +270,9 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
         <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? (cut.cloudClips ? "Saving…" : "Rendering…") : "Save"}</Button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black/90 p-3">
+      {/* Phone: one scrolling column (video, controls, timeline, then the text panel). Desktop: video and panel side by side, controls and timeline below. */}
+      <div className={`flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:overflow-hidden lg:grid-rows-[minmax(0,1fr)_auto_auto] ${onHookText || captions ? "lg:grid-cols-[minmax(0,1fr)_20rem]" : "lg:grid-cols-1"}`}>
+        <div className="relative flex h-[48dvh] shrink-0 items-center justify-center bg-black/90 p-3 lg:h-auto lg:min-h-0">
           {/* Only the videos are clipped to the frame: the text's grab points and colour bar may reach past its edges. */}
           <div className="relative aspect-[9/16] h-full max-w-full rounded-md bg-black" style={{ containerType: "inline-size" }} role="presentation"
             onPointerDown={() => { swallowClick.current = boxes.selected !== null; }}
@@ -292,20 +294,12 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
             </div>
           )}
         </div>
-        {(onHookText || captions) && (
-          <ClipEditorTextPanel cut={cut} hook={overlays.hook} onHookText={onHookText} hookStyle={hookStyle} onHookStyle={onHookStyle} captions={captions} windows={windows}
-            disabled={save.isPending}
-            onSeek={(t) => { player.pause(); player.seek(t + 0.05); }}
-            onShowHook={() => { player.pause(); if (player.time >= placement.seconds) player.seek(0); }}
-            onShowCaptions={() => { player.pause(); if (!windowAt(windows, player.time) && windows[0]) player.seek(windows[0].from + 0.05); }} />
-        )}
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-t px-4 py-2 lg:col-span-full">
         <Button size="sm" variant="outline" onClick={player.toggle} aria-label={player.playing ? "Pause" : "Play"}>
           {player.playing ? <Pause className="h-4 w-4" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
         </Button>
-        <span className="w-36 text-sm tabular-nums">{player.time.toFixed(1)} / {total.toFixed(1)}s <span className="text-muted-foreground">of {cut.seconds}s</span></span>
+        <span className="w-36 text-sm tabular-nums">{player.time.toFixed(1)} / {total.toFixed(1)}s <span className="text-muted-foreground">of {secondsLabel(cut.seconds)}</span></span>
         <Button size="sm" variant="outline" onClick={split}><Scissors className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Split</Button>
         <Button size="sm" variant="outline" onClick={() => pasteAfter(null)}><Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Duplicate</Button>
         <Button size="sm" variant={top ? "default" : "outline"} onClick={swapIn} disabled={!top}><ArrowDownToLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Swap into cut</Button>
@@ -317,7 +311,7 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
         <Button size="sm" variant="ghost" onClick={() => setPps((p) => Math.min(400, p * 1.5))} aria-label="Zoom in"><ZoomIn className="h-4 w-4" aria-hidden="true" /></Button>
       </div>
 
-      <div className="border-t px-2 pt-1">
+        <div className="min-w-0 border-t px-2 pt-1 lg:col-span-full">
         <ClipTimeline
           state={view}
           pps={pps}
@@ -341,6 +335,15 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
             else setDraft(null);
           }}
         />
+      </div>
+
+        {(onHookText || captions) && (
+          <ClipEditorTextPanel cut={cut} hook={overlays.hook} onHookText={onHookText} hookStyle={hookStyle} onHookStyle={onHookStyle} captions={captions} windows={windows}
+            disabled={save.isPending}
+            onSeek={(t) => { player.pause(); player.seek(t + 0.05); }}
+            onShowHook={() => { player.pause(); if (player.time >= placement.seconds) player.seek(0); }}
+            onShowCaptions={() => { player.pause(); if (!windowAt(windows, player.time) && windows[0]) player.seek(windows[0].from + 0.05); }} />
+        )}
       </div>
     </>
   );
