@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Maximize2 } from "lucide-react";
 import { useBrandStore } from "@/lib/stores/brand-store";
@@ -19,6 +19,7 @@ import { SlideViewer } from "@/components/reels/slide-viewer";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
 import { Player, Split, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
+import { cutFromParams, humanizeJob, secondsLabel, withCut } from "@/lib/reels/cut-display";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 // The review pipeline for every brand, whether Chats is on or off: one tile per cut (one `reel_cuts` row each), for any
@@ -41,7 +42,7 @@ const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.st
 const modeLabel = (cut: ReelCutView) => (cut.mode === "voice" ? "voice-over" : "no voice-over");
 // A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
 // What a tile or dialog says under the title: seconds and voice-over for a video, the picture count for a carousel or single picture.
-const subtitle = (cut: ReelCutView) => (isPicture(cut) ? pictureSubtitle(cut) : `${cut.seconds}s${versionLabel(cut)}${inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}`);
+const subtitle = (cut: ReelCutView) => (isPicture(cut) ? pictureSubtitle(cut) : `${secondsLabel(cut.seconds)}${versionLabel(cut)}${inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}`);
 const versionLabel = (cut: ReelCutView) => (!cut.localOrigin && cut.version > 1 ? ` · v${cut.version}` : "");
 
 /** What the editor is working on for a cut that was accepted and handed over. */
@@ -67,7 +68,17 @@ export default function InstagramPipelinePage() {
   const brand = useBrandStore((s) => s.active);
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: ["reels"] });
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  // The open cut lives in the address (?cut=<ref>), so a link opens it, a reload keeps it and closing removes it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const openKey = cutFromParams(search);
+  const setOpenKey = useCallback((key: string | null) => {
+    const q = withCut(search, key);
+    const url = q ? `${pathname}?${q}` : pathname;
+    if (key) router.push(url, { scroll: false });
+    else router.replace(url, { scroll: false });
+  }, [router, pathname, search]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["reels", brand?.slug],
@@ -93,9 +104,13 @@ export default function InstagramPipelinePage() {
   const openCut = cuts.find((c) => keyOf(c) === openKey) ?? null;
   // One section per job (project), never per video length.
   const jobs = [...new Set(cuts.map((c) => c.job))].sort((x, y) => x.localeCompare(y));
+  // A link to a cut that is gone (or in another stage) just shows the list: drop the stale parameter once the list has loaded.
+  useEffect(() => {
+    if (openKey && data && !openCut) setOpenKey(null);
+  }, [openKey, data, openCut, setOpenKey]);
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-0 md:p-6">
       <header>
         <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
@@ -114,7 +129,8 @@ export default function InstagramPipelinePage() {
       {jobs.map((job) => (
       <CutLane
         key={job}
-        title={job}
+        title={humanizeJob(job)}
+        hint={job}
         items={cuts.filter((c) => c.job === job)}
         itemKey={keyOf}
         renderItem={(cut) => (
@@ -130,7 +146,7 @@ export default function InstagramPipelinePage() {
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{cut.title}</p>
+                  <p className="line-clamp-2 break-words text-sm font-medium" title={cut.title}>{cut.title}</p>
                   <p className="truncate text-xs text-muted-foreground">{subtitle(cut)}</p>
                   {stageKey === "claude" && queueNote(cut) && <p className="line-clamp-3 text-xs text-muted-foreground">{queueNote(cut)}</p>}
                 </div>
@@ -138,7 +154,7 @@ export default function InstagramPipelinePage() {
                   <Maximize2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-              <Button size="sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{stageKey === "claude" ? "Open" : TILE_ACTION[cut.stage] ?? "Open"}</Button>
+              <Button size="sm" className="h-auto min-h-8 whitespace-normal py-1.5 text-xs sm:text-sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{stageKey === "claude" ? "Open" : TILE_ACTION[cut.stage] ?? "Open"}</Button>
             </CardContent>
           </Card>
         )}
@@ -151,7 +167,7 @@ export default function InstagramPipelinePage() {
             <>
               <DialogHeader>
                 <DialogTitle>{openCut.title}</DialogTitle>
-                <DialogDescription>{openCut.job} · {subtitle(openCut)}</DialogDescription>
+                <DialogDescription><span title={openCut.job}>{humanizeJob(openCut.job)}</span> · {subtitle(openCut)}</DialogDescription>
               </DialogHeader>
               {stageKey === "claude" && (
                 <Split video={isPicture(openCut) ? <SlideViewer cut={openCut} /> : <Player cut={openCut} file={openCut.preview} />}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CORNERS, SIDES, barBelow, isCorner, movedTo, nudgeOf, pastSlop, resized, type BoxDragStart, type BoxHandle } from "@/lib/reels/text-box";
+import { CORNERS, SIDES, barBelow, isCorner, keepInFrame, movedTo, nudgeOf, pastSlop, resized, widestLinePct, type BoxDragStart, type BoxHandle } from "@/lib/reels/text-box";
 import { previewLayout } from "@/lib/reels/text-layout";
 import { colorHex, textPalette } from "@/lib/reels/text-style";
 
@@ -203,6 +203,8 @@ export function TextBox(props: TextBoxProps) {
 
   const layout = previewLayout(editing ? draft || " " : text, size, width);
   const hex = colorHex(color, textPalette(brand));
+  // Display only: the saved centre may sit where the words would run past an edge; they are drawn kept inside the frame.
+  const shownX = keepInFrame(x, widestLinePct(layout.lines, size));
   const handles = selected && !editing && Boolean(onStyle);
   return (
     <div
@@ -218,7 +220,7 @@ export function TextBox(props: TextBoxProps) {
       onKeyUp={(e) => { if (!editing && nudgeOf(e.key, false)) props.onDone?.(); }}
       className={`absolute text-center font-bold outline-none touch-none select-none ${selected && !editing ? (axis === "y" ? "cursor-ns-resize" : "cursor-move") : ""}`}
       style={{
-        left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)", width: `${layout.widthCqw}cqw`,
+        left: `${shownX}%`, top: `${y}%`, transform: "translate(-50%, -50%)", width: `${layout.widthCqw}cqw`,
         color: ghost && !editing ? "transparent" : hex, fontFamily: TEXT_FONT, fontSize: `${layout.fontCqw}cqw`, lineHeight: `${layout.lineCqw}cqw`,
         // Unselected, only the words themselves take a press; the rest of the box lets it through to the video.
         pointerEvents: selected || editing ? "auto" : "none",

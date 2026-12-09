@@ -1,6 +1,7 @@
 "use client";
 
 import { Textarea } from "@/components/ui/textarea";
+import { ownHookText } from "@/lib/reels/cut-display";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 /** One tile per cut: every cut is one row, named by its `ref`. */
@@ -70,7 +71,7 @@ export function HookPicker({ options, value, onChange }: { options: string[]; va
         ))}
       </div>
       {/* A text box, not a one-line field: a line break in the text shows as a new line here (a one-line field drops it). */}
-      <Textarea value={value} onChange={(e) => onChange(e.target.value)} maxLength={120} rows={Math.min(4, Math.max(1, value.split("\n").length))} placeholder="Or write your own"
+      <Textarea value={ownHookText(options, value)} onChange={(e) => onChange(e.target.value)} maxLength={120} rows={Math.min(4, Math.max(1, ownHookText(options, value).split("\n").length))} placeholder="Or write your own"
         aria-label="Write your own opening text" className="min-h-9 resize-none py-1.5" />
     </>
   );

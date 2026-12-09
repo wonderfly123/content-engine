@@ -1,6 +1,7 @@
 "use client";
 
 import { clampHookPos } from "@/lib/reels/hook-placement";
+import { keepInFrame, widestLinePct } from "@/lib/reels/text-box";
 import { previewLayout } from "@/lib/reels/text-layout";
 import { DEFAULT_HOOK_SIZE, DEFAULT_TEXT_WIDTH, HOUSE_PALETTE, colorHex } from "@/lib/reels/text-style";
 import { TEXT_FONT, TextBox } from "./text-box";
@@ -34,7 +35,7 @@ export function TextBlock({ text, x, y, size, width = DEFAULT_TEXT_WIDTH, color 
     <div
       className="pointer-events-none absolute text-center font-bold"
       style={{
-        left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)", width: "max-content",
+        left: `${keepInFrame(x, widestLinePct(layout.lines, size))}%`, top: `${y}%`, transform: "translate(-50%, -50%)", width: "max-content",
         color: colorHex(color), fontFamily: TEXT_FONT, fontSize: `${layout.fontCqw}cqw`, lineHeight: `${layout.lineCqw}cqw`,
       }}
     >
