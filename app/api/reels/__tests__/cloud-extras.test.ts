@@ -131,14 +131,15 @@ describe("POST /api/reels/voice", () => {
     expect((await rowOf()).cut.clips!.voiceUpload!.key).toMatch(/\.m4a$/);
   });
 
-  it("refuses a bad type, an empty or too large take, a cut without cloud clips, the wrong stage, a render in flight and a picture piece", async () => {
+  it("refuses a bad type, an empty or too large take, a cut without cloud clips, the wrong stage, an accepted render in flight and a picture piece", async () => {
     for (const over of [{ contentType: "audio/mpeg" }, { sizeBytes: 0 }, { sizeBytes: 51 * 1024 * 1024 }]) expect((await startVoice(over)).status).toBe(400);
     const plain = await seedReelCut(db, a, "Alpha");
     expect(await errorOf(await startVoice({ ref: plain }))).toMatch(/uploaded without its clip list/);
     await setCut({ stage: "final_review" });
     expect(await errorOf(await startVoice())).toMatch(/not waiting for review/);
-    await setCut({ stage: "cut_review", clips: { ...(await rowOf()).cut.clips!, render: { jobId: crypto.randomUUID(), requestedAt: new Date().toISOString(), by: "u", list: [], key: "k" } } });
-    expect(await errorOf(await startVoice())).toMatch(/still rendering/);
+    // A clip edit rendering is no reason to refuse (the accept waits on it); one already accepted is.
+    await setCut({ stage: "cut_review", clips: { ...(await rowOf()).cut.clips!, render: { jobId: crypto.randomUUID(), requestedAt: new Date().toISOString(), by: "u", list: [], key: "k", accept: true } } });
+    expect(await errorOf(await startVoice())).toMatch(/already in/);
     await setCut({ clips: { list: (await rowOf()).cut.clips!.list }, kind: "image" });
     expect(await errorOf(await startVoice())).toMatch(/carousel or picture post/);
     expect((await rowOf()).cut.clips!.voiceUpload).toBeUndefined();

@@ -180,19 +180,23 @@ describe("Accept while an edit is rendering", () => {
     expect(landed.cut.clips!.render).toBeNull();
   });
 
-  it("waits for the new video when accepting needs a voice-over, other opening text or other captions", async () => {
-    await saveEdit();
-    const wait = "Wait for the new video to finish, then accept with your changes.";
-    for (const fields of [{ voice: "1" }, { hook: "Something new" }] as Array<Record<string, string>>) {
-      const res = await acceptWith(fields);
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toBe(wait);
-    }
-    // Captions switched on after the edit was saved are a different render from the one in flight.
-    const row = await rowOf();
+  it("never waits when accepting needs other opening text or other captions: the accept is queued on the render", async () => {
+    let jobId = await saveEdit();
+    const res = await acceptWith({ hook: "Something new" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { cut: Record<string, unknown> }).cut).toMatchObject({ finishing: true, rendering: expect.any(String) });
+    let row = await rowOf();
+    expect(row.cut.clips!.render!.accept).toBeUndefined();
+    expect(row.cut.clips!.queuedAccept).toMatchObject({ afterJob: jobId, text: { value: "Something new" }, voice: null });
+    expect(row.cut.hook).toBe("Something new");
+
+    // Captions switched on after the edit was saved are a different render from the one in flight: queued too.
+    await db.update(schema.reelCuts).set({ cut: { ...row.cut, clips: { ...row.cut.clips!, queuedAccept: null, render: null } } }).where(eq(schema.reelCuts.id, ref));
+    jobId = await saveEdit();
+    row = await rowOf();
     await db.update(schema.reelCuts).set({ cut: { ...row.cut, captions: { on: true, style: { y: 70, size: 6, color: "yellow", width: 88 }, lines: [{ assetId: asset, from: 1, to: 2, text: "hello" }] } } }).where(eq(schema.reelCuts.id, ref));
-    expect(((await (await acceptWith()).json()) as { error: string }).error).toBe(wait);
-    expect((await rowOf()).cut.clips!.render!.accept).toBeUndefined();
+    expect((await acceptWith({ hook: "Something new" })).status).toBe(200);
+    expect((await rowOf()).cut.clips!.queuedAccept).toMatchObject({ afterJob: jobId });
   });
 
   it("is still refused for a render older than 30 minutes by the usual route (the render counts as failed)", async () => {
@@ -263,10 +267,10 @@ describe("POST /api/reels/clips (save)", () => {
     const again = await clipsPost(json("/api/reels/clips", "POST", { ref, clips: [{ file: asset, in: 0, dur: 6, speed: 1 }] }));
     expect(again.status).toBe(400);
     expect(((await again.json()) as { error: string }).error).toMatch(/still rendering/);
-    // Accept with a voice-over needs a render of its own: it waits for this one.
+    // Accept with a voice-over needs a render of its own and a recording: none was uploaded, so it is refused plainly.
     const res = await acceptWith({ voice: "1" });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe("Wait for the new video to finish, then accept with your changes.");
+    expect(((await res.json()) as { error: string }).error).toBe("Your recording did not arrive. Record it again.");
     expect((await patchRoute(json("/api/reels", "PATCH", { ref, action: "request_changes", clipNotes: [{ clip: 1, from: 0, to: 2, text: "x" }] }))).status).toBe(400);
     expect((await rowOf()).cut.stage).toBe("cut_review");
   });
