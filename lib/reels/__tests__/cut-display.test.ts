@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cutFromParams, humanizeJob, ownHookText, secondsLabel, withBrand, withCut } from "../cut-display";
+import { asksForVoiceOver, cutFromParams, humanizeJob, ownHookText, secondsLabel, soundLabel, withBrand, withCut } from "../cut-display";
 import { keepInFrame, widestLinePct } from "../text-box";
 
 describe("humanizeJob", () => {
@@ -60,5 +60,21 @@ describe("keeping opening text in the frame", () => {
     expect(keepInFrame(90, 40)).toBe(80);
     expect(keepInFrame(50, 40)).toBe(50);
     expect(keepInFrame(50, 120)).toBe(50);
+  });
+});
+
+describe("asksForVoiceOver / soundLabel", () => {
+  it("asks only when a script was written and nothing is recorded yet", () => {
+    expect(asksForVoiceOver({ mode: "voice", recorded: false, script: "Read this" })).toBe(true);
+    expect(asksForVoiceOver({ mode: "voice", recorded: false })).toBe(false);
+    expect(asksForVoiceOver({ mode: "voice", recorded: false, script: "  " })).toBe(false);
+    expect(asksForVoiceOver({ mode: "voice", recorded: true, script: "Read this" })).toBe(false);
+    expect(asksForVoiceOver({ mode: "music", recorded: false, script: "Read this" })).toBe(false);
+  });
+  it("calls a talking cut talking, not a voice-over", () => {
+    expect(soundLabel({ mode: "voice", recorded: false })).toBe("talking");
+    expect(soundLabel({ mode: "voice", recorded: true })).toBe("voice-over");
+    expect(soundLabel({ mode: "voice", recorded: false, script: "x" })).toBe("voice-over");
+    expect(soundLabel({ mode: "music", recorded: false })).toBe("no voice-over");
   });
 });
