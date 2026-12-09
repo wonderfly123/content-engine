@@ -7,17 +7,19 @@
  * `render.voice`). Whatever it carried becomes the cut's `clips.burned` / `clips.burnedCaptions` / `clips.voice` when it
  * lands; one started by Accept (`render.accept`) also sets the cut's opening text and mode and moves it to Final review.
  */
+import { ACCEPT_NOT_FINISHED, finishing, landedQueue, pendingQueue, queueStalled } from "./accept-queue";
 import { resolveCaptions, sameCaptions, type ResolvedCaptions } from "./captions";
 import { totalSeconds, type Clip } from "./clips";
 import { clampHookSeconds, placementOf, samePlacement, type HookPlacement } from "./hook-placement";
 import { DEFAULT_HOOK_STYLE, hookStyleOf, isDefaultHookStyle, sameHookStyle, type HookStyle, type TextPalette } from "./text-style";
 import { inFirstReview } from "./stores/refusals";
-import type { CloudClip, CloudRender, CutText, CutVersion, CutVoice, PlaybackAudio, UploadedCut } from "./stores/types";
+import type { CloudClip, CloudRender, CutText, CutVersion, CutVoice, PlaybackAudio, QueuedAccept, UploadedCut } from "./stores/types";
 
 /** A render still in flight after this long counts as failed (cleared on the next save; shown as failed on read). */
 export const RENDER_TIMEOUT_MS = 30 * 60 * 1000;
 export const RENDER_TOO_LONG = "Your edit took too long to render.";
 export const RENDERING_NOW = "Your edit is still rendering. Wait for it to finish, then try again.";
+export const ACCEPT_ALREADY_IN = "Your accept is already in. The cut moves to Final review when the new video is ready.";
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -64,6 +66,12 @@ export function liveRender(cut: Pick<UploadedCut, "clips">, now: Date): CloudRen
   const at = Date.parse(r.requestedAt);
   return Number.isFinite(at) && now.getTime() - at < RENDER_TIMEOUT_MS ? r : null;
 }
+
+/** The accept queued on the cut that still counts (lib/reels/accept-queue.ts), or null. */
+export const queuedAccept = (cut: Pick<UploadedCut, "clips">, now: Date): QueuedAccept | null => pendingQueue(cut.clips?.queuedAccept, liveRender(cut, now), now);
+
+/** The cut was accepted and is being finished in the background: an accepted render in flight, or a queued accept. */
+export const acceptFinishing = (cut: Pick<UploadedCut, "clips">, now: Date): boolean => finishing(liveRender(cut, now), cut.clips?.queuedAccept, now);
 
 /** A render was recorded but is older than 30 minutes: it counts as failed. */
 export const renderTimedOut = (cut: Pick<UploadedCut, "clips">, now: Date): boolean => Boolean(cut.clips?.render) && !liveRender(cut, now);
@@ -114,6 +122,7 @@ export function renderState(cut: Pick<UploadedCut, "clips">, now: Date): { rende
   const live = liveRender(cut, now);
   if (live) return { rendering: live.requestedAt, renderError: null };
   if (renderTimedOut(cut, now)) return { rendering: null, renderError: RENDER_TOO_LONG };
+  if (queueStalled(cut.clips?.queuedAccept, live, now)) return { rendering: null, renderError: ACCEPT_NOT_FINISHED };
   const last = cut.clips?.lastRender;
   return { rendering: null, renderError: last && !last.ok ? last.error ?? "Your edit could not be rendered." : null };
 }
@@ -144,7 +153,8 @@ function retire(cut: UploadedCut, history: CutVersion[], version: number, now: D
  * voice-over the render carried become `clips.burned` / `clips.voice` (dropped when it carried none). A clip edit keeps
  * the review state (notes, caption, stage, the reviewer's opening text). A render started by Accept also makes its
  * text the cut's opening text (`hook` = `hookBurned`, placement stored), sets the mode from the voice-over, and moves
- * the cut to Final review (unless it was sent back meanwhile).
+ * the cut to Final review (unless it was sent back meanwhile). An accept queued on this render is kept, stamped
+ * `landedAt` (lib/reels/accept-queue.ts), so the callback starts the accept render; any other queue is dropped.
  */
 export function landRender(input: RowState, done: { key: string; mediaId: string; seconds: number; computeSeconds: number | null; now: Date }): RowState {
   const cut: UploadedCut = structuredClone(input.cut);
@@ -158,7 +168,9 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
   const text = render.text ?? null;
   const voice = render.voice ?? null;
   const captions = render.captions ?? null;
-  const { burned: _burned, voice: _voice, burnedCaptions: _captions, ...kept } = clips;
+  const { burned: _burned, voice: _voice, burnedCaptions: _captions, queuedAccept: queued, ...kept } = clips;
+  // An accept queued on this render waits for it: stamped, so the render callback starts the accept render now.
+  const stillQueued = !render.accept && inFirstReview(cut.stage) && !cut.changesRequested ? landedQueue(queued, render.jobId, done.now) : null;
   cut.clips = {
     ...kept,
     list: render.list,
@@ -168,6 +180,7 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
     ...(text ? { burned: text } : {}),
     ...(voice ? { voice } : {}),
     ...(captions ? { burnedCaptions: captions } : {}),
+    ...(stillQueued ? { queuedAccept: stillQueued } : {}),
   };
   if (render.accept) {
     cut.hookBurned = text?.value ?? "";
@@ -194,12 +207,16 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
   return { cut, history, version: input.version + 1 };
 }
 
-/** Pure: the cut after the render in flight failed: the old video stays, the error is recorded for the view. */
+/**
+ * Pure: the cut after the render in flight failed: the old video stays, the error is recorded for the view. An accept
+ * queued on it is dropped (the cut is back in Review and edit; the reviewer's choices stay on the cut).
+ */
 export function failRender(cut: UploadedCut, error: string, computeSeconds: number | null, now: Date): UploadedCut {
   const next: UploadedCut = structuredClone(cut);
   const render = next.clips?.render;
   if (!next.clips || !render) return next;
-  next.clips = { ...next.clips, render: null, lastRender: { at: now.toISOString(), jobId: render.jobId, ok: false, computeSeconds, error: error.slice(0, 300) } };
+  const { queuedAccept: _queued, ...clips } = next.clips;
+  next.clips = { ...clips, render: null, lastRender: { at: now.toISOString(), jobId: render.jobId, ok: false, computeSeconds, error: error.slice(0, 300) } };
   return next;
 }
 
@@ -216,7 +233,7 @@ export function revertToOriginal(input: RowState, now: Date): RowState {
   const history = input.history.filter((h) => h.key !== original.key);
   retire(cut, history, input.version, now);
   // The uploader's video has none of the text or voice-over a cloud render added.
-  const { original: _o, burned, voice: _v, burnedCaptions: _c, ...rest } = cut.clips;
+  const { original: _o, burned, voice: _v, burnedCaptions: _c, queuedAccept: _q, ...rest } = cut.clips;
   cut.clips = { ...rest, list: original.list, render: null };
   if (burned) cut.hookBurned = "";
   cut.preview = original.key;

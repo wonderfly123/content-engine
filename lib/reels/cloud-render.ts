@@ -13,7 +13,8 @@
  *                   only: the browser never sends a colour, a pixel position or a caption time the job uses.
  *   applyRenderResult -> the container's signed callback: only for the job the row still names. On success the new
  *                   file becomes the cut's next version (review state kept; an accepted render moves the cut to Final
- *                   review); on failure the old video stays. A render that asked for text, a voice-over, captions or a
+ *                   review; an accept queued on it is named in `queued`, for the route to start its render with
+ *                   lib/reels/cloud-accept-queue.ts); on failure the old video stays (and a queued accept is dropped). A render that asked for text, a voice-over, captions or a
  *                   text size or colour and was not confirmed to have applied them (an older container) counts as failed.
  *   revertCloudClips -> back to the uploader's list and video (no render), when that file is still stored.
  *
@@ -36,7 +37,7 @@ import { headObject, presignGet, presignPut } from "@/lib/storage/r2";
 import { brandTextPalette } from "./brand-text-color";
 import { clipAssets, cloudClipsProblem } from "./cloud-assets";
 import type { ResolvedCaptions } from "./captions";
-import { assetIdsOf, carriedExtras, failRender, fromClip, hasCloudClips, landRender, liveRender, renderAudioKey, renderTimedOut, revertToOriginal, sameClips, toClip, RENDER_TOO_LONG, RENDERING_NOW } from "./cloud-clips";
+import { assetIdsOf, carriedExtras, failRender, fromClip, hasCloudClips, landRender, liveRender, queuedAccept, renderAudioKey, renderTimedOut, revertToOriginal, sameClips, toClip, ACCEPT_ALREADY_IN, RENDER_TOO_LONG, RENDERING_NOW } from "./cloud-clips";
 import { jobCaptions, jobText, notConfirmed } from "./render-job";
 import type { Clip } from "./clips";
 import { getUploadedCut, getUploadedRow, inScope, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
@@ -94,6 +95,8 @@ function refuseEdit(cut: UploadedCut, now: Date): void {
   if (!hasCloudClips(cut)) throw new Error(NEEDS_LOCAL.clips);
   if (!inFirstReview(cut.stage)) throw new Error("this cut is not waiting for review");
   if (liveRender(cut, now)) throw new Error(RENDERING_NOW);
+  // Accepted, and its accept render is being started: the clips are final.
+  if (queuedAccept(cut, now)) throw new Error(ACCEPT_ALREADY_IN);
 }
 
 /** A render older than 30 minutes, cleared under the lock and recorded as failed. */
@@ -240,7 +243,7 @@ export async function revertCloudClips(scope: CutScope, ref: string, admin: bool
 const renderJobIs = (jobId: string) => sql`${reelCuts.cut} -> 'clips' -> 'render' ->> 'jobId' = ${jobId}`;
 
 /** The container's (already signature-checked) answer to a render job. Applied once; anything else is acknowledged and ignored. */
-export async function applyRenderResult(r: RenderCallback): Promise<{ status: number; body: Record<string, unknown> }> {
+export async function applyRenderResult(r: RenderCallback): Promise<{ status: number; body: Record<string, unknown>; queued?: string }> {
   const jobId = r.jobId.toLowerCase();
   const ignored = { status: 200, body: { applied: false, reason: "unknown or superseded job" } };
   const [row] = await db.select({ id: reelCuts.id, cut: reelCuts.cut }).from(reelCuts).where(and(renderJobIs(jobId), eq(reelCuts.status, "ready"))).limit(1);
@@ -302,6 +305,7 @@ export async function applyRenderResult(r: RenderCallback): Promise<{ status: nu
     const next = landRender(locked, { key: render.key, mediaId: media.id, seconds: r.seconds, computeSeconds: compute, now });
     next.cut.updatedAt = now.toISOString();
     await tx.update(reelCuts).set({ cut: next.cut, history: next.history, version: next.version, updatedAt: now }).where(eq(reelCuts.id, locked.id));
-    return { status: 200, body: { applied: true, rendered: true, version: next.version } };
+    // An accept queued on this edit: the caller starts its render now (lib/reels/cloud-accept-queue.ts).
+    return { status: 200, body: { applied: true, rendered: true, version: next.version }, ...(next.cut.clips?.queuedAccept ? { queued: locked.id } : {}) };
   });
 }
