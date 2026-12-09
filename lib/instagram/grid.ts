@@ -133,3 +133,37 @@ export function truncateCaption(caption: string, max = 125): { text: string; tru
   }
   return { text, truncated };
 }
+
+/** The post id a planned cut gets in the grid (it has no real post yet). */
+export const PLAN_ID_PREFIX = "plan-";
+export const planPostId = (ref: string): string => `${PLAN_ID_PREFIX}${ref}`;
+/** The cut ref behind a planned grid tile's id, or null for a scheduled post. */
+export const refOfPlanId = (id: string): string | null => (id.startsWith(PLAN_ID_PREFIX) ? id.slice(PLAN_ID_PREFIX.length) : null);
+
+/**
+ * Planned cuts (Final review with a plan) as scheduled items at their planned time, placed like any other: a carousel
+ * or picture post and a Reels-and-grid Reel are on the grid, the rest are not. `instant` turns a plan into its moment.
+ */
+export function plannedItems(cuts: readonly ReelCutView[], instant: (plan: NonNullable<ReelCutView["plan"]>) => Date): ScheduledItem[] {
+  return cuts
+    .filter((c) => c.stage === "final_review" && c.plan)
+    .map((c) => {
+      const plan = c.plan!;
+      const picture = c.kind === "carousel" || c.kind === "image";
+      const { trial, placement } = picture ? { trial: null, placement: null } : cutFieldsFor(plan.mode);
+      const cut: ReelCutView = { ...c, trial, placement: placement ?? undefined };
+      const post: ScheduledPost = { id: planPostId(c.ref), draftId: "", status: "queued", scheduledFor: instant(plan).toISOString(), format: picture ? (c.kind === "image" ? "image" : "carousel") : "reel" };
+      return { post, cut, offGrid: offGridReason(post, cut) };
+    });
+}
+
+/**
+ * The profile grid as it would look at the end of `asOf` (a moment): the scheduled and planned posts due by then, newest
+ * first, above the account's real posts. A planned cut that is also scheduled shows once, as scheduled.
+ */
+export function gridAsOf(scheduled: readonly ScheduledItem[], planned: readonly ScheduledItem[], live: LiveTile[], asOf: Date, cap = LIVE_TILE_CAP): GridTile[] {
+  const by = asOf.getTime();
+  const scheduledRefs = new Set(scheduled.map((i) => i.cut?.ref).filter(Boolean));
+  const due = [...scheduled, ...planned.filter((p) => !scheduledRefs.has(p.cut?.ref))].filter((i) => Date.parse(i.post.scheduledFor) <= by);
+  return gridTiles(due, live.filter((m) => Date.parse(m.timestamp) <= by), cap);
+}

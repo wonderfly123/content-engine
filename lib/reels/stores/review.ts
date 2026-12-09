@@ -38,6 +38,7 @@ import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
 import { NEEDS_LOCAL, inFirstReview } from "./refusals";
 import { collaboratorsFor, cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
+import { checkPlan, type PlanInput } from "@/lib/reels/plan";
 import { isPictureKind, type CloudClip, type CutScope, type ReelCutView, type UploadedCut } from "./types";
 
 export { NEEDS_LOCAL, inFirstReview };
@@ -49,7 +50,8 @@ export type PatchInput =
   | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null; hook?: string; collaborators?: string[] }
   | { action: "save_hook"; hook?: string }
   | { action: "save_voice_script"; voiceScript?: string }
-  | { action: "save_captions"; captions?: CaptionsEdit };
+  | { action: "save_captions"; captions?: CaptionsEdit }
+  | { action: "set_plan"; plan?: PlanInput | null };
 
 /**
  * The reviewer's captions: on or off, one style, and the words of every stored line in stored order (an empty one is
@@ -77,6 +79,19 @@ export function applyCaptionsEdit(c: UploadedCut, edit: CaptionsEdit | undefined
   if (!isTextColor(edit.style.color)) throw new Error("Pick one of the colours shown.");
   const width = edit.style.width ?? stored.style?.width;
   c.captions = { lines: stored.lines.map((l, i) => ({ ...l, text: texts[i] })), on: edit.on, style: captionStyleOf({ ...edit.style, width }) };
+}
+
+/** Sets (or with null clears) a cut's posting plan, or throws a plain sentence. Only a cut in Final review is planned. */
+export function applyPlan(c: UploadedCut, plan: PlanInput | null | undefined): void {
+  if (c.stage !== "final_review") throw new Error("Only a cut in Final review can be planned.");
+  if (plan === undefined) throw new Error("say what the plan is");
+  if (plan === null) {
+    delete c.plan;
+    return;
+  }
+  const checked = checkPlan(plan, isPictureKind(c.kind));
+  if (!checked.ok) throw new Error(checked.problem);
+  c.plan = checked.plan;
 }
 
 /**
@@ -166,6 +181,8 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       c.hook = (input.hook ?? "").trim();
     } else if (input.action === "save_captions") {
       applyCaptionsEdit(c, input.captions);
+    } else if (input.action === "set_plan") {
+      applyPlan(c, input.plan);
     } else {
       if (!cap.local) throw new Error(NEEDS_LOCAL.voice);
       if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");

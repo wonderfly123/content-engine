@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { collabLabel } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { finalReviewStart } from "@/lib/reels/plan";
 import { useCan } from "@/lib/stores/brand-store";
 import { CollabWith } from "./collab-with";
 import { useCollabField } from "./use-collab";
@@ -59,9 +60,11 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   const canEdit = useCan("edit");
   const reorder = useSlideReorder(cut);
   const [caption, setCaption] = useState(cut.caption ?? "");
-  const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
+  // A planned piece (the Plan page) starts at its planned time with its planned collaborators.
+  const [start] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return finalReviewStart(cut, localDateTimeValue(d)); });
+  const [when, setWhen] = useState(start.when);
   const [note, setNote] = useState("");
-  const collab = useCollabField(cut);
+  const collab = useCollabField({ ref: cut.ref, collaborators: start.collaborators });
 
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {

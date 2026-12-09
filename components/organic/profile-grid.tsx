@@ -4,11 +4,11 @@ import { format } from "date-fns";
 import { Film, Images } from "lucide-react";
 import { Cover } from "@/components/organic/cut-cover";
 import { cn } from "@/lib/utils";
-import { padTiles, type GridTile, type LiveTile } from "@/lib/instagram/grid";
+import { padTiles, refOfPlanId, type GridTile, type LiveTile } from "@/lib/instagram/grid";
 
 /** Instagram's profile grid: three columns of 3:4 tiles. Scheduled posts are outlined; real posts are not. */
 export function ProfileGrid({
-  tiles, selectedId, onSelect, draftThumbs, liveNote, scheduledCount, maxTiles, handle,
+  tiles, selectedId, onSelect, draftThumbs, liveNote, scheduledCount, maxTiles, handle, legend = "Outlined = scheduled, not posted yet",
 }: {
   tiles: GridTile[];
   selectedId: string | null;
@@ -21,6 +21,8 @@ export function ProfileGrid({
   maxTiles?: number;
   /** The account's handle, shown in a slim header like Instagram's. */
   handle?: string | null;
+  /** The line under the grid explaining the outlined tiles. */
+  legend?: string;
 }) {
   const shown = maxTiles ? tiles.slice(0, maxTiles) : tiles;
   const blanks = padTiles(shown.length, maxTiles);
@@ -42,7 +44,7 @@ export function ProfileGrid({
               key={t.key}
               type="button"
               onClick={() => onSelect(post.id)}
-              aria-label={`Scheduled ${format(new Date(post.scheduledFor), "MMM d")}`}
+              aria-label={`${refOfPlanId(post.id) ? "Planned" : "Scheduled"} ${format(new Date(post.scheduledFor), "MMM d")}${t.item.cut ? `: ${t.item.cut.title}` : ""}`}
               aria-pressed={selected}
               className={cn(
                 "relative aspect-[3/4] overflow-hidden bg-muted",
@@ -62,7 +64,7 @@ export function ProfileGrid({
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className="inline-block h-3 w-3 rounded-sm outline outline-2 -outline-offset-2 outline-dashed outline-primary" aria-hidden="true" />
-        Outlined = scheduled, not posted yet
+        {legend}
       </p>
       {scheduledCount === 0 && <p className="text-xs text-muted-foreground">Nothing scheduled will show on the grid.</p>}
       {liveNote && <p className="text-xs text-muted-foreground">{liveNote} Showing scheduled posts only.</p>}
