@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import { cn } from "@/lib/utils";
 import { PLAN_SEASONS, SEASON_LABELS } from "@/lib/reels/plan";
-import { LANES, placeMark, type Lane, type PlanDay, type PlanProblem, type PlanWeek, type Planned, type SeasonSegment } from "@/lib/reels/plan-layout";
+import { LANES, placeMark, type Lane, type PlanDay, type PlanProblem, type PlanWeek, type Planned } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { PlanTile, SEASON_COLORS } from "./plan-tile";
 
@@ -30,8 +30,6 @@ export function PlanTimeline({
   days, weeks, lanes, problemsOf, selectedRef, canEdit, onSelect, onDrop,
 }: {
   days: PlanDay[];
-  /** Ignored. TODO: plan-view can stop passing it. */
-  segments?: SeasonSegment[];
   weeks: PlanWeek[];
   lanes: Map<string, Record<Lane, Planned<ReelCutView>[]>>;
   problemsOf: (ref: string) => PlanProblem[];

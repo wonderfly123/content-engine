@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CutPlan } from "../plan";
 import {
-  addDays, newPlan, dayLanes, hasBlocker, movePlan, nextFreeFeedDay, placeMark, planDays, plannedCuts, planProblems, planWeeks, seasonSegments, unplannedCuts, type Planned, type PlanCut,
+  addDays, newPlan, dayLanes, hasBlocker, movePlan, nextFreeFeedDay, placeMark, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Planned, type PlanCut,
 } from "../plan-layout";
 
 const plan = (over: Partial<CutPlan> = {}): CutPlan => ({ date: "2026-12-10", time: "11:00", mode: "normal", collaborators: [], ...over });
@@ -50,30 +50,6 @@ describe("placeMark", () => {
     const marks = Object.fromEntries(planned(cut("g", {}), cut("r", { mode: "reels-only" }), cut("t", { mode: "trial-auto" }), cut("s", { mode: "story" })).map((c) => [c.ref, placeMark(c)]));
     expect(marks).toEqual({ g: "grid", r: "reels", t: "trial", s: "story" });
     expect(placeMark(planned(cut("c", {}, { kind: "carousel" }))[0]!)).toBe("carousel");
-  });
-});
-
-describe("seasonSegments", () => {
-  it("merges runs, prefers a named season over evergreen, and carries a season over empty days", () => {
-    const cuts = planned(
-      cut("a", { date: "2026-12-10", season: "xmas" }),
-      cut("b", { date: "2026-12-10", season: "ever", time: "17:00" }),
-      cut("c", { date: "2026-12-12", season: "xmas" }),
-      cut("d", { date: "2026-12-13", season: "ever" }),
-      cut("e", { date: "2026-12-14", season: "winter" }),
-      cut("f", { date: "2026-12-14", season: "winter", mode: "trial-manual" }),
-      cut("g", { date: "2026-12-14", season: "fall", time: "08:00" }),
-    );
-    const days = planDays(cuts, "x");
-    expect(seasonSegments(days, cuts)).toEqual([
-      { season: "xmas", start: 0, span: 3 },
-      { season: "ever", start: 3, span: 1 },
-      { season: "winter", start: 4, span: 1 },
-    ]);
-  });
-  it("leaves days before any season blank", () => {
-    const cuts = planned(cut("a", { date: "2026-12-10" }), cut("b", { date: "2026-12-11", season: "fall" }));
-    expect(seasonSegments(planDays(cuts, "x"), cuts)).toEqual([{ season: "fall", start: 1, span: 1 }]);
   });
 });
 

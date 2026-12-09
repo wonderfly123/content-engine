@@ -13,7 +13,7 @@ import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey 
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
 import {
-  dayLanes, isPictureCut, localDay, movePlan, newPlan, nextFreeFeedDay, planDays, plannedCuts, planProblems, planWeeks, seasonSegments, unplannedCuts, type Lane, type PlanProblem,
+  dayLanes, isPictureCut, localDay, movePlan, newPlan, nextFreeFeedDay, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
 } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { FinalReviewTabs } from "../final-review-tabs";
@@ -115,7 +115,6 @@ export function PlanView() {
           )}
           <PlanTimeline
             days={days}
-            segments={seasonSegments(days, planned)}
             weeks={planWeeks(days, planned)}
             lanes={dayLanes(planned)}
             problemsOf={(ref) => problems.get(ref) ?? []}
