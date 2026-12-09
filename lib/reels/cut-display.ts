@@ -54,3 +54,18 @@ export function withBrand(params: URLSearchParams | string, slug: string): strin
   p.set("brand", slug);
   return p.toString();
 }
+
+/** What a video cut's sound is, for its badge and subtitle. */
+interface VoiceFacts { mode: "music" | "voice"; recorded: boolean; script?: string }
+
+/**
+ * A voice-over is something the reviewer records: only a cut the editor wrote a voice-over script for asks for one.
+ * A "talking" cut (mode voice, no script) already has the speaker's own audio and needs nothing recorded.
+ */
+export const asksForVoiceOver = (cut: VoiceFacts): boolean => cut.mode === "voice" && !cut.recorded && Boolean(cut.script?.trim());
+
+/** "voice-over" when one is recorded or asked for, "talking" for a cut with its own speech, "no voice-over" otherwise. */
+export function soundLabel(cut: VoiceFacts): string {
+  if (cut.recorded || asksForVoiceOver(cut)) return "voice-over";
+  return cut.mode === "voice" ? "talking" : "no voice-over";
+}

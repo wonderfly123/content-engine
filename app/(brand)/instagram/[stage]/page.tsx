@@ -19,7 +19,7 @@ import { SlideViewer } from "@/components/reels/slide-viewer";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
 import { Player, Split, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
-import { cutFromParams, humanizeJob, secondsLabel, withCut } from "@/lib/reels/cut-display";
+import { asksForVoiceOver, cutFromParams, humanizeJob, secondsLabel, soundLabel, withCut } from "@/lib/reels/cut-display";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 // The review pipeline for every brand, whether Chats is on or off: one tile per cut (one `reel_cuts` row each), for any
@@ -39,7 +39,7 @@ const queueNote = (cut: ReelCutView) => {
   return [cut.note?.replace(/\n/g, " · "), pinned > 0 && `${pinned} clip note${pinned > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
 };
 const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.stage === "voiceover";
-const modeLabel = (cut: ReelCutView) => (cut.mode === "voice" ? "voice-over" : "no voice-over");
+const modeLabel = (cut: ReelCutView) => soundLabel(cut);
 // A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
 // What a tile or dialog says under the title: seconds and voice-over for a video, the picture count for a carousel or single picture.
 const subtitle = (cut: ReelCutView) => (isPicture(cut) ? pictureSubtitle(cut) : `${secondsLabel(cut.seconds)}${versionLabel(cut)}${inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}`);
@@ -148,8 +148,8 @@ export default function InstagramPipelinePage() {
                   ? <LazyPicture thumb={slideUrl(cut, THUMB_NAME)} fallback={slideUrl(cut, cut.slides[0] ?? "slide-01.jpg")} alt={`${cut.title}: ${pictureSubtitle(cut)}`} />
                   : <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />}
                 {/* The editor marked this cut for the reviewer's own voice and none is recorded yet. */}
-                {!isPicture(cut) && inFirstReview(cut) && cut.mode === "voice" && !cut.recorded && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
-                {cut.rendering && <Badge variant="outline" className="absolute left-2 top-2 bg-background/80">Rendering your edit</Badge>}
+                {!isPicture(cut) && inFirstReview(cut) && asksForVoiceOver(cut) && <Badge className="absolute right-2 top-2">Voice-over</Badge>}
+                {cut.rendering && <Badge variant="outline" className="absolute bottom-2 left-2 bg-background/80">Rendering your edit</Badge>}
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
