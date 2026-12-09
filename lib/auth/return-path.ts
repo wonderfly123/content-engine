@@ -13,9 +13,13 @@ const RETURN_AFTER_SIGN_IN = ["/oauth/consent"];
 
 /**
  * The query string for the redirect to /login: asks to come back to this page afterwards, but only for
- * the pages above (every other redirect to /login still drops the query, as before).
+ * the pages above and links to one video (every other redirect to /login still drops the query, as before).
  */
+/** A link to one video in a review list (`/instagram/final?cut=...`) also comes back to that video after sign-in. */
+const linksToCut = (pathname: string, search: string): boolean =>
+  /^\/instagram\/[a-z-]+$/.test(pathname) && new URLSearchParams(search).has("cut");
+
 export function loginRedirectSearch(pathname: string, search: string): string {
-  if (!RETURN_AFTER_SIGN_IN.includes(pathname)) return "";
+  if (!RETURN_AFTER_SIGN_IN.includes(pathname) && !linksToCut(pathname, search)) return "";
   return `?next=${encodeURIComponent(safeNext(`${pathname}${search}`))}`;
 }
