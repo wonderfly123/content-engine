@@ -4,6 +4,7 @@ import { EventNameTakenError, deleteEvent, updateEvent, updateEventSchema, viewE
 import { guard, requireBrand, requireOwned } from "@/lib/auth/workspace";
 import { assetEvents } from "@/lib/db/schema";
 import { embedEventLater } from "@/lib/assets/embed";
+import { saveHandles } from "@/lib/assets/instagram-accounts";
 
 export const runtime = "nodejs";
 
@@ -14,7 +15,8 @@ interface RouteContext {
 /**
  * PATCH /api/assets/events/[id]
  *
- * A person edits an event: name, eventDate (YYYY-MM-DD), month (YYYY-MM), client, eventType, usageRights, notes
+ * A person edits an event: name, eventDate (YYYY-MM-DD), month (YYYY-MM), client, eventType, usageRights, notes,
+ * instagramHandles (usernames in order, the client's first; cleaned and checked here)
  * (null clears one). Renaming or changing the month applies to every asset of the event (they read it from the
  * event, and their leading tags are rewritten). Edited fields are remembered so the importer never overwrites them.
  * 409 when another event of the brand already has that name.
@@ -29,6 +31,8 @@ export const PATCH = guard(async (req: NextRequest, ctx: RouteContext): Promise<
   try {
     const row = await updateEvent(id, brandId, parsed.data);
     if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    // The event's accounts become searchable in "Collab with" for this brand (an account already saved is left as it is).
+    if (parsed.data.instagramHandles?.length) await saveHandles(brandId, parsed.data.instagramHandles, "event");
     // The event's name, client, type and notes are part of each of its assets' search text.
     if (parsed.data.name !== undefined || parsed.data.client !== undefined || parsed.data.eventType !== undefined || parsed.data.notes !== undefined) embedEventLater(id);
     return NextResponse.json({ event: viewEvent(row) });

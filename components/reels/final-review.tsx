@@ -15,7 +15,8 @@ import { collabLabel, modeProblem, placementLabel, type ReelMode } from "@/lib/r
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { ClipNotes } from "./clip-notes";
-import { CollabWith, checkCollabText, collabText } from "./collab-with";
+import { CollabWith } from "./collab-with";
+import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
@@ -70,11 +71,10 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const mode: ReelMode = where === "trial-manual" && autoGraduate ? "trial-auto" : where;
   const story = mode === "story";
   const storyNote = modeProblem(mode, { seconds: cut.seconds });
-  // "Collab with": up to 3 usernames, typed with commas or spaces. A Story has none, so the field is hidden and nothing is sent.
-  const [collabInput, setCollabInput] = useState(() => collabText(cut.collaborators));
-  const collab = checkCollabText(collabInput);
-  const collaborators = !story && collab.ok ? collab.names : [];
-  const collabProblem = !story && !collab.ok ? collab.problem : null;
+  // "Collab with": up to 3 accounts as chips. A cut nobody chose for yet starts with the suggestions (in the field only: nothing is
+  // saved or invited until approve or save). A Story has none, so the field is hidden and nothing is sent.
+  const collab = useCollabField(cut);
+  const collaborators = story ? [] : collab.names;
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Notes can be pinned to clips when the finished video still runs on the clip list's timing (no trim was applied to it).
@@ -105,7 +105,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onError: (e) => toast.error((e as Error).message),
   });
   const saveChoices = useMutation({
-    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, collaborators, caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -114,7 +114,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const incomplete = !story && (!caption.trim() || coverAt === null || !coverConfirmed || !!collabProblem);
+  const incomplete = !story && (!caption.trim() || coverAt === null || !coverConfirmed);
   const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
 
   return (
@@ -134,7 +134,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {canApprove && (
         <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
       )}
-      {canApprove && !story && <CollabWith id={`collab-${cut.ref}`} value={collabInput} onChange={setCollabInput} problem={collabProblem} />}
+      {canApprove && !story && <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />}
       {!story && (
         <>
         <label className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</label>

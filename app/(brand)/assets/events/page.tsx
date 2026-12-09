@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EventEditDialog } from "@/components/assets/event-edit-dialog";
-import { useAssetEvents, type AssetEvent } from "@/components/assets/event-types";
+import { handlesText, useAssetEvents, type AssetEvent } from "@/components/assets/event-types";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { EVENT_TYPE_LABEL, RIGHTS_LABEL, labelOf, monthLabel } from "../filters";
 
@@ -76,6 +76,7 @@ function EventsList() {
                 <p className="truncate text-xs text-muted-foreground">
                   {[e.eventDate ?? (e.month ? monthLabel(e.month) : "No date"), e.client, e.eventType ? labelOf(EVENT_TYPE_LABEL, e.eventType) : null].filter(Boolean).join(" · ")}
                 </p>
+                {e.instagramHandles.length > 0 && <p className="truncate text-xs text-muted-foreground">{handlesText(e.instagramHandles)}</p>}
               </div>
               <Badge variant={e.usageRights ? "secondary" : "outline"} className={e.usageRights ? "" : "text-muted-foreground"}>
                 Rights: {labelOf(RIGHTS_LABEL, e.usageRights ?? "unset")}

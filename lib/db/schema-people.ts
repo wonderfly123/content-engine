@@ -26,6 +26,8 @@ export const brandPeople = pgTable(
     /** When the photo was last set or cleared: assets the matcher looked at before this are looked at again. */
     photoUpdatedAt: timestamp("photo_updated_at", { withTimezone: true }),
     notes: text(),
+    /** The person's own Instagram username (clean, no "@"), suggested in "Collab with" when they are on screen. */
+    instagramHandle: text("instagram_handle"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex("brand_people_brand_name_unique").on(t.brandId, sql`lower(${t.name})`)],
