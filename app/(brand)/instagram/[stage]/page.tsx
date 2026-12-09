@@ -21,6 +21,7 @@ import { Player, Split, footageUrl, keyOf, mediaUrl } from "@/components/reels/s
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
 import { asksForVoiceOver, cutFromParams, humanizeJob, secondsLabel, soundLabel, withCut } from "@/lib/reels/cut-display";
 import { canOpen, claudeQueueCount, listedOn, stageOrder } from "@/lib/reels/review-lists";
+import { usePendingAccepts, withPendingAccepts } from "@/lib/reels/pending-accepts";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 // The review pipeline for every brand, whether Chats is on or off: one tile per cut (one `reel_cuts` row each), for any
@@ -104,8 +105,11 @@ export default function InstagramPipelinePage() {
   const isLoading = isPending && (!brandsLoaded || Boolean(brand?.slug));
   useWriteMissingScripts(data ?? [], refresh);
   // A cut sent back from the first review is with the editor: it leaves this list until the editor clears the notes.
-  const inClaudeQueue = stageKey === "cuts" ? claudeQueueCount(data ?? []) : 0;
-  const cuts = (data ?? []).filter((c) => listedOn(stageKey, c));
+  // An Accept in flight shows as already accepted (lib/reels/pending-accepts.ts), so the cut leaves this list at once.
+  const accepting = usePendingAccepts();
+  const shown = withPendingAccepts(data ?? [], accepting);
+  const inClaudeQueue = stageKey === "cuts" ? claudeQueueCount(shown) : 0;
+  const cuts = shown.filter((c) => listedOn(stageKey, c));
   // Stage first, then job; within a job the cuts keep the order the editor listed them in (the sort is stable).
   cuts.sort((a, b) => stageOrder(stageKey, a) - stageOrder(stageKey, b) || a.job.localeCompare(b.job));
   // The dialog follows the list: when a cut leaves this stage (approved, sent back), it closes by itself. A cut being
