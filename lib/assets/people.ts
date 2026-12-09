@@ -13,6 +13,7 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { assetPeople, assets, brandPeople, brandPeoplePhotos, type AssetPersonSource } from "@/lib/db/schema";
+import { parseHandles } from "@/lib/publishing/collab-suggestions";
 import { R2_URI_PREFIX, resolveStorageUrl } from "@/lib/storage/r2";
 import { parseRanges, type TimeRange } from "./people-ranges";
 
@@ -31,7 +32,20 @@ export const listPeopleQuerySchema = z.object({ brandId: z.string().uuid() });
 /** POST /api/assets/people */
 export const createPersonSchema = z.object({ brandId: z.string().uuid(), name, notes: notes.optional() }).strict();
 /** PATCH /api/assets/people/[id]: rename, or change the notes (null clears them). */
-export const updatePersonSchema = z.object({ name, notes }).partial().strict();
+/** One Instagram username (or blank / null for none), cleaned and checked here; never trusts the client's cleaning. */
+const instagramHandle = z
+  .string()
+  .max(80)
+  .nullable()
+  .transform((v, ctx) => {
+    const r = parseHandles(v ?? "", 1);
+    if (!r.ok) {
+      ctx.addIssue({ code: "custom", message: r.problem });
+      return z.NEVER;
+    }
+    return r.handles[0] ?? null;
+  });
+export const updatePersonSchema = z.object({ name, notes, instagramHandle }).partial().strict();
 export type UpdatePerson = z.infer<typeof updatePersonSchema>;
 /** POST /api/assets/[id]/people and DELETE ...?personId= */
 export const assetPersonSchema = z.object({ personId: z.string().uuid() }).strict();
@@ -58,6 +72,8 @@ export interface PersonView {
   name: string;
   photoUrl: string | null;
   notes: string | null;
+  /** The person's Instagram username (no "@"), or null. */
+  instagramHandle: string | null;
   createdAt: Date;
 }
 
@@ -99,7 +115,7 @@ export function photoUrlOf(photo: string | null | undefined): string | null {
   }
 }
 
-export const viewPerson = (p: PersonRow): PersonView => ({ id: p.id, name: p.name, photoUrl: photoUrlOf(p.photo), notes: p.notes, createdAt: p.createdAt });
+export const viewPerson = (p: PersonRow): PersonView => ({ id: p.id, name: p.name, photoUrl: photoUrlOf(p.photo), notes: p.notes, instagramHandle: p.instagramHandle ?? null, createdAt: p.createdAt });
 
 /** Two or more spaces become one, so "Jordan  M" and "Jordan M" are the same name. Pure. */
 export const cleanPersonName = (s: string): string => s.trim().replace(/\s+/g, " ");
@@ -147,6 +163,7 @@ export async function updatePerson(personId: string, brandId: string, patch: Upd
     if (clash) throw new PersonNameTakenError();
   }
   if (patch.notes !== undefined) set.notes = patch.notes || null;
+  if (patch.instagramHandle !== undefined) set.instagramHandle = patch.instagramHandle;
   if (Object.keys(set).length === 0) return getPerson(personId, brandId);
   const [row] = await db.update(brandPeople).set(set).where(and(eq(brandPeople.id, personId), eq(brandPeople.brandId, brandId))).returning();
   return row ?? null;

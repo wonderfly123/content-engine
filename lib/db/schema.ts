@@ -76,6 +76,8 @@ export * from "./schema-campaigns";
 export * from "./schema-reels";
 // People who appear in a brand's footage, and the assets they are tagged in (lib/assets/people.ts).
 export * from "./schema-people";
+// Instagram accounts a brand collaborates with ("Collab with" search).
+export * from "./schema-instagram";
 // Spend on the platform's own Anthropic key for workspaces without one (lib/credentials/platform.ts).
 export * from "./schema-usage";
 // Nekter Support looking at an organization, and the log of it (lib/auth/support-view.ts).
@@ -484,6 +486,8 @@ export const assetEvents = pgTable(
     notes: text(),
     /** Fields a person has edited; the importer and the AI never overwrite these. */
     editedFields: text("edited_fields").array().notNull().default([]),
+    /** Instagram accounts of the event (client first, then venue, planner, partners): clean usernames, no "@". Suggested in "Collab with". */
+    instagramHandles: text("instagram_handles").array().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

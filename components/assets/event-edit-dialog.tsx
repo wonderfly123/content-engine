@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { OptionSelect } from "@/components/ui/option-select";
 import { Textarea } from "@/components/ui/textarea";
-import { EVENT_TYPE_OPTIONS, RIGHTS_OPTIONS, eventChanges, type AssetEvent } from "./event-types";
+import { parseHandles } from "@/lib/publishing/collab-suggestions";
+import { EVENT_TYPE_OPTIONS, RIGHTS_OPTIONS, eventChanges, handlesText, type AssetEvent } from "./event-types";
 
 interface Props {
   event: AssetEvent;
@@ -36,6 +37,7 @@ export function EventEditDialog({ event, onClose, onSaved }: Props) {
     usageRights: event.usageRights ?? "",
     notes: event.notes ?? "",
   });
+  const [handlesInput, setHandlesInput] = useState(() => handlesText(event.instagramHandles));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [retagging, setRetagging] = useState(false);
@@ -45,7 +47,10 @@ export function EventEditDialog({ event, onClose, onSaved }: Props) {
   };
 
   async function save() {
-    const body = eventChanges(event, form);
+    const body: Record<string, unknown> = { ...eventChanges(event, form) };
+    const handles = parseHandles(handlesInput);
+    if (!handles.ok) return setError(handles.problem);
+    if (handles.handles.join(",") !== (event.instagramHandles ?? []).join(",")) body.instagramHandles = handles.handles;
     if (Object.keys(body).length === 0) return onClose();
     if (body.name === "") return setError("The event needs a name.");
     setSaving(true);
@@ -56,7 +61,7 @@ export function EventEditDialog({ event, onClose, onSaved }: Props) {
       const d = (await res.json()) as { event: Omit<AssetEvent, "assetCount"> };
       void queryClient.invalidateQueries({ queryKey: ["assets"] });
       toast.success("Event saved");
-      onSaved?.({ ...d.event, assetCount: event.assetCount });
+      onSaved?.({ ...d.event, instagramHandles: d.event.instagramHandles ?? [], assetCount: event.assetCount });
       onClose();
     } catch {
       setError("Could not save. Check your connection and try again.");
@@ -138,6 +143,13 @@ export function EventEditDialog({ event, onClose, onSaved }: Props) {
           <div className="space-y-1.5">
             <Label htmlFor="ev-client">Client</Label>
             <Input id="ev-client" value={form.client} maxLength={160} onChange={(e) => set("client")(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ev-instagram">Instagram accounts</Label>
+            <Input id="ev-instagram" value={handlesInput} maxLength={400} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="@client, @venue" aria-describedby="ev-instagram-help" onChange={(e) => { setError(null); setHandlesInput(e.target.value); }} />
+            <p id="ev-instagram-help" className="text-xs text-muted-foreground">
+              Separate with commas. Put the client&apos;s account first. They are suggested in &quot;Collab with&quot; when a post uses footage from this event.
+            </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">

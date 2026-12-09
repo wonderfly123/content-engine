@@ -10,6 +10,8 @@ export interface BrandPerson {
   name: string;
   photoUrl: string | null;
   notes: string | null;
+  /** Their Instagram username, no "@", or null. */
+  instagramHandle?: string | null;
   assetCount: number;
 }
 
@@ -64,6 +66,12 @@ export async function createBrandPerson(brandId: string, name: string): Promise<
 export async function renameBrandPerson(personId: string, name: string): Promise<void> {
   const res = await fetch(`/api/assets/people/${personId}`, json("PATCH", { name }));
   if (!res.ok) throw await failure(res, "Could not rename the person.");
+}
+
+/** Sets (or clears, with "") the person's Instagram username. The server cleans and checks it again. */
+export async function setPersonInstagram(personId: string, handle: string): Promise<void> {
+  const res = await fetch(`/api/assets/people/${personId}`, json("PATCH", { instagramHandle: handle.trim() || null }));
+  if (!res.ok) throw await failure(res, "That is not an Instagram username. Use letters, numbers, periods and underscores.");
 }
 
 export async function removeBrandPerson(personId: string): Promise<void> {
