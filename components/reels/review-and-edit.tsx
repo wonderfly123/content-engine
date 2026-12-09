@@ -13,6 +13,7 @@ import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, samePlacement, type 
 import { HOOK_STYLE_LOCKED_NOTE, hookStyleEditable, reviewSteps } from "@/lib/reels/review-steps";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { hookStyleOf, sameHookStyle, textPalette, type HookStyle } from "@/lib/reels/text-style";
+import { clearAccepting, markAccepting } from "@/lib/reels/pending-accepts";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step";
@@ -162,11 +163,18 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
       return body.cut ?? null;
     },
+    // Optimistic: the cut leaves Review and edit (and this dialog closes) the moment Accept is pressed; the request keeps
+    // running. If it fails, the cut comes back to the list with the reason.
+    onMutate: () => markAccepting(cut.ref),
     onSuccess: (saved) => {
       toast.success(cut.rendering || saved?.rendering || saved?.finishing ? ACCEPTED_IN_BACKGROUND : "Accepted. You'll see it again in Final review.");
+    },
+    onError: (e) => toast.error(`${cut.title} was not accepted: ${(e as Error).message} It is back in Review and edit.`),
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["reels"] });
+      clearAccepting(cut.ref);
       onDone();
     },
-    onError: (e) => toast.error((e as Error).message),
   });
   const sendBack = useMutation({
     mutationFn: async () => {
