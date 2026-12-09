@@ -110,7 +110,7 @@ export default function InstagramPipelinePage() {
   }, [openKey, data, openCut, setOpenKey]);
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-6">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-0 md:p-6">
       <header>
         <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>

@@ -31,7 +31,7 @@ export default async function BrandLayout({
       <div className="flex flex-1 flex-col overflow-hidden">
         <Topbar />
         <ConnectionsBanner />
-        <main className="flex-1 overflow-auto p-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">{children}</main>
+        <main className="flex-1 overflow-auto p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] md:p-6">{children}</main>
       </div>
       {/* The toasts of the pages in this section ("Deleting 3…", "Saved"); without one mounted they never showed. */}
       <SupportViewBanner />
