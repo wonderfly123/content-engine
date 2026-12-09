@@ -12,7 +12,7 @@ import { collaboratorsFor, REEL_MODES, type ReelMode } from "./placement";
 export const PLAN_SEASONS = ["xmas", "fall", "winter", "ever"] as const;
 export type PlanSeason = (typeof PLAN_SEASONS)[number];
 
-export const SEASON_LABELS: Record<PlanSeason, string> = { xmas: "Christmas", fall: "Fall", winter: "Winter", ever: "Evergreen" };
+export const SEASON_LABELS: Record<PlanSeason, string> = { xmas: "Christmas", fall: "Fall throwback", winter: "Winter", ever: "Evergreen" };
 
 export const MAX_PLAN_NOTE = 500;
 

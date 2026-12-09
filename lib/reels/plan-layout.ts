@@ -92,6 +92,7 @@ export interface SeasonSegment {
 }
 
 /**
+ * @deprecated The timeline no longer shows a season band. TODO: remove once plan-view.tsx stops importing it.
  * The season band: each day takes the season most of its posts carry (a named season beats evergreen; ties go to
  * the earliest post). A day with no posts continues the day before. Runs of one season merge into one segment.
  */
