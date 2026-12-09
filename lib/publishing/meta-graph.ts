@@ -350,6 +350,19 @@ export async function listInstagramMedia(args: {
   return out;
 }
 
+/** The account's public profile fields (picture, names, bio, counts), as Graph returns them. Missing fields are left out. */
+export async function fetchInstagramProfile(args: {
+  accountId: string;
+  accessToken: string;
+}): Promise<Record<string, unknown>> {
+  return graphCall<Record<string, unknown>>(
+    withParams(`/${args.accountId}`, {
+      fields: "username,name,biography,profile_picture_url,followers_count,follows_count,media_count",
+      access_token: args.accessToken,
+    }),
+  );
+}
+
 /**
  * Account-wide views and reach for a date window, counting everything people saw in that window
  * (old posts included). Instagram accepts at most 30 days per request, so longer windows are

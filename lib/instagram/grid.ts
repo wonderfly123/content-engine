@@ -37,6 +37,44 @@ export interface LiveTile {
   productType: string;
 }
 
+/** The account's profile header, as /api/instagram/grid returns it. A field Instagram did not give is left out. */
+export interface IgProfile {
+  username?: string;
+  name?: string;
+  biography?: string;
+  pictureUrl?: string;
+  posts?: number;
+  followers?: number;
+  following?: number;
+}
+
+/** Reads Graph's account fields into an IgProfile, dropping anything missing, empty or of the wrong type. */
+export function toIgProfile(raw: Record<string, unknown> | null | undefined): IgProfile {
+  const r = raw ?? {};
+  const str = (k: string): string | undefined => (typeof r[k] === "string" && (r[k] as string).trim() ? (r[k] as string).trim() : undefined);
+  const num = (k: string): number | undefined => (typeof r[k] === "number" && Number.isFinite(r[k]) && (r[k] as number) >= 0 ? (r[k] as number) : undefined);
+  const out: IgProfile = {
+    username: str("username")?.replace(/^@/, ""),
+    name: str("name"),
+    biography: str("biography"),
+    pictureUrl: str("profile_picture_url"),
+    posts: num("media_count"),
+    followers: num("followers_count"),
+    following: num("follows_count"),
+  };
+  for (const k of Object.keys(out) as (keyof IgProfile)[]) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+/** A count the way Instagram's profile shows it: 1,234 below 10,000, then 12.3K, 123K, 1.2M (no trailing ".0"). */
+export function formatIgCount(n: number): string {
+  if (n < 10_000) return Math.round(n).toLocaleString("en-US");
+  const unit = n < 1_000_000 ? { d: 1_000, s: "K" } : n < 1_000_000_000 ? { d: 1_000_000, s: "M" } : { d: 1_000_000_000, s: "B" };
+  const v = n / unit.d;
+  const shown = v < 100 ? Math.floor(v * 10) / 10 : Math.floor(v);
+  return `${shown.toString()}${unit.s}`;
+}
+
 export type GridTile =
   | { kind: "scheduled"; key: string; item: ScheduledItem }
   | { kind: "live"; key: string; live: LiveTile };
