@@ -24,6 +24,12 @@ describe("loginRedirectSearch", () => {
     expect(loginRedirectSearch("/dashboard", "?x=1")).toBe("");
     expect(loginRedirectSearch("/oauth/consentx", "?authorization_id=abc")).toBe("");
   });
+  it("comes back to a linked video in a review list after sign-in", () => {
+    const search = loginRedirectSearch("/instagram/final", "?brand=windandsea&cut=4fec6a70-bbc8-44bf-89fa-b2f391ed73ce");
+    expect(safeNext(new URLSearchParams(search).get("next"))).toBe("/instagram/final?brand=windandsea&cut=4fec6a70-bbc8-44bf-89fa-b2f391ed73ce");
+    expect(loginRedirectSearch("/instagram/final", "?brand=windandsea")).toBe("");
+    expect(loginRedirectSearch("/instagram/final/x", "?cut=1")).toBe("");
+  });
   it("cannot be made to point off-site", () => {
     // The path is the request's own pathname, so it always starts with a single slash.
     expect(safeNext(new URLSearchParams(loginRedirectSearch("/oauth/consent", "?next=//evil.example")).get("next"))).toMatch(/^\/oauth\/consent\?/);

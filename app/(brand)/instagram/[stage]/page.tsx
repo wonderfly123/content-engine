@@ -132,7 +132,7 @@ export default function InstagramPipelinePage() {
 
       {isLoading && (
         <Card>
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">Loading cuts…</CardContent>
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">{openKey ? "Opening the video…" : "Loading cuts…"}</CardContent>
         </Card>
       )}
       {!isLoading && cuts.length === 0 && (
