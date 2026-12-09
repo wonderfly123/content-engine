@@ -66,6 +66,7 @@ export default function AssetPeoplePage() {
                     {p.name}
                   </span>
                   <span className="block text-sm tabular-nums text-muted-foreground">{assetsLabel(p.assetCount)}</span>
+                  {p.instagramHandle && <span className="block truncate text-xs text-muted-foreground">@{p.instagramHandle}</span>}
                 </span>
               </Link>
               {canEdit && <DropdownMenu>

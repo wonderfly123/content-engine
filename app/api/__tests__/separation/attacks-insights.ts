@@ -170,6 +170,9 @@ export const routes: RouteAttack[] = [
     build: (victim) => ({ form: { ref: uploaded(victim), voice: "0", hook: "", edits: JSON.stringify([{ from: 1, to: 10 }]) } }),
   },
   { route: "app/api/reels/media/route.ts", method: "GET", name: "uploaded cut", build: (victim) => ({ query: { ref: uploaded(victim), file: "preview" } }) },
+  { route: "app/api/reels/collab/suggestions/route.ts", method: "GET", name: "uploaded cut, collab suggestions", build: (victim) => ({ query: { ref: uploaded(victim) } }) },
+  { route: "app/api/reels/collab/accounts/route.ts", method: "GET", name: "uploaded cut, saved accounts", build: (victim) => ({ query: { ref: uploaded(victim), q: "a" } }) },
+  { route: "app/api/reels/collab/lookup/route.ts", method: "POST", name: "uploaded cut, account lookup", build: (victim) => ({ body: { ref: uploaded(victim), handle: "someone" } }) },
   {
     route: "app/api/reels/schedule/route.ts",
     method: "POST",
