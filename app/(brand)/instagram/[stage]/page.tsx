@@ -16,6 +16,7 @@ import { PictureFinal, PictureScheduled } from "@/components/reels/picture-final
 import { PictureReview } from "@/components/reels/picture-review";
 import { isPicture, pictureSubtitle, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
 import { SlideViewer } from "@/components/reels/slide-viewer";
+import { FinalReviewTabs } from "@/components/organic/final-review-tabs";
 import { ReviewAndEdit } from "@/components/reels/review-and-edit";
 import { Player, Split, footageUrl, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
@@ -127,6 +128,7 @@ export default function InstagramPipelinePage() {
       <header>
         <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
+        {stageKey === "final" && <FinalReviewTabs active="videos" planned={shown.filter((c) => c.stage === "final_review" && c.plan).length} />}
         {inClaudeQueue > 0 && <p className="mt-1 text-sm text-muted-foreground"><Link href="/instagram/claude" className="underline underline-offset-2">{inClaudeQueue} in the Claude queue</Link></p>}
       </header>
 
