@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -18,6 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { withBrand } from "@/lib/reels/cut-display";
 import { cn } from "@/lib/utils";
 import type { OrganizationRole } from "@/lib/auth/roles";
 
@@ -49,6 +50,9 @@ async function fetchBrands(): Promise<ApiBrands> {
 
 export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const [open, setOpen] = useState(false);
   const { active, brands, workspaceRole, setActive, setBrands, markLoaded } = useBrandStore();
 
   // Live brand list from the API; on error the store keeps what it had (nothing, for a new user).
@@ -83,15 +87,18 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
 
   const handleSelect = (brand: Brand) => {
     setActive(brand);
-    router.push(`/dashboard?brand=${brand.slug}`);
+    setOpen(false);
+    // Stay on this page with the new brand; page-specific parameters (an open cut) belong to the old brand and are dropped.
+    router.push(`${pathname}?${withBrand(search, brand.slug)}`);
   };
 
   const handleAddBrand = () => {
+    setOpen(false);
     router.push("/onboarding");
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
@@ -116,7 +123,7 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
+      <DropdownMenuContent align="start" className="z-[60] w-56 bg-popover">
         <DropdownMenuLabel>Brands</DropdownMenuLabel>
         {brands.map((brand) => (
           <DropdownMenuItem

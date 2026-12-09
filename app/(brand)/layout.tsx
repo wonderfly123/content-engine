@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { ConnectionsBanner } from "@/components/layout/connections-banner";
+import { MobileNav } from "@/components/layout/mobile-nav";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { WelcomeDialog } from "@/components/onboarding/welcome-dialog";
@@ -26,10 +27,11 @@ export default async function BrandLayout({
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar />
+      <MobileNav />
       <div className="flex flex-1 flex-col overflow-hidden">
         <Topbar />
         <ConnectionsBanner />
-        <main className="flex-1 overflow-auto p-6">{children}</main>
+        <main className="flex-1 overflow-auto p-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-6">{children}</main>
       </div>
       {/* The toasts of the pages in this section ("Deleting 3…", "Saved"); without one mounted they never showed. */}
       <SupportViewBanner />

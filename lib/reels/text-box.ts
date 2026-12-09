@@ -4,6 +4,7 @@
  * narrower or wider (fewer or more words on each line). Pure: pointer positions in screen pixels in, the cut's own
  * settings out (percent of the frame), clamped to what the render takes. The browser never sends pixels anywhere.
  */
+import { TEXT_FRAME_WIDTH, fontPxOf, textWidth } from "./text-layout";
 import { clampTextSize, clampTextWidth } from "./text-style";
 
 /** A corner (sizes the words) or a side (sets the box width). */
@@ -81,3 +82,19 @@ export function nudgeOf(key: string, shift: boolean): { dx: number; dy: number }
 
 /** The floating colour bar goes above the box, or below it when the box is near the top of the frame. */
 export const barBelow = (y: number): boolean => y < 22;
+
+/** The widest line of wrapped words, percent of the frame width (the words themselves, not the box they are centred in). */
+export const widestLinePct = (lines: readonly string[], sizePct: number): number => {
+  const fontPx = fontPxOf(sizePct);
+  return (Math.max(0, ...lines.map((l) => textWidth(l, fontPx))) / TEXT_FRAME_WIDTH) * 100;
+};
+
+/**
+ * Display only (the saved placement and the render are untouched): the centre, percent of the frame width, moved in just
+ * enough that words `wordsPct` wide stay inside the frame. Words wider than the frame stay centred.
+ */
+export function keepInFrame(x: number, wordsPct: number): number {
+  if (!(wordsPct < 100)) return 50;
+  const half = wordsPct / 2;
+  return Math.min(100 - half, Math.max(half, x));
+}

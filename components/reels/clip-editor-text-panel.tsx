@@ -51,7 +51,7 @@ export function ClipEditorTextPanel({ cut, hook, onHookText, hookStyle, onHookSt
   const draft = captions?.draft;
   return (
     <aside data-editor-panel="" aria-label="Opening text and captions"
-      className="flex max-h-[40vh] shrink-0 flex-col gap-5 overflow-y-auto border-t p-4 lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l">
+      className="flex shrink-0 flex-col gap-5 border-t p-4 lg:col-start-2 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l">
       <p className="text-xs text-muted-foreground">Text changes are kept when you close and go on the video when you accept. Save is only for clip edits.</p>
       {onHookText && (
         <section className="flex flex-col gap-2">
