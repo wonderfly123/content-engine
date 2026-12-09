@@ -1,0 +1,133 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ExternalLink, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { CollabWith } from "@/components/reels/collab-with";
+import { isPicture, pictureSubtitle } from "@/components/reels/picture-logic";
+import { Player } from "@/components/reels/shared";
+import { SlideViewer } from "@/components/reels/slide-viewer";
+import { useCollabField } from "@/components/reels/use-collab";
+import { WhereItGoes, type Where } from "@/components/reels/where-it-goes";
+import { cn } from "@/lib/utils";
+import { isPlanDate, isPlanTime, isTrialMode, MAX_PLAN_NOTE, PLAN_SEASONS, SEASON_LABELS, type CutPlan, type PlanSeason } from "@/lib/reels/plan";
+import type { PlanProblem, Planned } from "@/lib/reels/plan-layout";
+import type { ReelMode } from "@/lib/reels/placement";
+import type { ReelCutView } from "@/lib/reels/stores/types";
+
+const whereOf = (mode: ReelMode): Where => (mode === "trial-auto" ? "trial-manual" : mode);
+
+/**
+ * The selected planned post: its video (or the carousel), date and time, where it goes, collaborators, the plan's
+ * note and season, what is wrong with it, a link to Final review and Remove from plan. Every change saves at once.
+ */
+export function PlanPanel({
+  cut, problems, slug, canEdit, canApprove, onSave, onRemove,
+}: {
+  cut: Planned<ReelCutView>;
+  problems: PlanProblem[];
+  slug: string;
+  canEdit: boolean;
+  canApprove: boolean;
+  onSave: (plan: CutPlan) => void;
+  onRemove: () => void;
+}) {
+  const plan = cut.plan;
+  const picture = isPicture(cut);
+  const [date, setDate] = useState(plan.date);
+  const [time, setTime] = useState(plan.time);
+  const [note, setNote] = useState(plan.note ?? "");
+  // A drag on the timeline moves the post while this is open: the fields follow.
+  useEffect(() => setDate(plan.date), [plan.date]);
+  useEffect(() => setTime(plan.time), [plan.time]);
+  // The plan's collaborators, never the suggestions: nothing is filled in for the person here.
+  const collab = useCollabField({ ref: cut.ref, collaborators: plan.collaborators });
+  const save = (next: Partial<CutPlan>) => onSave({ ...plan, ...next });
+  const trial = isTrialMode(plan.mode);
+  const story = plan.mode === "story";
+  const canCollab = canApprove && !trial && !story;
+  const id = (name: string) => `plan-${name}-${cut.ref}`;
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border bg-card p-3" aria-label={`Planned post: ${cut.title}`}>
+      <div className="mx-auto w-full max-w-[15rem]">
+        {picture ? <SlideViewer cut={cut} /> : <Player cut={cut} file={cut.final ?? cut.preview} />}
+      </div>
+      <div>
+        <h2 className="break-words text-sm font-semibold">{cut.title}</h2>
+        {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · on the grid</p>}
+      </div>
+
+      {problems.length > 0 && (
+        <ul className="flex flex-col gap-1 text-xs" aria-label="Problems">
+          {problems.map((p) => (
+            <li key={p.code} className={cn("rounded-md px-2 py-1", p.blocker ? "bg-destructive/10 text-destructive" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+              {p.text}{p.blocker ? ". Schedule all skips it until this is fixed." : "."}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("date")}>
+          Date
+          <Input id={id("date")} type="date" value={date} disabled={!canEdit} className="min-h-10"
+            onChange={(e) => { setDate(e.target.value); if (isPlanDate(e.target.value)) save({ date: e.target.value }); }} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("time")}>
+          Time
+          <Input id={id("time")} type="time" value={time} disabled={!canEdit} className="min-h-10"
+            onChange={(e) => { setTime(e.target.value); if (isPlanTime(e.target.value)) save({ time: e.target.value }); }} />
+        </label>
+      </div>
+
+      {!picture && canEdit && (
+        <WhereItGoes
+          where={whereOf(plan.mode)}
+          onWhere={(w) => save({ mode: w, ...(w === "trial-manual" || w === "story" ? { collaborators: [] } : {}) })}
+          autoGraduate={plan.mode === "trial-auto"}
+          onAuto={(auto) => save({ mode: auto ? "trial-auto" : "trial-manual" })}
+        />
+      )}
+
+      {canCollab && (
+        <CollabWith id={id("collab")} cutRef={cut.ref} names={collab.names} suggestions={collab.suggestions}
+          onChange={(names) => { collab.setNames(names); save({ collaborators: names }); }} />
+      )}
+      {!canCollab && plan.collaborators.length > 0 && <p className="text-xs text-muted-foreground">Collab with {plan.collaborators.map((n) => `@${n}`).join(", ")}</p>}
+
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("season")}>
+        Season
+        <select id={id("season")} value={plan.season ?? ""} disabled={!canEdit}
+          onChange={(e) => save({ season: (e.target.value || undefined) as PlanSeason | undefined })}
+          className="min-h-10 rounded-md border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <option value="">None</option>
+          {PLAN_SEASONS.map((s) => <option key={s} value={s}>{SEASON_LABELS[s]}</option>)}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("note")}>
+        Plan note
+        <Textarea id={id("note")} value={note} rows={2} maxLength={MAX_PLAN_NOTE} disabled={!canEdit} placeholder="Why it goes here"
+          onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note.trim() !== (plan.note ?? "")) save({ note: note.trim() || undefined }); }} />
+      </label>
+
+      <div className="flex flex-wrap gap-2 border-t pt-3">
+        <Button asChild variant="outline" size="sm" className="min-h-9">
+          <Link href={`/instagram/final?brand=${encodeURIComponent(slug)}&cut=${encodeURIComponent(cut.ref)}`}>
+            <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Open in Final review
+          </Link>
+        </Button>
+        {canEdit && (
+          <Button variant="outline" size="sm" className="min-h-9" onClick={onRemove}>
+            <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Remove from plan
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">The caption and cover are set in Final review.</p>
+    </section>
+  );
+}

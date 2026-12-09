@@ -24,6 +24,7 @@ import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCap
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
 import type { SlideTextBlock } from "@/lib/reels/slide-text";
+import type { CutPlan } from "@/lib/reels/plan";
 
 /** What a request about a cut names: its row id. */
 export type CutRef = { ref: string };
@@ -339,6 +340,11 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   slidePrepares?: SlidePrepare[];
   /** How the last new picture ended: the view shows a failure's sentence. */
   lastSlidePrepare?: { at: string; jobId: string; ok: boolean; error?: string };
+  /**
+   * The posting plan pencilled on a cut in Final review (the Plan page, set_plan): date, time, where it goes and
+   * collaborators. Not a schedule: "Schedule all" turns it into a post, and scheduling drops it. The view carries it as is.
+   */
+  plan?: CutPlan;
 }
 
 /** A cut's captions as the browser sees them: the lines, where each shows in the current video, and whether the video already has exactly these burned in. */

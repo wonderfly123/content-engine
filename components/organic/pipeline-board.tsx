@@ -81,7 +81,7 @@ function Column({ col }: { col: PipelineColumn }) {
 
 /** Stage columns for the brand: reels in review, then scheduled and published posts. */
 export function PipelineBoard({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
-  // The review columns (Review and edit, Claude queue, Final review) are the way into the review pages; they show
+  // The review columns (Review and edit, Claude queue, Final review, Plan) are the way into the review pages; they show
   // whether Chats is on or off for the brand.
   const cutsQ = useQuery({
     queryKey: ["organic-reels", brandSlug],
@@ -94,11 +94,11 @@ export function PipelineBoard({ brandId, brandSlug }: { brandId: string; brandSl
     refetchInterval: 60_000,
   });
 
-  const gridClass = "grid grid-cols-1 gap-3 md:grid-cols-5";
+  const gridClass = "grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-6";
   if (cutsQ.isLoading || postsQ.isLoading) {
     return (
       <div className={gridClass}>
-        {Array.from({ length: 5 }).map((_, i) => (
+        {Array.from({ length: 6 }).map((_, i) => (
           <Skeleton key={i} className="h-24 w-full" />
         ))}
       </div>

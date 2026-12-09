@@ -14,6 +14,7 @@ import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { collabLabel, modeProblem, placementLabel, type ReelMode } from "@/lib/reels/placement";
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { finalReviewStart } from "@/lib/reels/plan";
 import { ClipNotes } from "./clip-notes";
 import { CollabWith } from "./collab-with";
 import { useCollabField } from "./use-collab";
@@ -63,17 +64,19 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const canApprove = useCan("approve");
   const canEdit = useCan("edit");
   const [caption, setCaption] = useState(cut.caption ?? "");
-  const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
+  // A planned cut (the Plan page) starts from its plan; otherwise from the choices saved with "Save for later", if any.
+  const [start] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return finalReviewStart(cut, localDateTimeValue(d)); });
+  const [when, setWhen] = useState(start.when);
   // "Where it goes": the trial choice has a second step (graduate by hand or automatically).
-  // Starts from the choices saved with "Save for later", if any.
-  const [where, setWhere] = useState<Where>(() => (cut.placement === "story" ? "story" : cut.placement === "reels-only" ? "reels-only" : cut.trial ? "trial-manual" : cut.choicesSavedAt ? "normal" : "trial-manual"));
-  const [autoGraduate, setAutoGraduate] = useState(cut.trial === "auto");
+  const [where, setWhere] = useState<Where>(start.where);
+  const [autoGraduate, setAutoGraduate] = useState(start.autoGraduate);
   const mode: ReelMode = where === "trial-manual" && autoGraduate ? "trial-auto" : where;
   const story = mode === "story";
   const storyNote = modeProblem(mode, { seconds: cut.seconds });
   // "Collab with": up to 3 accounts as chips. A cut nobody chose for yet starts with the suggestions (in the field only: nothing is
   // saved or invited until approve or save). A Story has none, so the field is hidden and nothing is sent.
-  const collab = useCollabField(cut);
+  // A plan's collaborators count as a chosen list (no suggestions are filled in over them).
+  const collab = useCollabField({ ref: cut.ref, collaborators: start.collaborators });
   const collaborators = story ? [] : collab.names;
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
@@ -151,6 +154,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => { setCoverAt(Number((videoRef.current?.currentTime ?? 0).toFixed(2))); setCoverConfirmed(true); }}>Use current frame</Button>
               {coverAt !== null && !coverConfirmed && <Button size="sm" onClick={() => setCoverConfirmed(true)}>Confirm cover</Button>}
+              {coverAt !== null && coverConfirmed && <Button size="sm" variant="ghost" onClick={() => setCoverConfirmed(false)}>Change cover</Button>}
             </div>
           </div>
         </div>
