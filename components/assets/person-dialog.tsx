@@ -11,7 +11,8 @@ import { Label } from "@/components/ui/label";
 import { photoRefusal } from "@/lib/assets/people-rules";
 import { PersonAvatar } from "./person-avatar";
 import { PersonPhotosRow } from "./person-photos-row";
-import { createBrandPerson, removePersonPhoto, renameBrandPerson, uploadPersonPhoto, type BrandPerson } from "./people-types";
+import { parseHandles } from "@/lib/publishing/collab-suggestions";
+import { createBrandPerson, removePersonPhoto, renameBrandPerson, setPersonInstagram, uploadPersonPhoto, type BrandPerson } from "./people-types";
 
 interface Props {
   brandId: string;
@@ -28,6 +29,7 @@ export function PersonDialog({ brandId, person, onClose }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [dropPhoto, setDropPhoto] = useState(false);
+  const [instagram, setInstagram] = useState(person?.instagramHandle ? `@${person.instagramHandle}` : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,11 +48,14 @@ export function PersonDialog({ brandId, person, onClose }: Props) {
   async function save() {
     const clean = name.trim();
     if (!clean) return setError("Give the person a name.");
+    const handle = parseHandles(instagram, 1);
+    if (!handle.ok) return setError(handle.problem);
     setBusy(true);
     setError(null);
     try {
       const id = person ? person.id : (await createBrandPerson(brandId, clean)).id;
       if (person && clean !== person.name) await renameBrandPerson(person.id, clean);
+      if ((handle.handles[0] ?? "") !== (person?.instagramHandle ?? "")) await setPersonInstagram(id, handle.handles[0] ?? "");
       if (file) {
         try {
           await uploadPersonPhoto(id, file);
@@ -120,6 +125,11 @@ export function PersonDialog({ brandId, person, onClose }: Props) {
           <div className="space-y-1.5">
             <Label htmlFor="person-name">Name</Label>
             <Input id="person-name" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Jordan" />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="person-instagram">Instagram</Label>
+            <Input id="person-instagram" value={instagram} maxLength={60} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => { setError(null); setInstagram(e.target.value); }} placeholder="@username" />
+            <p className="text-xs text-muted-foreground">Suggested in &quot;Collab with&quot; when this person is on screen.</p>
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">

@@ -46,7 +46,8 @@ export interface ReelCut {
   trial?: "manual" | "auto" | null;
   /** Where an approved Reel goes besides the default (Reels and grid): the Reels tab only, or a Story. Unset = Reels and grid. */
   placement?: "reels-only" | "story" | null;
-  /** Instagram usernames invited as collaborators on the post (up to 3, no `@`). Unset = none. Not for a Story. */
+  /** Instagram usernames invited as collaborators on the post (up to 3, no `@`). Not for a Story.
+   * Unset = never chosen (Final review suggests some); [] = the reviewer chose none; a list = their choice. */
   collaborators?: string[];
   /** Cover (thumbnail) frame, in seconds into the final video. Suggested by the editor, confirmed by the reviewer. */
   coverAt?: number;

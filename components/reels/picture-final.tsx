@@ -12,7 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { collabLabel } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
-import { CollabWith, checkCollabText, collabText } from "./collab-with";
+import { CollabWith } from "./collab-with";
+import { useCollabField } from "./use-collab";
 import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
 import { useSlideReorder } from "./use-slide-reorder";
@@ -60,13 +61,12 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   const [caption, setCaption] = useState(cut.caption ?? "");
   const [when, setWhen] = useState(() => { const d = new Date(Date.now() + 24 * 3600_000); d.setHours(9, 0, 0, 0); return localDateTimeValue(d); });
   const [note, setNote] = useState("");
-  const [collabInput, setCollabInput] = useState(() => collabText(cut.collaborators));
-  const collab = checkCollabText(collabInput);
+  const collab = useCollabField(cut);
 
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pictureScheduleBody(cut, caption, when, collab.ok ? collab.names : [])),
+      body: JSON.stringify(pictureScheduleBody(cut, caption, when, collab.names)),
     }),
     onSuccess: () => { toast.success("Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -84,9 +84,9 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
       <Textarea id={`caption-${cut.ref}`} value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
       {canApprove ? (
         <>
-          <CollabWith id={`collab-${cut.ref}`} value={collabInput} onChange={setCollabInput} problem={collab.ok ? null : collab.problem} />
+          <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="min-h-10" aria-label="Post time" />
-          <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when || !collab.ok}>
+          <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when}>
             <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? "Scheduling…" : "Approve and schedule"}
           </Button>
           <p className="text-xs text-muted-foreground">{postsToLine(cut)}</p>

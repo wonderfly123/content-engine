@@ -13,6 +13,8 @@ export interface AssetEvent {
   eventType: string | null;
   usageRights: string | null;
   notes: string | null;
+  /** Instagram usernames, no "@", the client's first. */
+  instagramHandles: string[];
   assetCount: number;
 }
 
@@ -29,10 +31,13 @@ export function useAssetEvents(brandId: string | undefined) {
       const res = await fetch(`/api/assets/events?brandId=${brandId}`);
       if (!res.ok) throw new Error("Could not load events.");
       const body = (await res.json()) as { events?: AssetEvent[] };
-      return (body.events ?? []).map((e) => ({ ...e, assetCount: e.assetCount ?? 0 }));
+      return (body.events ?? []).map((e) => ({ ...e, instagramHandles: e.instagramHandles ?? [], assetCount: e.assetCount ?? 0 }));
     },
   });
 }
+
+/** The handles as the field shows them: "@a, @b". */
+export const handlesText = (handles: readonly string[] | undefined): string => (handles ?? []).map((h) => `@${h}`).join(", ");
 
 export type EventPatch = Partial<Record<"name" | "eventDate" | "month" | "client" | "eventType" | "usageRights" | "notes", string | null>>;
 

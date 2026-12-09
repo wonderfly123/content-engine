@@ -11,12 +11,23 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { assetEvents, assets } from "@/lib/db/schema";
+import { MAX_EVENT_HANDLES, parseHandles } from "@/lib/publishing/collab-suggestions";
 import { eventTypeValues, usageRightsValues } from "./vocab";
 
 export type EventRow = typeof assetEvents.$inferSelect;
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), "not a real date");
+
+/** Instagram usernames of an event, cleaned and checked (the server never trusts the client's cleaning). Order is kept: the client's account first. */
+const handlesField = z.array(z.string().max(80)).max(MAX_EVENT_HANDLES * 3).transform((list, ctx) => {
+  const r = parseHandles(list);
+  if (!r.ok) {
+    ctx.addIssue({ code: "custom", message: r.problem });
+    return z.NEVER;
+  }
+  return r.handles;
+});
 
 /** PATCH /api/assets/events/[id]. Null clears a fact. */
 export const updateEventSchema = z
@@ -28,6 +39,7 @@ export const updateEventSchema = z
     eventType: z.enum(eventTypeValues).nullable(),
     usageRights: z.enum(usageRightsValues).nullable(),
     notes: z.string().max(4000).nullable(),
+    instagramHandles: handlesField,
   })
   .partial()
   .strict();
@@ -52,6 +64,7 @@ export interface EventView {
   eventType: string | null;
   usageRights: string | null;
   notes: string | null;
+  instagramHandles: string[];
   editedFields: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -66,6 +79,7 @@ export const viewEvent = (e: EventRow): EventView => ({
   eventType: e.eventType,
   usageRights: e.usageRights,
   notes: e.notes,
+  instagramHandles: e.instagramHandles ?? [],
   editedFields: e.editedFields,
   createdAt: e.createdAt,
   updatedAt: e.updatedAt,

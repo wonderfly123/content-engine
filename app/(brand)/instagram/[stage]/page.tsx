@@ -147,9 +147,9 @@ export default function InstagramPipelinePage() {
         items={cuts.filter((c) => c.job === job)}
         itemKey={keyOf}
         renderItem={(cut) => (
-          <Card className="overflow-hidden">
+          <Card className="overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_0_0_2px_rgb(251_146_60),0_10px_28px_-6px_rgb(249_115_22_/_0.55)] focus-within:shadow-[0_0_0_2px_rgb(251_146_60)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
             <CardContent className="flex flex-col gap-2 p-3">
-              <button type="button" onClick={() => setOpenKey(keyOf(cut))} disabled={!canOpen(cut)} className="relative block w-full disabled:cursor-default" aria-label={canOpen(cut) ? `Open ${cut.title}` : `${cut.title}: finishing your video`}>
+              <button type="button" onClick={() => setOpenKey(keyOf(cut))} disabled={!canOpen(cut)} className="relative block w-full cursor-pointer rounded-md outline-none disabled:cursor-default" aria-label={canOpen(cut) ? `Open ${cut.title}` : `${cut.title}: finishing your video`}>
                 {isPicture(cut)
                   ? <LazyPicture thumb={slideUrl(cut, THUMB_NAME)} fallback={slideUrl(cut, cut.slides[0] ?? "slide-01.jpg")} alt={`${cut.title}: ${pictureSubtitle(cut)}`} />
                   : <LazyVideo src={tileVideo(cut)} />}
@@ -166,13 +166,13 @@ export default function InstagramPipelinePage() {
                   {stageKey === "claude" && queueNote(cut) && <p className="line-clamp-3 text-xs text-muted-foreground">{queueNote(cut)}</p>}
                 </div>
                 {canOpen(cut) && (
-                  <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Expand ${cut.title}`}>
+                  <button type="button" onClick={() => setOpenKey(keyOf(cut))} className="shrink-0 cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Expand ${cut.title}`}>
                     <Maximize2 className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
               {canOpen(cut)
-                ? <Button size="sm" className="h-auto min-h-8 whitespace-normal py-1.5 text-xs sm:text-sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{stageKey === "claude" ? "Open" : TILE_ACTION[cut.stage] ?? "Open"}</Button>
+                ? <Button size="sm" className="h-auto min-h-8 cursor-pointer whitespace-normal py-1.5 text-xs sm:text-sm" variant={cut.stage === "editing" || cut.stage === "scheduled" ? "outline" : "default"} onClick={() => setOpenKey(keyOf(cut))}>{stageKey === "claude" ? "Open" : TILE_ACTION[cut.stage] ?? "Open"}</Button>
                 : <Button size="sm" className="h-auto min-h-8 whitespace-normal py-1.5 text-xs sm:text-sm" variant="outline" disabled>Finishing your video</Button>}
             </CardContent>
           </Card>

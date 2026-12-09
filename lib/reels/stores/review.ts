@@ -153,6 +153,9 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       if (!collabs.ok) throw new Error(collabs.problem);
       c.caption = (input.caption ?? "").trim();
       Object.assign(c, cutFieldsFor(input.mode, collabs.names));
+      // "Collab with" was part of this save: an empty list is the reviewer's choice (none), kept as [] so the field is never
+      // filled with suggestions again. Absent (undefined) stays "never chosen". A Story has none.
+      if (input.collaborators !== undefined && input.mode !== "story") c.collaborators = collabs.names;
       if (input.coverAt === null || input.coverAt === undefined) delete c.coverAt;
       else c.coverAt = input.coverAt;
       if (input.hook !== undefined) c.hook = input.hook.trim();
