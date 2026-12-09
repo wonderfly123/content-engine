@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { gridTiles, padTiles, offGridReason, pickSelected, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
+import { gridAsOf, gridTiles, padTiles, offGridReason, pickSelected, plannedItems, refOfPlanId, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
 
 const post = (over: Partial<ScheduledPost>): ScheduledPost => ({
   id: "p1", draftId: "d1", status: "queued", scheduledFor: "2026-12-10T15:00:00Z", format: "reel", ...over,
@@ -128,5 +128,38 @@ describe("padTiles", () => {
     expect(padTiles(1, 12)).toBe(11);
     expect(padTiles(12, 12)).toBe(0);
     expect(padTiles(30, 12)).toBe(0);
+  });
+});
+
+describe("plannedItems / gridAsOf", () => {
+  const instant = (p: { date: string; time: string }) => new Date(`${p.date}T${p.time}:00Z`);
+  const planned = (ref: string, date: string, mode: "normal" | "reels-only" | "trial-manual" | "story", over: Partial<ReelCutView> = {}) =>
+    cut({ ref, stage: "final_review", postId: undefined, plan: { date, time: "10:00", mode, collaborators: [] }, ...over });
+
+  it("places planned cuts by their plan: grid Reels and pictures on the grid, the rest off it", () => {
+    const items = plannedItems([planned("g", "2026-12-10", "normal"), planned("r", "2026-12-10", "reels-only"), planned("t", "2026-12-11", "trial-manual"), planned("c", "2026-12-12", "normal", { kind: "carousel" }), cut({ ref: "s", stage: "scheduled" })], instant);
+    expect(items.map((i) => [i.post.id, i.offGrid])).toEqual([
+      ["plan-g", null],
+      ["plan-r", "Not on the grid (Reels tab only)"],
+      ["plan-t", "Not on the grid (trial reel)"],
+      ["plan-c", null],
+    ]);
+    expect(items[0]!.post.scheduledFor).toBe("2026-12-10T10:00:00.000Z");
+    expect(refOfPlanId("plan-g")).toBe("g");
+    expect(refOfPlanId("p1")).toBeNull();
+  });
+
+  it("shows what is due by the date, newest first, above scheduled and live posts", () => {
+    const planItems = plannedItems([planned("g1", "2026-12-10", "normal"), planned("g2", "2026-12-20", "normal"), planned("c", "2026-12-12", "normal", { kind: "image" })], instant);
+    const scheduled = toScheduledItems([post({ id: "s1", scheduledFor: "2026-12-11T09:00:00Z" })], []);
+    const tiles = gridAsOf(scheduled, planItems, [live({ id: "m1" }), live({ id: "late", timestamp: "2026-12-30T00:00:00Z" })], new Date("2026-12-12T23:59:59Z"));
+    expect(tiles.map((t) => t.key)).toEqual(["s-plan-c", "s-s1", "s-plan-g1", "l-m1"]);
+    expect(gridAsOf(scheduled, planItems, [], new Date("2026-12-31T00:00:00Z")).map((t) => t.key)[0]).toBe("s-plan-g2");
+  });
+
+  it("shows a cut once when it is both planned and scheduled", () => {
+    const scheduled = toScheduledItems([post({ id: "p1", scheduledFor: "2026-12-10T09:00:00Z" })], [cut({ ref: "g1", postId: "p1" })]);
+    const planItems = plannedItems([planned("g1", "2026-12-10", "normal")], instant);
+    expect(gridAsOf(scheduled, planItems, [], new Date("2026-12-31T00:00:00Z")).map((t) => t.key)).toEqual(["s-p1"]);
   });
 });

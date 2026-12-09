@@ -101,6 +101,23 @@ describe("reviewing", () => {
     expect((await rowOf(ref)).cut.choicesSavedAt).toBeUndefined();
   });
 
+  it("set_plan plans a cut in Final review only, checks it, clears it, and scheduling drops it", async () => {
+    const plan = { date: "2027-01-07", time: "11:00", mode: "normal" as const, collaborators: ["@Bloomingdales"], season: "winter" as const };
+    await expect(patchCut(scopeOf(a), ref, { action: "set_plan", plan }, false)).rejects.toThrow("Only a cut in Final review can be planned.");
+    await acceptCut(scopeOf(a), ref, { keep: null, voice: false, hook: "", placement: null, audio: null }, false);
+    const view = await patchCut(scopeOf(a), ref, { action: "set_plan", plan }, false);
+    expect(view.plan).toEqual({ ...plan, collaborators: ["bloomingdales"] });
+    await expect(patchCut(scopeOf(a), ref, { action: "set_plan", plan: { ...plan, mode: "trial-manual" } }, false)).rejects.toThrow(/trial Reel/);
+    await expect(patchCut(scopeOf(a), ref, { action: "set_plan", plan: { ...plan, date: "2027-02-30" } }, false)).rejects.toThrow(/YYYY-MM-DD/);
+    expect((await rowOf(ref)).cut.plan?.date).toBe("2027-01-07");
+    await patchCut(scopeOf(a), ref, { action: "set_plan", plan: null }, false);
+    expect((await rowOf(ref)).cut.plan).toBeUndefined();
+    await patchCut(scopeOf(a), ref, { action: "set_plan", plan }, false);
+    await scheduleUploadedCut(scopeOf(a), ref, approve);
+    expect((await rowOf(ref)).cut).toMatchObject({ stage: "scheduled" });
+    expect((await rowOf(ref)).cut.plan).toBeUndefined();
+  });
+
   it("Save text keeps the opening text without accepting, in first review and Final review", async () => {
     await patchCut(scopeOf(a), ref, { action: "save_hook", hook: "  New words  " }, false);
     expect((await rowOf(ref)).cut).toMatchObject({ stage: "cut_review", hook: "New words" });

@@ -117,6 +117,7 @@ export async function recordScheduled(scope: CutScope, ref: string, done: Schedu
     }
     c.stage = "scheduled";
     delete c.choicesSavedAt;
+    delete c.plan;
     c.caption = done.caption.trim();
     c.scheduledFor = done.when.toISOString();
     c.postId = done.postId;

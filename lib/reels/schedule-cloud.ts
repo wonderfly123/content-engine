@@ -142,6 +142,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
 
     cut.stage = "scheduled";
     delete cut.choicesSavedAt;
+    delete cut.plan;
     cut.caption = caption;
     cut.scheduledFor = when.toISOString();
     cut.postId = post.id;
@@ -217,6 +218,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
     .returning({ id: posts.id });
 
   cut.stage = "scheduled";
+  delete cut.plan;
   cut.caption = caption;
   cut.scheduledFor = when.toISOString();
   cut.postId = post.id;

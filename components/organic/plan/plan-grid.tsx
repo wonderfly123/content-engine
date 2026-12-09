@@ -1,0 +1,70 @@
+"use client";
+
+import { format } from "date-fns";
+import { ProfileGrid } from "@/components/organic/profile-grid";
+import { Input } from "@/components/ui/input";
+import { gridAsOf, refOfPlanId, type LiveTile, type ScheduledItem } from "@/lib/instagram/grid";
+import { addDays, daysBetween, type PlanDay } from "@/lib/reels/plan-layout";
+
+const MAX_TILES = 18;
+
+/**
+ * The profile grid as it would look at the end of a chosen day: the planned grid posts up to then (newest first) above
+ * what is already scheduled and the account's real posts. A planned tile selects that post.
+ */
+export function PlanGrid({
+  asOf, onAsOf, days, scheduled, planned, live, draftThumbs, liveNote, handle, selectedRef, onSelect,
+}: {
+  asOf: string;
+  onAsOf: (date: string) => void;
+  days: PlanDay[];
+  scheduled: ScheduledItem[];
+  planned: ScheduledItem[];
+  live: LiveTile[];
+  draftThumbs: Record<string, string>;
+  liveNote: string | null;
+  handle: string | null;
+  selectedRef: string | null;
+  onSelect: (ref: string) => void;
+}) {
+  const end = new Date(`${asOf}T23:59:59`);
+  const tiles = gridAsOf(scheduled, planned, live, Number.isNaN(end.getTime()) ? new Date() : end);
+  const first = days[0]?.date;
+  const last = days[days.length - 1]?.date;
+  const label = Number.isNaN(end.getTime()) ? asOf : format(end, "MMM d");
+  const openOther = (id: string) => {
+    const ref = refOfPlanId(id);
+    if (ref) onSelect(ref);
+    else window.open(`/instagram/scheduled?post=${id}`, "_blank", "noopener");
+  };
+  return (
+    <section className="flex flex-col gap-2" aria-label={`Grid as of ${label}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-medium">Grid as of {label}</h2>
+        <Input type="date" value={asOf} onChange={(e) => { if (e.target.value) onAsOf(e.target.value); }} className="h-8 w-auto text-xs" aria-label="Show the grid as of" />
+      </div>
+      {first && last && first !== last && (
+        <input
+          type="range"
+          min={0}
+          max={daysBetween(first, last)}
+          value={Math.min(Math.max(daysBetween(first, asOf), 0), daysBetween(first, last))}
+          onChange={(e) => onAsOf(addDays(first, Number(e.target.value)))}
+          className="w-full cursor-pointer accent-orange-500"
+          aria-label="Move through the plan's days"
+        />
+      )}
+      <ProfileGrid
+        tiles={tiles}
+        selectedId={selectedRef ? `plan-${selectedRef}` : null}
+        onSelect={openOther}
+        draftThumbs={draftThumbs}
+        liveNote={liveNote}
+        scheduledCount={tiles.filter((t) => t.kind === "scheduled").length}
+        maxTiles={MAX_TILES}
+        handle={handle}
+        legend="Outlined = planned or scheduled, not posted yet"
+      />
+    </section>
+  );
+}

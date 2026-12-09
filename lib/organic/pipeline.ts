@@ -16,7 +16,7 @@ export interface PipelineCard {
 }
 
 export interface PipelineColumn {
-  key: "review" | "claude" | "final" | "scheduled" | "published";
+  key: "review" | "claude" | "final" | "plan" | "scheduled" | "published";
   label: string;
   hint: string;
   /** The existing page the column header links to. */
@@ -99,10 +99,13 @@ function cutCard(cut: ReelCutView, href: string): PipelineCard {
   };
 }
 
+/** "Dec 10" for a plan's YYYY-MM-DD (read as a calendar day, not a moment). */
+const planDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+
 /** A cut the reviewer sent back from the first review: it is in Claude's queue until the changes are made. */
 const isSentBack = (c: ReelCutView) => (c.stage === "cut_review" || c.stage === "voiceover") && Boolean(c.changesRequested);
 
-/** Reels in the Claude queue, "Review and edit" and "Final review" (the data behind /instagram/cuts and /instagram/final). */
+/** Reels in the Claude queue, "Review and edit", "Final review" and "Plan" (the data behind /instagram/cuts, /instagram/final and /instagram/plan). */
 export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
   const available = cuts !== null;
   const all = cuts ?? [];
@@ -131,6 +134,17 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       href: "/instagram/final",
       available,
       cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).map((c) => cutCard(c, "/instagram/final")),
+    },
+    {
+      key: "plan",
+      label: "Plan",
+      hint: "Planned dates, not scheduled yet",
+      href: "/instagram/plan",
+      available,
+      cards: all
+        .filter((c) => c.stage === "final_review" && c.plan)
+        .sort((a, b) => `${a.plan!.date} ${a.plan!.time}`.localeCompare(`${b.plan!.date} ${b.plan!.time}`))
+        .map((c) => ({ ...cutCard(c, "/instagram/plan"), detail: `${planDay(c.plan!.date)}, ${c.plan!.time} · ${c.job}` })),
     },
   ];
 }
@@ -173,7 +187,7 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
   ];
 }
 
-/** The five columns in pipeline order: Claude queue, Review and edit, Final review, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
+/** The six columns in pipeline order: Claude queue, Review and edit, Final review, Plan, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
 export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null): PipelineColumn[] {
   return [...reelColumns(cuts), ...postColumns(posts)];
 }

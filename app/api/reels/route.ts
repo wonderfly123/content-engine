@@ -5,6 +5,7 @@ import { schema } from "@/lib/db";
 import { CAPTION_MAX_CHARS, MAX_CAPTION_LINES } from "@/lib/reels/captions";
 import { MAX_CLIP_NOTES, MAX_CLIP_NOTE_TEXT } from "@/lib/reels/clip-notes";
 import { REEL_MODES } from "@/lib/reels/placement";
+import { planInputSchema } from "@/lib/reels/plan";
 import { listUploadedCuts } from "@/lib/reels/stores/cloud";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
 import { deleteCut, patchCut } from "@/lib/reels/stores/review";
@@ -28,7 +29,7 @@ const refOf = (body: unknown): unknown => (body as { ref?: unknown } | null)?.re
 
 const patchSchema = z.object({
   ref: z.string().uuid(),
-  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions"]),
+  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions", "set_plan"]),
   // One waiting note to take back: its place in the list, and its text so a list that changed meanwhile is not cut wrongly.
   remove: z.object({ kind: z.enum(["overall", "clip"]), index: z.number().int().min(0), text: z.string().min(1) }).optional(),
   note: z.string().max(2000).optional(),
@@ -52,6 +53,8 @@ const patchSchema = z.object({
     })
     .strict()
     .optional(),
+  // The posting plan (set_plan): date, time, where it goes, collaborators, season and a note; null clears it.
+  plan: planInputSchema.nullable().optional(),
 });
 
 export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
