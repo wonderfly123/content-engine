@@ -47,6 +47,16 @@ describe("buildPipeline", () => {
     expect(final.planned).toBe(2);
   });
 
+  it("lists every card (no cap) and carries the cut, its length and planned date for the board", () => {
+    const many = Array.from({ length: 12 }, (_, i) => cut({ id: String(i), stage: "final_review", seconds: 30, plan: i === 0 ? { date: "2026-12-20", time: "11:00", mode: "normal" as const, collaborators: [] } : undefined }));
+    const final = buildPipeline(many, []).find((c) => c.key === "final")!;
+    expect(final.cards).toHaveLength(12);
+    expect(final.cards[0]!.cut).toBe(many[0]);
+    expect(final.cards[0]).toMatchObject({ length: "30s", plannedDate: "2026-12-20" });
+    expect(final.cards[1]!.plannedDate).toBeUndefined();
+    expect(buildPipeline([], [post({})])[3]!.cards[0]!.cut).toBeUndefined();
+  });
+
   it("marks a source as unavailable instead of showing it as empty", () => {
     const cols = buildPipeline(null, []);
     expect(cols.map((c) => c.available)).toEqual([false, false, false, true, true]);

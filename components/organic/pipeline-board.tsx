@@ -1,15 +1,21 @@
 "use client";
 
+import { Suspense, useCallback, useEffect } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { subDays } from "date-fns";
 import { ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { buildPipeline, type PipelineColumn, type PipelinePost } from "@/lib/organic/pipeline";
-
-const MAX_CARDS = 6;
+import { buildPipeline, type PipelineCard, type PipelineColumn, type PipelinePost } from "@/lib/organic/pipeline";
+import { CutDrawer } from "@/components/organic/cut-drawer";
+import { LazyPicture, LazyVideo } from "@/components/reels/cut-lane";
+import { isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
+import { keyOf, mediaUrl } from "@/components/reels/shared";
+import { cutFromParams, withCut } from "@/lib/reels/cut-display";
+import { canOpen } from "@/lib/reels/review-lists";
 
 /**
  * Reels in review: cuts teammates uploaded (every member of the brand) plus, for the platform admin, the local jobs
@@ -39,11 +45,52 @@ async function fetchPosts(brandId: string): Promise<PipelinePost[] | null> {
   }
 }
 
-function Column({ col }: { col: PipelineColumn }) {
-  const shown = col.cards.slice(0, MAX_CARDS);
-  const more = col.cards.length - shown.length;
+/** A small picture of the cut: a picture piece's thumbnail, or a video's frame (loaded only once the card is near the screen). */
+function CardThumb({ cut }: { cut: ReelCutView }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="w-9 shrink-0">
+      {isPicture(cut)
+        ? <LazyPicture thumb={slideUrl(cut, THUMB_NAME)} fallback={slideUrl(cut, cut.slides[0] ?? "slide-01.jpg")} alt="" />
+        : <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />}
+    </div>
+  );
+}
+
+const plannedLabel = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+function CardBody({ card }: { card: PipelineCard }) {
+  return (
+    <>
+      {card.cut && <CardThumb cut={card.cut} />}
+      <span className="min-w-0 flex-1">
+        <b className="mb-0.5 block truncate text-[12.5px]">{card.title}</b>
+        <span className="block truncate text-muted-foreground">{card.detail}</span>
+        {card.plannedDate && <span className="block truncate text-muted-foreground">Planned {plannedLabel(card.plannedDate)}</span>}
+      </span>
+    </>
+  );
+}
+
+function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) => void }) {
+  const cls = cn("flex w-full gap-2 rounded-lg border bg-card p-2 text-left text-xs hover:bg-accent", card.tone === "danger" && "border-destructive/50");
+  // A reel cut opens in the drawer; a post (or a cut still being finished) goes to its page.
+  if (card.cut && canOpen(card.cut)) {
+    return (
+      <button type="button" onClick={() => onOpen(keyOf(card.cut!))} className={cn(cls, "cursor-pointer")}>
+        <CardBody card={card} />
+      </button>
+    );
+  }
+  return (
+    <Link href={card.href} className={cls}>
+      <CardBody card={card} />
+    </Link>
+  );
+}
+
+function Column({ col, onOpen }: { col: PipelineColumn; onOpen: (ref: string) => void }) {
+  return (
+    <div className="flex min-w-[220px] flex-1 flex-col gap-2">
       <Link href={col.href} className="group flex items-center justify-between text-xs text-muted-foreground hover:text-foreground">
         <span className="font-medium group-hover:underline">{col.label}</span>
         <span className="flex items-center gap-1 tabular-nums">
@@ -53,34 +100,18 @@ function Column({ col }: { col: PipelineColumn }) {
       </Link>
       {!col.available ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">Not available on this machine.</p>
-      ) : shown.length === 0 ? (
+      ) : col.cards.length === 0 ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{col.hint}: nothing here.</p>
       ) : (
-        shown.map((c) => (
-          <Link
-            key={c.id}
-            href={c.href}
-            className={cn(
-              "block rounded-lg border bg-card p-2 text-xs hover:bg-accent",
-              c.tone === "danger" && "border-destructive/50",
-            )}
-          >
-            <b className="mb-0.5 block truncate text-[12.5px]">{c.title}</b>
-            <span className="block truncate text-muted-foreground">{c.detail}</span>
-          </Link>
-        ))
-      )}
-      {more > 0 && (
-        <Link href={col.href} className="text-xs text-muted-foreground hover:text-foreground hover:underline">
-          +{more} more
-        </Link>
+        <div className="flex max-h-[calc(100vh-18rem)] min-h-24 flex-col gap-2 overflow-y-auto pr-1">
+          {col.cards.map((c) => <CardItem key={c.id} card={c} onOpen={onOpen} />)}
+        </div>
       )}
     </div>
   );
 }
 
-/** Stage columns for the brand: reels in review, then scheduled and published posts. */
-export function PipelineBoard({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
+function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   // The review columns (Review and edit, Claude queue, Final review) are the way into the review pages; they show
   // whether Chats is on or off for the brand.
   const cutsQ = useQuery({
@@ -93,23 +124,58 @@ export function PipelineBoard({ brandId, brandSlug }: { brandId: string; brandSl
     queryFn: () => fetchPosts(brandId),
     refetchInterval: 60_000,
   });
+  const qc = useQueryClient();
+  const refresh = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: ["organic-reels", brandSlug] });
+    void qc.invalidateQueries({ queryKey: ["organic-posts", brandId] });
+    void qc.invalidateQueries({ queryKey: ["reels"] });
+  }, [qc, brandSlug, brandId]);
 
-  const gridClass = "grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-5";
+  // The open cut lives in the address (?cut=<ref>, a cut's `ref`): a link opens it, a reload keeps it, closing removes it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
+  const openKey = cutFromParams(search);
+  const setOpenKey = useCallback((key: string | null) => {
+    const q = withCut(search, key);
+    const url = q ? `${pathname}?${q}` : pathname;
+    if (key) router.push(url, { scroll: false });
+    else router.replace(url, { scroll: false });
+  }, [router, pathname, search]);
+  const openCut = (openKey && cutsQ.data?.find((c) => keyOf(c) === openKey && canOpen(c))) || null;
+  // A link to a cut that is gone: drop the stale parameter once the cuts have loaded.
+  useEffect(() => {
+    if (openKey && cutsQ.data && !openCut) setOpenKey(null);
+  }, [openKey, cutsQ.data, openCut, setOpenKey]);
+
   if (cutsQ.isLoading || postsQ.isLoading) {
     return (
-      <div className={gridClass}>
+      <div className="flex gap-3">
         {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-24 w-full" />
+          <Skeleton key={i} className="h-24 min-w-[220px] flex-1" />
         ))}
       </div>
     );
   }
   const columns = buildPipeline(cutsQ.data ?? null, postsQ.data ?? null);
   return (
-    <div className={gridClass}>
-      {columns.map((col) => (
-        <Column key={col.key} col={col} />
-      ))}
-    </div>
+    <>
+      <div className="flex gap-3 overflow-x-auto pb-1">
+        {columns.map((col) => (
+          <Column key={col.key} col={col} onOpen={setOpenKey} />
+        ))}
+      </div>
+      <CutDrawer cut={openCut} onClose={() => setOpenKey(null)} onDone={refresh} />
+    </>
+  );
+}
+
+/** Stage columns for the brand: reels in review, then scheduled and published posts. A reel opens in a drawer over the board. */
+export function PipelineBoard(props: { brandId: string; brandSlug: string }) {
+  // useSearchParams needs a Suspense boundary on a statically rendered page.
+  return (
+    <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+      <Board {...props} />
+    </Suspense>
   );
 }

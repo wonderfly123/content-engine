@@ -9,18 +9,14 @@ import { useBrandStore } from "@/lib/stores/brand-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { CutLane, LazyPicture, LazyVideo } from "@/components/reels/cut-lane";
-import { FinalReview, Scheduled } from "@/components/reels/final-review";
-import { PictureFinal, PictureScheduled } from "@/components/reels/picture-final";
-import { PictureReview } from "@/components/reels/picture-review";
 import { isPicture, pictureSubtitle, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
-import { SlideViewer } from "@/components/reels/slide-viewer";
 import { FinalReviewTabs } from "@/components/organic/final-review-tabs";
-import { ReviewAndEdit } from "@/components/reels/review-and-edit";
-import { Player, Split, footageUrl, keyOf, mediaUrl } from "@/components/reels/shared";
+import { CutPanel, cutSubtitle as subtitle, queueNote } from "@/components/organic/cut-panel";
+import { footageUrl, keyOf, mediaUrl } from "@/components/reels/shared";
 import { useWriteMissingScripts } from "@/components/reels/use-voice-script";
-import { asksForVoiceOver, cutFromParams, humanizeJob, secondsLabel, soundLabel, withCut } from "@/lib/reels/cut-display";
+import { asksForVoiceOver, cutFromParams, humanizeJob, withCut } from "@/lib/reels/cut-display";
 import { canOpen, claudeQueueCount, listedOn, stageOrder } from "@/lib/reels/review-lists";
 import { usePendingAccepts, withPendingAccepts } from "@/lib/reels/pending-accepts";
 import type { ReelCutView } from "@/lib/reels/stores/types";
@@ -38,38 +34,12 @@ const STAGES = {
 type StageKey = keyof typeof STAGES;
 
 const TILE_ACTION: Record<string, string> = { cut_review: "Review and edit", voiceover: "Review and edit", final_review: "Review and schedule", editing: "With the editor", scheduled: "Scheduled" };
-const queueNote = (cut: ReelCutView) => {
-  const pinned = cut.clipNotes?.length ?? 0;
-  return [cut.note?.replace(/\n/g, " · "), pinned > 0 && `${pinned} clip note${pinned > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
-};
 const inFirstReview = (cut: ReelCutView) => cut.stage === "cut_review" || cut.stage === "voiceover";
 /** The tile's video: while a render is in flight, the first shot of the edit straight from the library footage (the live clips); otherwise the cut's own file. */
 const tileVideo = (cut: ReelCutView) => {
   const first = cut.rendering ? cut.pendingClips?.[0] : undefined;
   return first ? `${footageUrl(cut, first.file)}#t=${(first.in + 0.05).toFixed(2)}` : `${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`;
 };
-const modeLabel = (cut: ReelCutView) => soundLabel(cut);
-// A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
-// What a tile or dialog says under the title: seconds and voice-over for a video, the picture count for a carousel or single picture.
-const subtitle = (cut: ReelCutView) => (isPicture(cut) ? pictureSubtitle(cut) : `${secondsLabel(cut.seconds)}${versionLabel(cut)}${inFirstReview(cut) ? "" : ` · ${modeLabel(cut)}`}`);
-const versionLabel = (cut: ReelCutView) => (!cut.localOrigin && cut.version > 1 ? ` · v${cut.version}` : "");
-
-/** What the editor is working on for a cut that was accepted and handed over. */
-function editorStatus(cut: ReelCutView): string {
-  if (!cut.localOrigin) {
-    if (cut.note) return `Changes requested: ${cut.note.replace(/\n/g, " · ")}. Whoever made it sends a new version.`;
-    return cut.edits ? "Waiting for a new version with your trim." : "Waiting for a new version.";
-  }
-  const pinned = cut.clipNotes?.length ?? 0;
-  if (cut.note || pinned) return `Changes requested: ${[cut.note?.replace(/\n/g, " · "), pinned && `${pinned} clip note${pinned > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}`;
-  const todo = [
-    cut.edits && "your edit",
-    cut.recorded && "the voice-over mix and captions",
-    (cut.hook ?? "") !== (cut.hookBurned ?? "") && "the opening text",
-  ].filter(Boolean);
-  return todo.length ? `Waiting for ${todo.join(", ")}.` : "Waiting for the finished file and caption.";
-}
-
 export default function InstagramPipelinePage() {
   const params = useParams<{ stage: string }>();
   const stageKey: StageKey = params.stage in STAGES ? (params.stage as StageKey) : "cuts";
@@ -188,36 +158,7 @@ export default function InstagramPipelinePage() {
 
       <Dialog open={Boolean(openCut)} onOpenChange={(o) => { if (!o) setOpenKey(null); }}>
         <DialogContent className="max-h-[94vh] w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-4xl">
-          {openCut && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{openCut.title}</DialogTitle>
-                <DialogDescription><span title={openCut.job}>{humanizeJob(openCut.job)}</span> · {subtitle(openCut)}</DialogDescription>
-              </DialogHeader>
-              {stageKey === "claude" && (
-                <Split video={isPicture(openCut) ? <SlideViewer cut={openCut} /> : <Player cut={openCut} file={openCut.preview} />}>
-                  <Badge variant="outline" className="w-fit">Claude queue</Badge>
-                  <p className="text-sm text-muted-foreground">Claude is making these changes. The cut returns to Review and edit with a new version.</p>
-                  <p className="whitespace-pre-wrap text-sm">{queueNote(openCut) || "No note."}</p>
-                </Split>
-              )}
-              {stageKey !== "claude" && inFirstReview(openCut) && (isPicture(openCut)
-                ? <PictureReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />
-                : <ReviewAndEdit key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
-              {openCut.stage === "final_review" && (isPicture(openCut)
-                ? <PictureFinal key={keyOf(openCut)} cut={openCut} onDone={refresh} />
-                : <FinalReview key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
-              {openCut.stage === "editing" && (
-                <Split video={isPicture(openCut) ? <SlideViewer cut={openCut} /> : <Player cut={openCut} file={openCut.preview} />}>
-                  <Badge variant="outline" className="w-fit">With the editor</Badge>
-                  <p className="text-sm text-muted-foreground">{editorStatus(openCut)}</p>
-                </Split>
-              )}
-              {openCut.stage === "scheduled" && (isPicture(openCut)
-                ? <PictureScheduled key={keyOf(openCut)} cut={openCut} onDone={refresh} />
-                : <Scheduled key={keyOf(openCut)} cut={openCut} onDone={refresh} />)}
-            </>
-          )}
+          {openCut && <CutPanel cut={openCut} onDone={refresh} />}
         </DialogContent>
       </Dialog>
     </div>
