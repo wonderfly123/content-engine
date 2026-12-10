@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { CalendarRange } from "lucide-react";
 import { endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
 import { toast } from "sonner";
 import { CalendarToolbar, type CalendarView } from "@/components/calendar/calendar-toolbar";
 import { MonthView } from "@/components/calendar/month-view";
 import { WeekView } from "@/components/calendar/week-view";
 import type { CalendarPost } from "@/components/calendar/post-tile";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { getOptimalTimes, type OptimalSlot } from "@/lib/calendar/optimal-times";
@@ -117,11 +120,19 @@ export default function CalendarPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Calendar</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {loading ? "Loading…" : `${posts.length} posts in view`}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Calendar</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {loading ? "Loading…" : `${posts.length} posts in view`}
+          </p>
+        </div>
+        {/* Scheduled posts live here; posts planned but not yet scheduled live on the Plan tab in Final review. */}
+        <Button asChild variant="outline" size="sm" className="min-h-9 shrink-0">
+          <Link href="/instagram/plan">
+            <CalendarRange className="mr-1.5 h-4 w-4" aria-hidden="true" />Posting plan
+          </Link>
+        </Button>
       </div>
 
       <CalendarToolbar
