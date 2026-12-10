@@ -72,7 +72,7 @@ function CardBody({ card }: { card: PipelineCard }) {
 }
 
 function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) => void }) {
-  const cls = cn("flex w-full gap-2 rounded-lg border bg-card p-2 text-left text-xs hover:bg-accent", card.tone === "danger" && "border-destructive/50");
+  const cls = cn("flex w-full min-w-0 gap-2 rounded-lg border bg-card p-2 text-left text-xs hover:bg-accent", card.tone === "danger" && "border-destructive/50");
   // A reel cut opens in the drawer; a post (or a cut still being finished) goes to its page.
   if (card.cut && canOpen(card.cut)) {
     return (
@@ -90,7 +90,7 @@ function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) 
 
 function Column({ col, onOpen }: { col: PipelineColumn; onOpen: (ref: string) => void }) {
   return (
-    <div className="flex min-w-[220px] flex-1 flex-col gap-2">
+    <div className="flex min-w-[240px] flex-1 basis-0 flex-col gap-2">
       <Link href={col.href} className="group flex items-center justify-between text-xs text-muted-foreground hover:text-foreground">
         <span className="font-medium group-hover:underline">{col.label}</span>
         <span className="flex items-center gap-1 tabular-nums">
@@ -103,7 +103,7 @@ function Column({ col, onOpen }: { col: PipelineColumn; onOpen: (ref: string) =>
       ) : col.cards.length === 0 ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{col.hint}: nothing here.</p>
       ) : (
-        <div className="flex max-h-[calc(100vh-18rem)] min-h-24 flex-col gap-2 overflow-y-auto pr-1">
+        <div className="flex h-[max(400px,calc(100vh-13rem))] flex-col gap-2 overflow-y-auto pr-1">
           {col.cards.map((c) => <CardItem key={c.id} card={c} onOpen={onOpen} />)}
         </div>
       )}
@@ -152,7 +152,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
     return (
       <div className="flex gap-3">
         {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-24 min-w-[220px] flex-1" />
+          <Skeleton key={i} className="h-[max(400px,calc(100vh-13rem))] min-w-[240px] flex-1 basis-0" />
         ))}
       </div>
     );
@@ -160,7 +160,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   const columns = buildPipeline(cutsQ.data ?? null, postsQ.data ?? null);
   return (
     <>
-      <div className="flex gap-3 overflow-x-auto pb-1">
+      <div className="flex gap-3 overflow-x-auto pb-1 pr-1">
         {columns.map((col) => (
           <Column key={col.key} col={col} onOpen={setOpenKey} />
         ))}
