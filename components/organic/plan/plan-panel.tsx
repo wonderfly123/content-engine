@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ExternalLink, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { CaptionField, useCaptionDraft } from "@/components/reels/caption-step";
 import { CollabWith } from "@/components/reels/collab-with";
 import { isPicture, pictureSubtitle } from "@/components/reels/picture-logic";
 import { Player } from "@/components/reels/shared";
@@ -50,6 +53,15 @@ export function PlanPanel({
   const story = plan.mode === "story";
   const canCollab = canApprove && !trial && !story;
   const id = (name: string) => `plan-${name}-${cut.ref}`;
+  // The post caption, edited here too: saved on blur, then the plan refetches so "No caption" clears.
+  const qc = useQueryClient();
+  const captionDraft = useCaptionDraft(cut);
+  const caption = {
+    ...captionDraft,
+    saveQuietly: () => {
+      captionDraft.save().then(() => qc.invalidateQueries({ queryKey: ["reels"] }), (e) => toast.error((e as Error).message));
+    },
+  };
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border bg-card p-3" aria-label={`Planned post: ${cut.title}`}>
@@ -99,6 +111,13 @@ export function PlanPanel({
       )}
       {!canCollab && plan.collaborators.length > 0 && <p className="text-xs text-muted-foreground">Collab with {plan.collaborators.map((n) => `@${n}`).join(", ")}</p>}
 
+      {!story && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted-foreground">Caption</span>
+          <CaptionField draft={caption} disabled={!canEdit} />
+        </div>
+      )}
+
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("season")}>
         Season
         <select id={id("season")} value={plan.season ?? ""} disabled={!canEdit}
@@ -127,7 +146,7 @@ export function PlanPanel({
           </Button>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">The caption and cover are set in Final review.</p>
+      <p className="text-xs text-muted-foreground">The cover is set in Final review.</p>
     </section>
   );
 }
