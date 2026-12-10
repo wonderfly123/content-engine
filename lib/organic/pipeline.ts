@@ -13,6 +13,12 @@ export interface PipelineCard {
   /** The existing page that item lives on. */
   href: string;
   tone?: "default" | "warning" | "danger";
+  /** Reel cuts only: the cut itself, so the board can open it in the drawer instead of following `href`. */
+  cut?: ReelCutView;
+  /** Reel cuts only: the video's length or the picture count ("30s", "5 slides"). */
+  length?: string;
+  /** Reel cuts only: the planned posting date (YYYY-MM-DD) when the cut has a plan. */
+  plannedDate?: string;
 }
 
 export interface PipelineColumn {
@@ -98,6 +104,9 @@ function cutCard(cut: ReelCutView, href: string): PipelineCard {
     title: cut.title,
     detail: `${cut.job} · ${size(cut)}${withEditor ? " · with the editor" : ""}`,
     href,
+    cut,
+    length: size(cut),
+    ...(cut.plan?.date ? { plannedDate: cut.plan.date } : {}),
   };
 }
 
