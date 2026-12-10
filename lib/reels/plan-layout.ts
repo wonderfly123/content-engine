@@ -84,43 +84,6 @@ export function dayLanes<T extends Planned>(cuts: readonly T[]): Map<string, Rec
   return out;
 }
 
-export interface SeasonSegment {
-  season: PlanSeason;
-  /** The first day's index in `days`, and how many days it runs. */
-  start: number;
-  span: number;
-}
-
-/**
- * The season band: each day takes the season most of its posts carry (a named season beats evergreen; ties go to
- * the earliest post). A day with no posts continues the day before. Runs of one season merge into one segment.
- */
-export function seasonSegments(days: readonly PlanDay[], cuts: readonly Planned[]): SeasonSegment[] {
-  const byDay = new Map<string, PlanSeason[]>();
-  for (const c of [...cuts].sort((a, b) => a.plan.time.localeCompare(b.plan.time))) {
-    if (c.plan.season) byDay.set(c.plan.date, [...(byDay.get(c.plan.date) ?? []), c.plan.season]);
-  }
-  const pick = (list: PlanSeason[]): PlanSeason => {
-    const named = list.filter((s) => s !== "ever");
-    if (named.length === 0) return "ever";
-    const count = new Map<PlanSeason, number>();
-    for (const s of named) count.set(s, (count.get(s) ?? 0) + 1);
-    return named.reduce((best, s) => (count.get(s)! > count.get(best)! ? s : best), named[0]!);
-  };
-  const segments: SeasonSegment[] = [];
-  let current: PlanSeason | null = null;
-  days.forEach((d, i) => {
-    const list = byDay.get(d.date);
-    const season = list ? pick(list) : current;
-    if (!season) return;
-    const last = segments[segments.length - 1];
-    if (last && last.season === season && last.start + last.span === i) last.span += 1;
-    else segments.push({ season, start: i, span: 1 });
-    current = season;
-  });
-  return segments;
-}
-
 export interface PlanWeek {
   /** The week's first shown day (a Monday, or the plan's first day). */
   date: string;

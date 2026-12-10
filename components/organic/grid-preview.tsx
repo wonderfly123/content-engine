@@ -43,6 +43,7 @@ export function GridPreview({ cut, when, coverAt, mode }: { cut: ReelCutView; wh
         scheduledCount={tiles.filter((t) => t.kind === "scheduled").length}
         maxTiles={MAX_TILES}
         handle={grid?.username}
+        profile={grid?.profile ?? null}
       />
     </div>
   );

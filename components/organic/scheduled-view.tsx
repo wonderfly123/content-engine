@@ -105,6 +105,8 @@ export function ScheduledView() {
                 draftThumbs={draftThumbs}
                 liveNote={liveNote}
                 scheduledCount={tiles.filter((t) => t.kind === "scheduled").length}
+                handle={grid?.username ?? null}
+                profile={grid?.profile ?? null}
               />
             </div>
           </div>

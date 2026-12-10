@@ -13,9 +13,10 @@ import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey 
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
 import {
-  dayLanes, isPictureCut, localDay, movePlan, newPlan, nextFreeFeedDay, planDays, plannedCuts, planProblems, planWeeks, seasonSegments, unplannedCuts, type Lane, type PlanProblem,
+  dayLanes, isPictureCut, localDay, movePlan, newPlan, nextFreeFeedDay, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
 } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { FinalReviewTabs } from "../final-review-tabs";
 import { PlanGrid } from "./plan-grid";
 import { PlanPanel } from "./plan-panel";
 import { PlanTimeline } from "./plan-timeline";
@@ -94,7 +95,8 @@ export function PlanView() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
-          <h1 className="text-2xl font-semibold">Plan</h1>
+          <h1 className="text-2xl font-semibold">Final review</h1>
+          <FinalReviewTabs active="plan" planned={planned.length} />
           {planned.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{planned.length} planned · {tray.length} not planned yet</p>}
         </div>
         {canApprove && planned.length > 0 && <ScheduleAll cuts={planned} />}
@@ -113,7 +115,6 @@ export function PlanView() {
           )}
           <PlanTimeline
             days={days}
-            segments={seasonSegments(days, planned)}
             weeks={planWeeks(days, planned)}
             lanes={dayLanes(planned)}
             problemsOf={(ref) => problems.get(ref) ?? []}

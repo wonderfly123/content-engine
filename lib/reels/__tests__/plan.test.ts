@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPlan, finalReviewStart, isPlanDate, isPlanTime, planInstant } from "../plan";
+import { checkPlan, finalReviewStart, isPlanDate, isPlanTime, PLAN_SEASONS, planInstant, SEASON_LABELS } from "../plan";
 import { parsePlanFile, planFromRow, type PlanFileRow } from "../load-plan";
 
 const base = { date: "2026-12-10", time: "11:00", mode: "normal" as const, collaborators: [] };
@@ -73,5 +73,11 @@ describe("finalReviewStart", () => {
     expect(finalReviewStart({ choicesSavedAt: "x" }, later).where).toBe("normal");
     expect(finalReviewStart({ placement: "story" }, later).where).toBe("story");
     expect(finalReviewStart({ trial: "auto", collaborators: ["b"] }, later)).toMatchObject({ where: "trial-manual", autoGraduate: true, collaborators: ["b"] });
+  });
+});
+
+describe("SEASON_LABELS", () => {
+  it("names every tag for the tile and legend", () => {
+    expect(PLAN_SEASONS.map((s) => SEASON_LABELS[s])).toEqual(["Christmas", "Fall throwback", "Winter", "Evergreen"]);
   });
 });
