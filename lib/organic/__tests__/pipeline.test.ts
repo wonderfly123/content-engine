@@ -18,14 +18,13 @@ describe("buildPipeline", () => {
       ["claude", 0, "/instagram/claude"],
       ["review", 2, "/instagram/cuts"],
       ["final", 2, "/instagram/final"],
-      ["plan", 0, "/instagram/plan"],
       ["scheduled", 2, "/instagram/scheduled"],
       ["published", 1, "/calendar"],
     ]);
     expect(cols[1]!.cards.every((c) => c.href === "/instagram/cuts")).toBe(true);
-    expect(cols[4]!.cards[0]!.href).toBe("/instagram/scheduled?post=q");
-    expect(cols[4]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
-    expect(cols[5]!.cards[0]!.href).toBe("/analytics/post/d");
+    expect(cols[3]!.cards[0]!.href).toBe("/instagram/scheduled?post=q");
+    expect(cols[3]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
+    expect(cols[4]!.cards[0]!.href).toBe("/analytics/post/d");
   });
 
   it("puts a sent-back cut in the Claude queue, and back in Review once the changes are cleared", () => {
@@ -39,17 +38,28 @@ describe("buildPipeline", () => {
     expect(cleared[0]!.cards).toHaveLength(0);
   });
 
-  it("lists planned Final review cuts in Plan, soonest first", () => {
+  it("has no Plan column and counts planned Final review cuts on Final review", () => {
     const plan = (date: string) => ({ date, time: "11:00", mode: "normal" as const, collaborators: [] });
     const cols = buildPipeline([cut({ id: "1", stage: "final_review", plan: plan("2027-01-02") }), cut({ id: "2", stage: "final_review", plan: plan("2026-12-10") }), cut({ id: "3", stage: "final_review" }), cut({ id: "4", stage: "scheduled", plan: plan("2026-12-11") })], []);
-    const planCol = cols.find((c) => c.key === "plan")!;
-    expect(planCol.cards.map((c) => c.id)).toEqual(["job1/2", "job1/1"]);
-    expect(planCol.cards[0]).toMatchObject({ href: "/instagram/plan", detail: expect.stringContaining("11:00") });
+    expect(cols.some((c) => (c.key as string) === "plan")).toBe(false);
+    const final = cols.find((c) => c.key === "final")!;
+    expect(final.cards).toHaveLength(3);
+    expect(final.planned).toBe(2);
+  });
+
+  it("lists every card (no cap) and carries the cut, its length and planned date for the board", () => {
+    const many = Array.from({ length: 12 }, (_, i) => cut({ id: String(i), stage: "final_review", seconds: 30, plan: i === 0 ? { date: "2026-12-20", time: "11:00", mode: "normal" as const, collaborators: [] } : undefined }));
+    const final = buildPipeline(many, []).find((c) => c.key === "final")!;
+    expect(final.cards).toHaveLength(12);
+    expect(final.cards[0]!.cut).toBe(many[0]);
+    expect(final.cards[0]).toMatchObject({ length: "30s", plannedDate: "2026-12-20" });
+    expect(final.cards[1]!.plannedDate).toBeUndefined();
+    expect(buildPipeline([], [post({})])[3]!.cards[0]!.cut).toBeUndefined();
   });
 
   it("marks a source as unavailable instead of showing it as empty", () => {
     const cols = buildPipeline(null, []);
-    expect(cols.map((c) => c.available)).toEqual([false, false, false, false, true, true]);
+    expect(cols.map((c) => c.available)).toEqual([false, false, false, true, true]);
     expect(cols.every((c) => c.cards.length === 0)).toBe(true);
   });
 });

@@ -1,9 +1,12 @@
 "use client";
 
 import { format } from "date-fns";
+import { useQuery } from "@tanstack/react-query";
 import { ProfileGrid } from "@/components/organic/profile-grid";
 import { Input } from "@/components/ui/input";
 import { gridAsOf, refOfPlanId, type LiveTile, type ScheduledItem } from "@/lib/instagram/grid";
+import { gridQueryOptions } from "@/lib/instagram/grid-client";
+import { useBrandStore } from "@/lib/stores/brand-store";
 import { addDays, daysBetween, type PlanDay } from "@/lib/reels/plan-layout";
 
 const MAX_TILES = 18;
@@ -27,6 +30,10 @@ export function PlanGrid({
   selectedRef: string | null;
   onSelect: (ref: string) => void;
 }) {
+  // The profile header comes from the same cached grid query the Plan page already runs (no extra request).
+  const brand = useBrandStore((s) => s.active);
+  const brandId = typeof brand?.id === "string" && /^[0-9a-f-]{36}$/i.test(brand.id) ? brand.id : undefined;
+  const profile = useQuery(gridQueryOptions(brandId)).data?.profile ?? null;
   const end = new Date(`${asOf}T23:59:59`);
   const tiles = gridAsOf(scheduled, planned, live, Number.isNaN(end.getTime()) ? new Date() : end);
   const first = days[0]?.date;
@@ -63,7 +70,8 @@ export function PlanGrid({
         scheduledCount={tiles.filter((t) => t.kind === "scheduled").length}
         maxTiles={MAX_TILES}
         handle={handle}
-        legend="Outlined = planned or scheduled, not posted yet"
+        profile={profile}
+        legend="Dated tiles = planned or scheduled, not posted yet"
       />
     </section>
   );

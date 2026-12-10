@@ -2,11 +2,13 @@
  * Browser fetchers and query keys for the Instagram profile grid, shared by the Scheduled page and the grid preview
  * in Final review so both read the same react-query cache.
  */
-import type { LiveTile, ScheduledPost } from "@/lib/instagram/grid";
+import type { IgProfile, LiveTile, ScheduledPost } from "@/lib/instagram/grid";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 export interface GridData {
   username: string | null;
+  /** The profile header (picture, names, bio, counts); null when Instagram isn't connected or it couldn't be read. */
+  profile?: IgProfile | null;
   live: LiveTile[];
   liveError: string | null;
   draftThumbs: Record<string, string>;

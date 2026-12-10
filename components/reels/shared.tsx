@@ -33,10 +33,13 @@ export const patch = (cut: ReelCutView, body: Record<string, unknown>) =>
 /** Video on the left, everything else on the right; stacks on a narrow screen. */
 export function Split({ video, children }: { video: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="grid gap-6 md:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
-      {/* The video stays in view while the right side scrolls, so a clip picked further down can still be watched. */}
-      <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-0 md:self-start">{video}</div>
-      <div className="flex min-w-0 flex-col gap-3">{children}</div>
+    // Two columns by the width of the space it sits in (the dialog or the board's drawer), not the screen's.
+    <div className="@container">
+      <div className="grid gap-6 @[43rem]:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
+        {/* The video stays in view while the right side scrolls, so a clip picked further down can still be watched. */}
+        <div className="flex min-w-0 flex-col gap-3 @[43rem]:sticky @[43rem]:top-0 @[43rem]:self-start">{video}</div>
+        <div className="flex min-w-0 flex-col gap-3">{children}</div>
+      </div>
     </div>
   );
 }

@@ -13,15 +13,23 @@ export interface PipelineCard {
   /** The existing page that item lives on. */
   href: string;
   tone?: "default" | "warning" | "danger";
+  /** Reel cuts only: the cut itself, so the board can open it in the drawer instead of following `href`. */
+  cut?: ReelCutView;
+  /** Reel cuts only: the video's length or the picture count ("30s", "5 slides"). */
+  length?: string;
+  /** Reel cuts only: the planned posting date (YYYY-MM-DD) when the cut has a plan. */
+  plannedDate?: string;
 }
 
 export interface PipelineColumn {
-  key: "review" | "claude" | "final" | "plan" | "scheduled" | "published";
+  key: "review" | "claude" | "final" | "scheduled" | "published";
   label: string;
   hint: string;
   /** The existing page the column header links to. */
   href: string;
   cards: PipelineCard[];
+  /** Final review only: how many of its cuts already have a plan (the Plan tab on that page). */
+  planned?: number;
   /** False when the data behind the column could not be read (for example reels on a machine without the review files). */
   available: boolean;
 }
@@ -96,16 +104,16 @@ function cutCard(cut: ReelCutView, href: string): PipelineCard {
     title: cut.title,
     detail: `${cut.job} · ${size(cut)}${withEditor ? " · with the editor" : ""}`,
     href,
+    cut,
+    length: size(cut),
+    ...(cut.plan?.date ? { plannedDate: cut.plan.date } : {}),
   };
 }
-
-/** "Dec 10" for a plan's YYYY-MM-DD (read as a calendar day, not a moment). */
-const planDay = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** A cut the reviewer sent back from the first review: it is in Claude's queue until the changes are made. */
 const isSentBack = (c: ReelCutView) => (c.stage === "cut_review" || c.stage === "voiceover") && Boolean(c.changesRequested);
 
-/** Reels in the Claude queue, "Review and edit", "Final review" and "Plan" (the data behind /instagram/cuts, /instagram/final and /instagram/plan). */
+/** Reels in the Claude queue, "Review and edit" and "Final review" (the data behind /instagram/cuts and /instagram/final; plans live on the Final review page's Plan tab). */
 export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
   const available = cuts !== null;
   const all = cuts ?? [];
@@ -133,18 +141,8 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       hint: "Finished posts to approve",
       href: "/instagram/final",
       available,
+      planned: all.filter((c) => c.stage === "final_review" && c.plan).length,
       cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).map((c) => cutCard(c, "/instagram/final")),
-    },
-    {
-      key: "plan",
-      label: "Plan",
-      hint: "Planned dates, not scheduled yet",
-      href: "/instagram/plan",
-      available,
-      cards: all
-        .filter((c) => c.stage === "final_review" && c.plan)
-        .sort((a, b) => `${a.plan!.date} ${a.plan!.time}`.localeCompare(`${b.plan!.date} ${b.plan!.time}`))
-        .map((c) => ({ ...cutCard(c, "/instagram/plan"), detail: `${planDay(c.plan!.date)}, ${c.plan!.time} · ${c.job}` })),
     },
   ];
 }
@@ -187,7 +185,7 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
   ];
 }
 
-/** The six columns in pipeline order: Claude queue, Review and edit, Final review, Plan, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
+/** The five columns in pipeline order: Claude queue, Review and edit, Final review, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
 export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null): PipelineColumn[] {
   return [...reelColumns(cuts), ...postColumns(posts)];
 }
