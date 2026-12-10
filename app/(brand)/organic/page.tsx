@@ -16,22 +16,20 @@ export default function OrganicSocialPage() {
   const brandId = typeof brand?.id === "string" && /^[0-9a-f-]{36}$/i.test(brand.id) ? brand.id : undefined;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-3">
-          <h2 className="text-2xl font-semibold tracking-tight">Organic social</h2>
-          <Tabs value="meta">
-            <TabsList aria-label="Platform">
-              <TabsTrigger value="meta">Meta</TabsTrigger>
-              <TabsTrigger value="tiktok" disabled className="gap-1.5">
-                TikTok
-                <span className="text-xs font-normal text-muted-foreground">soon</span>
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
+    <div className="space-y-3 px-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 className="text-xl font-semibold tracking-tight">Organic social</h2>
+        <Tabs value="meta">
+          <TabsList aria-label="Platform">
+            <TabsTrigger value="meta">Meta</TabsTrigger>
+            <TabsTrigger value="tiktok" disabled className="gap-1.5">
+              TikTok
+              <span className="text-xs font-normal text-muted-foreground">soon</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
         {chatsOn && (
-          <Button asChild>
+          <Button asChild className="ml-auto">
             <Link href="/chats">
               <MessagesSquare className="mr-2 h-4 w-4" aria-hidden="true" />
               New video in Chats
@@ -57,9 +55,8 @@ export default function OrganicSocialPage() {
         </Card>
       ) : (
         <>
-          <LightMetrics brandId={brandId} />
-          <section aria-label="Content pipeline" className="space-y-3 rounded-lg border bg-card p-4">
-            <h3 className="text-sm font-semibold">{brand.name} organic pipeline</h3>
+          <LightMetrics brandId={brandId} compact />
+          <section aria-label={`${brand.name} organic pipeline`} className="rounded-lg border bg-card p-2">
             <PipelineBoard brandId={brandId} brandSlug={brand.slug} />
           </section>
         </>

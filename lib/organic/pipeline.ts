@@ -118,6 +118,11 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
   const available = cuts !== null;
   const all = cuts ?? [];
   const byJob = (a: ReelCutView, b: ReelCutView) => a.job.localeCompare(b.job);
+  // Planned cuts first by date then time; unplanned after, keeping their current (job) order (sort is stable).
+  const byPlan = (a: ReelCutView, b: ReelCutView) => {
+    if (!a.plan?.date || !b.plan?.date) return a.plan?.date ? -1 : b.plan?.date ? 1 : 0;
+    return a.plan.date.localeCompare(b.plan.date) || (a.plan.time ?? "").localeCompare(b.plan.time ?? "");
+  };
   return [
     {
       key: "claude",
@@ -142,7 +147,7 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       href: "/instagram/final",
       available,
       planned: all.filter((c) => c.stage === "final_review" && c.plan).length,
-      cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).map((c) => cutCard(c, "/instagram/final")),
+      cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).sort(byPlan).map((c) => cutCard(c, "/instagram/final")),
     },
   ];
 }

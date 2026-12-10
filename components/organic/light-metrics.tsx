@@ -16,13 +16,43 @@ async function fetchTopline(brandId: string): Promise<ToplineMetrics | null> {
 }
 
 /** A small row of topline numbers (last 30 days) from the same source as /analytics. */
-export function LightMetrics({ brandId }: { brandId: string }) {
+export function LightMetrics({ brandId, compact = false }: { brandId: string; compact?: boolean }) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ["organic-topline", brandId],
     queryFn: () => fetchTopline(brandId),
     retry: 1,
   });
   const metrics = lightMetrics(data);
+
+  if (compact) {
+    return (
+      <section aria-label="Organic metrics" className="flex items-center gap-4 overflow-x-auto rounded-lg border bg-card px-3 py-2">
+        {isLoading ? (
+          Array.from({ length: 7 }).map((_, i) => (
+            <div key={i} className="min-w-[96px] flex-1">
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="mt-1 h-5 w-12" />
+            </div>
+          ))
+        ) : metrics.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {isError ? "Couldn't load the numbers." : "No numbers yet. They appear once this brand's Instagram or Facebook is connected and has posts."}
+          </p>
+        ) : (
+          metrics.map((m) => (
+            <div key={m.label} className="min-w-[96px] flex-1" title={m.note}>
+              <div className="whitespace-nowrap text-[11px] text-muted-foreground">{m.label}</div>
+              <div className="text-lg font-semibold leading-tight tabular-nums">{m.value}</div>
+              {m.note && <div className="whitespace-nowrap text-[10px] text-muted-foreground">{m.note}</div>}
+            </div>
+          ))
+        )}
+        <Link href="/analytics" className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground hover:text-foreground hover:underline">
+          See all analytics <ArrowRight className="h-3 w-3" aria-hidden="true" />
+        </Link>
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Organic metrics" className="space-y-3">

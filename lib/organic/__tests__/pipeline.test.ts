@@ -47,6 +47,19 @@ describe("buildPipeline", () => {
     expect(final.planned).toBe(2);
   });
 
+  it("sorts Final review by planned date then time, unplanned after in their current order", () => {
+    const plan = (date: string, time: string) => ({ date, time, mode: "normal" as const, collaborators: [] });
+    const cols = buildPipeline([
+      cut({ id: "a", job: "j1", stage: "final_review" }),
+      cut({ id: "b", job: "j2", stage: "final_review", plan: plan("2027-01-05", "09:00") }),
+      cut({ id: "c", job: "j3", stage: "final_review", plan: plan("2027-01-04", "18:00") }),
+      cut({ id: "d", job: "j4", stage: "final_review", plan: plan("2027-01-04", "09:00") }),
+      cut({ id: "e", job: "j5", stage: "final_review" }),
+    ], []);
+    const ids = cols.find((c) => c.key === "final")!.cards.map((c) => c.cut!.id);
+    expect(ids).toEqual(["d", "c", "b", "a", "e"]);
+  });
+
   it("lists every card (no cap) and carries the cut, its length and planned date for the board", () => {
     const many = Array.from({ length: 12 }, (_, i) => cut({ id: String(i), stage: "final_review", seconds: 30, plan: i === 0 ? { date: "2026-12-20", time: "11:00", mode: "normal" as const, collaborators: [] } : undefined }));
     const final = buildPipeline(many, []).find((c) => c.key === "final")!;
