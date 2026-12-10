@@ -5,6 +5,7 @@ import { AlertTriangle, Clapperboard, Grid3x3, Images, CircleDot, FlaskConical }
 import { isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
 import { mediaUrl } from "@/components/reels/shared";
 import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { SEASON_LABELS, type PlanSeason } from "@/lib/reels/plan";
 import { hasBlocker, type PlaceMark, type PlanProblem } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
@@ -74,6 +75,9 @@ export function PlanTile({
   const blocked = hasBlocker(problems);
   const said = [cut.title, time, label, ...(season ? [SEASON_LABELS[season]] : []), ...problems.map((p) => p.text)].join(". ");
   return (
+    <TooltipProvider delayDuration={250} skipDelayDuration={150}>
+    <Tooltip>
+    <TooltipTrigger asChild>
     <button
       type="button"
       draggable={draggable}
@@ -82,7 +86,6 @@ export function PlanTile({
       onClick={onSelect}
       aria-pressed={selected}
       aria-label={said}
-      title={said}
       className={cn(
         "relative block aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-md bg-muted",
         LIFT,
@@ -102,5 +105,33 @@ export function PlanTile({
         </span>
       )}
     </button>
+    </TooltipTrigger>
+    <TooltipContent side="bottom" sideOffset={6} className="max-w-60 px-3 py-2 text-left">
+      <div className="text-[13px] font-semibold leading-snug">{cut.title}</div>
+      <div className="mt-1 flex items-center gap-1.5 text-[11px] opacity-80">
+        <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="tabular-nums">{time}</span>
+        <span aria-hidden="true">·</span>
+        <span>{label}</span>
+      </div>
+      {season && (
+        <div className="mt-1 flex items-center gap-1.5 text-[11px] opacity-80">
+          <span className={cn("h-2 w-2 shrink-0 rounded-full", SEASON_COLORS[season])} aria-hidden="true" />
+          {SEASON_LABELS[season]}
+        </div>
+      )}
+      {problems.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 border-t border-background/20 pt-1.5 text-[11px]">
+          {problems.map((p) => (
+            <li key={p.code} className="flex items-center gap-1.5">
+              <AlertTriangle className={cn("h-3 w-3 shrink-0", p.blocker ? "text-red-500" : "text-amber-500")} aria-hidden="true" />
+              {p.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </TooltipContent>
+    </Tooltip>
+    </TooltipProvider>
   );
 }
