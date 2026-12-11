@@ -12,6 +12,7 @@ import { CaptionField, useCaptionDraft } from "@/components/reels/caption-step";
 import { CollabWith } from "@/components/reels/collab-with";
 import { TagPeople } from "@/components/reels/tag-people";
 import { isPicture, pictureSubtitle } from "@/components/reels/picture-logic";
+import { PostSummary, PostTabs } from "@/components/reels/post-tabs";
 import { Player } from "@/components/reels/shared";
 import { SlideViewer } from "@/components/reels/slide-viewer";
 import { useCollabField } from "@/components/reels/use-collab";
@@ -19,6 +20,7 @@ import { WhereItGoes, type Where } from "@/components/reels/where-it-goes";
 import { cn } from "@/lib/utils";
 import { isPlanDate, isPlanTime, isTrialMode, MAX_PLAN_NOTE, PLAN_SEASONS, SEASON_LABELS, type CutPlan, type PlanSeason } from "@/lib/reels/plan";
 import type { PlanProblem, Planned } from "@/lib/reels/plan-layout";
+import { summaryLine, whereLabel, type PostTab } from "@/lib/reels/post-summary";
 import type { ReelMode } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
@@ -69,26 +71,11 @@ export function PlanPanel({
     },
   };
 
-  return (
-    <section className="flex flex-col gap-3 rounded-lg border bg-card p-3" aria-label={`Planned post: ${cut.title}`}>
-      <div className="mx-auto w-full max-w-[15rem]">
-        {picture ? <SlideViewer cut={cut} /> : <Player cut={cut} file={cut.final ?? cut.preview} />}
-      </div>
-      <div>
-        <h2 className="break-words text-sm font-semibold">{cut.title}</h2>
-        {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · on the grid</p>}
-      </div>
+  const [tab, setTab] = useState<PostTab>("post");
+  const codes = new Set(problems.map((p) => p.code));
 
-      {problems.length > 0 && (
-        <ul className="flex flex-col gap-1 text-xs" aria-label="Problems">
-          {problems.map((p) => (
-            <li key={p.code} className={cn("rounded-md px-2 py-1", p.blocker ? "bg-destructive/10 text-destructive" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
-              {p.text}{p.blocker ? ". Schedule all skips it until this is fixed." : "."}
-            </li>
-          ))}
-        </ul>
-      )}
-
+  const postTab = (
+    <>
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("date")}>
           Date
@@ -111,25 +98,6 @@ export function PlanPanel({
         />
       )}
 
-      {canCollab && (
-        <CollabWith id={id("collab")} cutRef={cut.ref} names={collab.names} suggestions={collab.suggestions}
-          onChange={(names) => { collab.setNames(names); save({ collaborators: names }); }} />
-      )}
-      {!canCollab && plan.collaborators.length > 0 && <p className="text-xs text-muted-foreground">Collab with {plan.collaborators.map((n) => `@${n}`).join(", ")}</p>}
-
-      {canTag && (
-        <TagPeople id={id("tags")} cutRef={cut.ref} names={tagNames} suggestions={collab.suggestions}
-          onChange={(names) => { setTagNames(names); save({ userTags: names.length > 0 ? names : undefined }); }} />
-      )}
-      {!canTag && !story && tags.length > 0 && <p className="text-xs text-muted-foreground">Tagged {tags.map((n) => `@${n}`).join(", ")}</p>}
-
-      {!story && (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-muted-foreground">Caption</span>
-          <CaptionField draft={caption} disabled={!canEdit} />
-        </div>
-      )}
-
       <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("season")}>
         Season
         <select id={id("season")} value={plan.season ?? ""} disabled={!canEdit}
@@ -145,20 +113,74 @@ export function PlanPanel({
         <Textarea id={id("note")} value={note} rows={2} maxLength={MAX_PLAN_NOTE} disabled={!canEdit} placeholder="Why it goes here"
           onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note.trim() !== (plan.note ?? "")) save({ note: note.trim() || undefined }); }} />
       </label>
+    </>
+  );
 
-      <div className="flex flex-wrap gap-2 border-t pt-3">
-        <Button asChild variant="outline" size="sm" className="min-h-9">
-          <Link href={`/instagram/final?brand=${encodeURIComponent(slug)}&cut=${encodeURIComponent(cut.ref)}`}>
-            <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Open in Final review
-          </Link>
-        </Button>
-        {canEdit && (
-          <Button variant="outline" size="sm" className="min-h-9" onClick={onRemove}>
-            <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Remove from plan
-          </Button>
-        )}
+  const captionTab = !story && (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-muted-foreground">Caption</span>
+      <CaptionField draft={caption} disabled={!canEdit} rows={10} />
+    </div>
+  );
+
+  const peopleTab = !story && (
+    <>
+      {canCollab && (
+        <CollabWith id={id("collab")} cutRef={cut.ref} names={collab.names} suggestions={collab.suggestions}
+          onChange={(names) => { collab.setNames(names); save({ collaborators: names }); }} />
+      )}
+      {!canCollab && plan.collaborators.length > 0 && <p className="text-xs text-muted-foreground">Collab with {plan.collaborators.map((n) => `@${n}`).join(", ")}</p>}
+      {canTag && (
+        <TagPeople id={id("tags")} cutRef={cut.ref} names={tagNames} suggestions={collab.suggestions}
+          onChange={(names) => { setTagNames(names); save({ userTags: names.length > 0 ? names : undefined }); }} />
+      )}
+      {!canTag && tags.length > 0 && <p className="text-xs text-muted-foreground">Tagged {tags.map((n) => `@${n}`).join(", ")}</p>}
+      {!canCollab && !canTag && plan.collaborators.length === 0 && tags.length === 0 && <p className="text-xs text-muted-foreground">No collaborators or people tagged.</p>}
+    </>
+  );
+
+  const where = picture ? (cut.kind === "image" ? "Single picture" : "Carousel") : whereLabel(plan.mode);
+  const line = summaryLine({ when: `${date}T${time}`, where, collabs: plan.collaborators.length, tags: tags.length });
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border bg-card p-3" aria-label={`Planned post: ${cut.title}`}>
+      <div className="mx-auto w-full max-w-[15rem]">
+        {picture ? <SlideViewer cut={cut} /> : <Player cut={cut} file={cut.final ?? cut.preview} />}
       </div>
-      <p className="text-xs text-muted-foreground">The cover is set in Final review.</p>
+      <div>
+        <h2 className="break-words text-sm font-semibold">{cut.title}</h2>
+        {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · on the grid</p>}
+        {!picture && !story && <p className="text-xs text-muted-foreground">The cover is set in Final review.</p>}
+      </div>
+
+      {problems.length > 0 && (
+        <ul className="flex flex-col gap-1 text-xs" aria-label="Problems">
+          {problems.map((p) => (
+            <li key={p.code} className={cn("rounded-md px-2 py-1", p.blocker ? "bg-destructive/10 text-destructive" : "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200")}>
+              {p.text}{p.blocker ? ". Schedule all skips it until this is fixed." : "."}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab}
+        problems={{ post: codes.has("past") || codes.has("same-day"), caption: codes.has("no-caption"), people: codes.has("trial-collabs") }} />
+
+      <div className="flex flex-col gap-2 border-t pt-3">
+        <PostSummary line={line} />
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm" className="min-h-9">
+            <Link href={`/instagram/final?brand=${encodeURIComponent(slug)}&cut=${encodeURIComponent(cut.ref)}`}>
+              <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Open in Final review
+            </Link>
+          </Button>
+          {canEdit && (
+            <Button variant="outline" size="sm" className="min-h-9" onClick={onRemove}>
+              <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Remove from plan
+            </Button>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

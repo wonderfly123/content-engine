@@ -16,7 +16,6 @@ export function TagPeople(props: AccountPickerProps) {
       listLabel="People tagged"
       max={MAX_USER_TAGS}
       tooMany={`Instagram allows up to ${MAX_USER_TAGS} people tagged on a post.`}
-      help="People tagged in the post. They get a notification; it doesn't post to their profile. Private accounts can't be tagged."
       markUnchecked
     />
   );
