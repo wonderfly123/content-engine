@@ -57,13 +57,13 @@ export interface PlanDay {
 }
 
 /**
- * Every day from the first planned date to the last, plus `after` more days to drop onto. With nothing planned:
+ * Every day from today (or the first planned date, if earlier) to the last, plus `after` more days to drop onto. With nothing planned:
  * `emptyDays` days from tomorrow (none by default).
  */
 export function planDays(cuts: readonly Planned[], today: string, { after = 0, emptyDays = 0 }: { after?: number; emptyDays?: number } = {}): PlanDay[] {
   const dates = cuts.map((c) => c.plan.date).sort();
   if (dates.length === 0 && emptyDays === 0) return [];
-  const first = dates[0] ?? addDays(today, 1);
+  const first = dates.length ? (dates[0]! < today ? dates[0]! : today) : addDays(today, 1);
   const count = dates.length ? daysBetween(first, dates[dates.length - 1]!) + 1 + after : emptyDays;
   return Array.from({ length: count }, (_, i) => {
     const date = addDays(first, i);
