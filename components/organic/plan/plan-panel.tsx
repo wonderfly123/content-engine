@@ -18,7 +18,7 @@ import { SlideViewer } from "@/components/reels/slide-viewer";
 import { useCollabField } from "@/components/reels/use-collab";
 import { WhereItGoes, type Where } from "@/components/reels/where-it-goes";
 import { cn } from "@/lib/utils";
-import { isPlanDate, isPlanTime, isTrialMode, MAX_PLAN_NOTE, PLAN_SEASONS, SEASON_LABELS, type CutPlan, type PlanSeason } from "@/lib/reels/plan";
+import { isPlanDate, isPlanTime, isTrialMode, type CutPlan } from "@/lib/reels/plan";
 import type { PlanProblem, Planned } from "@/lib/reels/plan-layout";
 import { summaryLine, whereLabel, type PostTab } from "@/lib/reels/post-summary";
 import type { ReelMode } from "@/lib/reels/placement";
@@ -28,7 +28,7 @@ const whereOf = (mode: ReelMode): Where => (mode === "trial-auto" ? "trial-manua
 
 /**
  * The selected planned post: its video (or the carousel), date and time, where it goes, collaborators, the plan's
- * note and season, what is wrong with it, a link to Final review and Remove from plan. Every change saves at once.
+ * what is wrong with it, a link to Final review and Remove from plan. Every change saves at once.
  */
 export function PlanPanel({
   cut, problems, slug, canEdit, canApprove, onSave, onRemove,
@@ -45,7 +45,6 @@ export function PlanPanel({
   const picture = isPicture(cut);
   const [date, setDate] = useState(plan.date);
   const [time, setTime] = useState(plan.time);
-  const [note, setNote] = useState(plan.note ?? "");
   // A drag on the timeline moves the post while this is open: the fields follow.
   useEffect(() => setDate(plan.date), [plan.date]);
   useEffect(() => setTime(plan.time), [plan.time]);
@@ -98,21 +97,7 @@ export function PlanPanel({
         />
       )}
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("season")}>
-        Season
-        <select id={id("season")} value={plan.season ?? ""} disabled={!canEdit}
-          onChange={(e) => save({ season: (e.target.value || undefined) as PlanSeason | undefined })}
-          className="min-h-10 rounded-md border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <option value="">None</option>
-          {PLAN_SEASONS.map((s) => <option key={s} value={s}>{SEASON_LABELS[s]}</option>)}
-        </select>
-      </label>
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground" htmlFor={id("note")}>
-        Plan note
-        <Textarea id={id("note")} value={note} rows={2} maxLength={MAX_PLAN_NOTE} disabled={!canEdit} placeholder="Why it goes here"
-          onChange={(e) => setNote(e.target.value)} onBlur={() => { if (note.trim() !== (plan.note ?? "")) save({ note: note.trim() || undefined }); }} />
-      </label>
     </>
   );
 

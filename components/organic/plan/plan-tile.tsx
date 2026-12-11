@@ -6,7 +6,6 @@ import { coverPhotoUrl, isPicture, slideUrl, THUMB_NAME } from "@/components/ree
 import { mediaUrl } from "@/components/reels/shared";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { SEASON_LABELS, type PlanSeason } from "@/lib/reels/plan";
 import { hasBlocker, type PlaceMark, type PlanProblem } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
@@ -14,12 +13,6 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 export const LIFT =
   "transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_0_0_2px_rgb(251_146_60),0_10px_28px_-6px_rgb(249_115_22_/_0.55)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(251_146_60)] motion-reduce:transition-none motion-reduce:hover:translate-y-0";
 
-export const SEASON_COLORS: Record<PlanSeason, string> = {
-  xmas: "bg-red-500",
-  fall: "bg-orange-500",
-  winter: "bg-sky-500",
-  ever: "bg-emerald-500",
-};
 
 const MARKS: Record<PlaceMark, { icon: typeof Grid3x3; label: string }> = {
   grid: { icon: Grid3x3, label: "Reels and grid" },
@@ -62,13 +55,12 @@ export function LazyCover({ cut }: { cut: ReelCutView }) {
 
 /** One planned post on the timeline: its cover, where it goes, and a mark when something is wrong. Drag it to another day. */
 export function PlanTile({
-  cut, mark, time, season, problems, selected, draggable, onSelect, onDragStart, onDragEnd,
+  cut, mark, time, problems, selected, draggable, onSelect, onDragStart, onDragEnd,
 }: {
   cut: ReelCutView;
   mark: PlaceMark;
   time: string;
   /** The post's tag: shown as a thin bar along the tile's bottom edge. */
-  season?: PlanSeason;
   problems: PlanProblem[];
   selected: boolean;
   draggable: boolean;
@@ -78,7 +70,7 @@ export function PlanTile({
 }) {
   const { icon: Icon, label } = MARKS[mark];
   const blocked = hasBlocker(problems);
-  const said = [cut.title, time, label, ...(season ? [SEASON_LABELS[season]] : []), ...problems.map((p) => p.text)].join(". ");
+  const said = [cut.title, time, label, ...problems.map((p) => p.text)].join(". ");
   return (
     <TooltipProvider delayDuration={250} skipDelayDuration={150}>
     <Tooltip>
@@ -103,7 +95,6 @@ export function PlanTile({
         <span className="tabular-nums">{time}</span>
         <Icon className="h-3 w-3" aria-hidden="true" />
       </span>
-      {season && <span className={cn("absolute inset-x-0 bottom-0 h-[3px]", SEASON_COLORS[season])} aria-hidden="true" />}
       {problems.length > 0 && (
         <span className={cn("absolute right-0.5 top-0.5 rounded-full p-0.5", blocked ? "bg-destructive text-white" : "bg-amber-400 text-black")} aria-hidden="true">
           <AlertTriangle className="h-2.5 w-2.5" />
@@ -119,12 +110,6 @@ export function PlanTile({
         <span aria-hidden="true">·</span>
         <span>{label}</span>
       </div>
-      {season && (
-        <div className="mt-1 flex items-center gap-1.5 text-[11px] opacity-80">
-          <span className={cn("h-2 w-2 shrink-0 rounded-full", SEASON_COLORS[season])} aria-hidden="true" />
-          {SEASON_LABELS[season]}
-        </div>
-      )}
       {problems.length > 0 && (
         <ul className="mt-1.5 space-y-0.5 border-t border-background/20 pt-1.5 text-[11px]">
           {problems.map((p) => (

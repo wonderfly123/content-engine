@@ -57,7 +57,7 @@ const patchSchema = z.object({
     .optional(),
   // A library photo as the cover (save_cover_photo): its asset id, or null for the frame cover again. Checked in patchCut.
   coverAssetId: z.string().uuid().nullable().optional(),
-  // The posting plan (set_plan): date, time, where it goes, collaborators, people tagged, season and a note; null clears it.
+  // The posting plan (set_plan): date, time, where it goes, collaborators, people tagged; null clears it.
   plan: planInputSchema.nullable().optional(),
 });
 
