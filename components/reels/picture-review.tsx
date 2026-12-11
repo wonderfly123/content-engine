@@ -14,10 +14,12 @@ import { RequestedChanges } from "./clip-notes";
 import { clearAccepting, markAccepting } from "@/lib/reels/pending-accepts";
 import { pictureAcceptForm } from "./picture-logic";
 import { SlidePicturesPanel } from "./slide-pictures-panel";
+import { SlideFramePanel } from "./slide-frame-panel";
 import { SlideTextOverlay, SlideTextPanel } from "./slide-text-panel";
 import { SlideViewer } from "./slide-viewer";
 import { useTextBoxSelection } from "./text-box";
 import { useSlidePictures } from "./use-slide-pictures";
+import { useSlideFrame } from "./use-slide-frame";
 import { useSlideText } from "./use-slide-text";
 import { useSlideReorder } from "./use-slide-reorder";
 import { Split, cutIds, patch, send } from "./shared";
@@ -39,6 +41,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const [note, setNote] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const text = useSlideText(cut);
+  const frame = useSlideFrame(cut);
   const boxes = useTextBoxSelection();
   const [current, setCurrent] = useState(cut.slides[0] ?? "");
   const onCurrent = useCallback((file: string) => setCurrent(file), []);
@@ -48,6 +51,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     mutationFn: async () => {
       await caption.save();
       await text.flush();
+      await frame.flush();
       await pictures.flush();
       const res = await fetch("/api/reels/accept", { method: "POST", body: pictureAcceptForm(cut) });
       const body = (await res.json().catch(() => ({}))) as { cut?: ReelCutView; error?: string };
@@ -57,7 +61,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     // Optimistic, as for a video: the cut leaves Review and edit the moment Accept is pressed; on failure it comes back.
     onMutate: () => markAccepting(cut.ref),
     onSuccess: (saved) => {
-      toast.success(saved?.rendering ? "Accepted. The text is going on your pictures. The cut moves to Final review when they are ready." : "Accepted. You'll see it again in Final review.");
+      toast.success(saved?.rendering ? "Accepted. The text and zoom are going on your pictures. The cut moves to Final review when they are ready." : "Accepted. You'll see it again in Final review.");
     },
     onError: (e) => toast.error(`${cut.title} was not accepted: ${(e as Error).message} It is back in Review and edit.`),
     onSettled: async () => {
@@ -86,13 +90,14 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
   const blocked = caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : adding ? "New pictures are still being added. Accept when they are ready." : null;
 
   return (
-    <Split video={<SlideViewer cut={cut} onReorder={rendering ? undefined : reorder} clean onCurrent={onCurrent} pictures={pictures}
+    <Split video={<SlideViewer cut={cut} onReorder={rendering ? undefined : reorder} clean onCurrent={onCurrent} pictures={pictures} frame={frame} frameLocked={!canEdit || busy}
       overlay={(f) => <SlideTextOverlay cut={cut} file={f} draft={text} box={boxes} disabled={!canEdit || busy} />} />}>
       <RequestedChanges cut={cut} />
-      {rendering && <p className="text-sm text-muted-foreground" role="status">Putting the text on your pictures…</p>}
+      {rendering && <p className="text-sm text-muted-foreground" role="status">Putting the text and zoom on your pictures…</p>}
       {cut.renderError && !rendering && <p className="text-sm text-destructive" role="alert">{cut.renderError}</p>}
       {!canEdit ? <p className="text-sm text-muted-foreground">{VIEWER_READ_ONLY}</p> : <>
       {file && <SlidePicturesPanel cut={cut} pics={pictures} file={file} index={index} disabled={busy} />}
+      {file && <SlideFramePanel file={file} index={index} draft={frame} disabled={busy} />}
       {file && <SlideTextPanel cut={cut} file={file} index={index} draft={text} disabled={busy} />}
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Caption</h3>

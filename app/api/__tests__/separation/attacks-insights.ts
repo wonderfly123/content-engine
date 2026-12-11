@@ -154,6 +154,7 @@ export const routes: RouteAttack[] = [
   { route: "app/api/reels/route.ts", method: "DELETE", name: "uploaded cut", build: (victim) => ({ body: { ref: uploaded(victim) } }) },
   { route: "app/api/reels/slides/route.ts", method: "POST", name: "uploaded cut, reorder pictures", build: (victim) => ({ body: { ref: uploaded(victim), order: ["slide-02.jpg", "slide-01.jpg"] } }) },
   { route: "app/api/reels/slide-text/route.ts", method: "POST", name: "uploaded cut, slide text", build: (victim) => ({ body: { ref: uploaded(victim), file: "slide-01.jpg", block: null } }) },
+  { route: "app/api/reels/slide-frame/route.ts", method: "POST", name: "uploaded cut, slide frame", build: (victim) => ({ body: { ref: uploaded(victim), file: "slide-01.jpg", frame: null } }) },
   { route: "app/api/reels/slide-pictures/upload/route.ts", method: "POST", name: "uploaded cut, picture upload link", build: (victim) => ({ body: { ref: uploaded(victim), contentType: "image/jpeg", sizeBytes: 1000 } }) },
   { route: "app/api/reels/slide-pictures/route.ts", method: "POST", name: "uploaded cut, remove a picture", build: (victim) => ({ body: { ref: uploaded(victim), action: "remove", file: "slide-01.jpg" } }) },
   {

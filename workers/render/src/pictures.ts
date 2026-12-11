@@ -1,8 +1,11 @@
 /**
- * The `pictures` job: text burned into copies of a carousel's clean slides. Each slide is read from its presigned link,
- * scaled and cropped to fill 1080 x `height` (1350 for 4:5; the app sends the slides' own shape), its one block of text
- * drawn exactly as the video's opening text is (src/text.ts: same wrap table, sizes in percent of the 1080 width, centre
- * at x%, y% of the picture), and written as a JPEG at quality 2 with no metadata, then PUT to its own presigned link.
+ * The `pictures` job: zoom and text burned into copies of a carousel's clean slides. Each slide is read from its presigned
+ * link, scaled and cropped to fill 1080 x `height` (1350 for 4:5; the app sends the slides' own shape), zoomed in by its
+ * `crop` when it has one (the rectangle `cropRect` gives, scaled back to 1080 x `height`), its one block of text drawn
+ * exactly as the video's opening text is (src/text.ts: same wrap table, sizes in percent of the 1080 width, centre at
+ * x%, y% of the picture), and written as a JPEG at quality 2 with no metadata, then PUT to its own presigned link.
+ * A slide has `text`, `crop` or both. `cropRect` is the same arithmetic as lib/reels/slide-frame.ts (the worker cannot
+ * import app code); both tests pin the same numbers, so the preview and the picture agree.
  * Pure: no Cloudflare or Node imports (vitest runs it as is, the container with Node's type stripping). Text reaches
  * ffmpeg only through `textfile=` (src/text.ts drawtextFilters), never inside a filter string.
  */
@@ -17,6 +20,7 @@ export const PICTURE_WIDTH = TEXT_FRAME_WIDTH;
 export const PICTURE_MIN_HEIGHT = 566;
 export const PICTURE_MAX_HEIGHT = 1350;
 export const PICTURE_TEXT_MAX_CHARS = 120;
+export const PICTURE_MAX_ZOOM = 3;
 
 /** One slide's text: as the opening text, without a time (a picture has none). */
 export interface PictureText {
@@ -32,10 +36,20 @@ export interface PictureText {
   color: string;
 }
 
+/** A zoom of the clean picture: 1 to 3, centred on the point (x, y) of it (0 to 1). */
+export interface PictureCrop {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
 export interface PictureSlide {
   /** https presigned GET of the CLEAN picture. */
   url: string;
-  text: PictureText;
+  /** Absent for a slide that is only zoomed. */
+  text?: PictureText;
+  /** Absent for a slide that is only text. */
+  crop?: PictureCrop;
   /** https presigned PUT for the picture with its text. */
   output: { url: string; contentType: "image/jpeg" };
 }
@@ -53,7 +67,8 @@ export interface PicturesJob {
 /** What a pictures job ends with: each written picture's size and pixels, in the job's slide order. */
 export interface PicturesResult {
   ok: true;
-  pictures: Array<{ sizeBytes: number; width: number; height: number }>;
+  /** `cropped`: the slide had a `crop` and it was applied (an older worker never says so, which is how the app knows). */
+  pictures: Array<{ sizeBytes: number; width: number; height: number; cropped?: boolean }>;
   computeSeconds: number;
 }
 
@@ -77,6 +92,25 @@ function validPictureText(v: unknown, at: string): { text: PictureText } | { err
   return { text: { value, x: v.x, y: v.y, sizePct, widthPct, color: color.toUpperCase() } };
 }
 
+function validPictureCrop(v: unknown, at: string): { crop: PictureCrop } | { error: string } {
+  if (!isRecord(v)) return { error: `${at}: "crop" needs "zoom", "x" and "y".` };
+  if (!finite(v.zoom) || v.zoom < 1 || v.zoom > PICTURE_MAX_ZOOM) return { error: `${at}: "crop.zoom" must be from 1 to ${PICTURE_MAX_ZOOM}.` };
+  if (!finite(v.x) || v.x < 0 || v.x > 1) return { error: `${at}: "crop.x" must be from 0 to 1.` };
+  if (!finite(v.y) || v.y < 0 || v.y > 1) return { error: `${at}: "crop.y" must be from 0 to 1.` };
+  return { crop: { zoom: v.zoom, x: v.x, y: v.y } };
+}
+
+/** The part of a `width` x `height` picture a crop shows, in whole even pixels: the same arithmetic as lib/reels/slide-frame.ts cropRect. */
+export function cropRect(crop: PictureCrop, width: number, height: number): { left: number; top: number; w: number; h: number } {
+  if (!(crop.zoom > 1)) return { left: 0, top: 0, w: width, h: height };
+  const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+  const evenDown = (n: number) => n - (n % 2);
+  const evenNear = (n: number) => Math.round(n / 2) * 2;
+  const w = clamp(evenNear(width / crop.zoom), 2, evenDown(width));
+  const h = clamp(evenNear(height / crop.zoom), 2, evenDown(height));
+  return { left: clamp(evenNear(crop.x * width - w / 2), 0, evenDown(width - w)), top: clamp(evenNear(crop.y * height - h / 2), 0, evenDown(height - h)), w, h };
+}
+
 /** The height and slides of a pictures job, or the plain sentence that says what is wrong. */
 export function validPictures(raw: Record<string, unknown>, opts: ValidateOptions): { height: number; slides: PictureSlide[] } | { error: string } {
   const height = raw.height;
@@ -93,21 +127,27 @@ export function validPictures(raw: Record<string, unknown>, opts: ValidateOption
     if (!url) return { error: `${at} needs an https url.` };
     const out = isRecord(s.output) && s.output.contentType === "image/jpeg" ? validUrl(s.output.url, opts) : null;
     if (!out) return { error: `${at} needs "output" with an https "url" and "contentType" image/jpeg.` };
-    const text = validPictureText(s.text, at);
-    if ("error" in text) return text;
-    slides.push({ url, text: text.text, output: { url: out, contentType: "image/jpeg" } });
+    // A slide needs text, a crop or both; a crop alone may leave "text" out (null is not leaving it out).
+    const crop = s.crop === undefined ? null : validPictureCrop(s.crop, at);
+    if (crop && "error" in crop) return crop;
+    const text = crop && s.text === undefined ? null : validPictureText(s.text, at);
+    if (text && "error" in text) return text;
+    slides.push({ url, ...(text ? { text: text.text } : {}), ...(crop ? { crop: crop.crop } : {}), output: { url: out, contentType: "image/jpeg" } });
   }
   return { height, slides };
 }
 
 /**
- * One picture with its text: the first frame of the source, scaled to fill 1080 x `height` and cropped from the centre,
- * the text drawn over it, written as a baseline JPEG at quality 2 with every piece of metadata dropped (no Exif, XMP,
+ * One picture with its zoom and text: the first frame of the source, scaled to fill 1080 x `height` and cropped from the
+ * centre, zoomed in by `crop` (cut to its rectangle, scaled back to 1080 x `height`), the text (when it has any) drawn over
+ * it, written as a baseline JPEG at quality 2 with every piece of metadata dropped (no Exif, XMP,
  * IPTC or encoder comment).
  */
-export function pictureArgs(url: string, height: number, text: ShotText, out: string): string[] {
-  const burn = drawtextFilters(text);
-  const vf = `scale=${PICTURE_WIDTH}:${height}:force_original_aspect_ratio=increase,crop=${PICTURE_WIDTH}:${height},setsar=1${burn ? `,${burn}` : ""}`;
+export function pictureArgs(url: string, height: number, text: ShotText | null, out: string, crop?: PictureCrop): string[] {
+  const burn = text ? drawtextFilters(text) : "";
+  const r = crop && crop.zoom > 1 ? cropRect(crop, PICTURE_WIDTH, height) : null;
+  const zoom = r ? `,crop=${r.w}:${r.h}:${r.left}:${r.top},scale=${PICTURE_WIDTH}:${height}:flags=lanczos` : "";
+  const vf = `scale=${PICTURE_WIDTH}:${height}:force_original_aspect_ratio=increase,crop=${PICTURE_WIDTH}:${height}${zoom},setsar=1${burn ? `,${burn}` : ""}`;
   return [
     "-v", "error", "-y", ...NET_ARGS, "-i", url, "-map", "0:v:0", "-frames:v", "1", "-vf", vf,
     "-q:v", "2", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-f", "image2", "-update", "1", out,

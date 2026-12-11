@@ -6,7 +6,7 @@
  *            was dropped. It is made into a clean slide by the render service first (`slidePrepares`), under a free
  *            slide name that stays reserved meanwhile.
  *   replace  the same, but the new slide takes slide `file`'s place and keeps its name, so it keeps its text block
- *            (`slideText` is keyed by name). Its burned copy is dropped: Accept burns the text again.
+ *            (`slideText` is keyed by name); its zoom is dropped with the old picture. Its burned copy is dropped: Accept burns the text again.
  *   remove   at once. Its text goes with it; at least one picture stays.
  *
  * The kind follows the count (one picture is a single picture post, two or more a carousel), the cover follows the
@@ -16,6 +16,7 @@
  */
 import { RENDER_TIMEOUT_MS } from "./cloud-clips";
 import { livePictureRender, PICTURES_RENDERING } from "./picture-render-rules";
+import { dropFrame } from "./slide-frame";
 import { coverFromFirst, postedKey } from "./slide-order";
 import { inFirstReview } from "./stores/refusals";
 import { MAX_SLIDES, isPictureKind, kindForSlides, slideFile, type PreparingSlideView, type SlideFile, type SlidePrepare, type UploadedCut } from "./stores/types";
@@ -111,7 +112,7 @@ function followFirst(cut: UploadedCut, before: string | null): void {
 }
 const firstOf = (cut: UploadedCut): string | null => (cut.slides?.[0] ? `${cut.slides[0].file}|${postedKey(cut.slides[0])}` : null);
 
-/** Removes slide `file` (and its text) from the stored cut. Throws a plain sentence to refuse. */
+/** Removes slide `file` (and its text and zoom) from the stored cut. Throws a plain sentence to refuse. */
 export function applyRemoveSlide(cut: UploadedCut, file: string, now: Date): void {
   refusePictureChange(cut, now);
   const slides = cut.slides!;
@@ -125,6 +126,7 @@ export function applyRemoveSlide(cut: UploadedCut, file: string, now: Date): voi
     if (Object.keys(rest).length) cut.slideText = rest;
     else delete cut.slideText;
   }
+  dropFrame(cut, file);
   cut.kind = kindForSlides(cut.slides.length);
   followFirst(cut, before);
 }
@@ -156,6 +158,8 @@ export function landPrepare(input: UploadedCut, jobId: string, made: MadeSlide, 
     const at = slides.findIndex((s) => s.file === item.file);
     if (at < 0) return fail(REPLACED_SLIDE_GONE);
     cut.slides = slides.map((s, i) => (i === at ? slide : s));
+    // The zoom was for the old picture; the text stays.
+    dropFrame(cut, item.file);
   } else {
     if (slides.length >= MAX_SLIDES) return fail(PICTURES_FULL);
     if (slides.some((s) => s.file === item.file)) return fail("The new picture could not be added. Try again.");

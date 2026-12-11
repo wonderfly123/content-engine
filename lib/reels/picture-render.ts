@@ -1,7 +1,7 @@
 /**
- * Accept for a carousel or single picture post with text on its slides, and the render that puts the text on:
+ * Accept for a carousel or single picture post with text or a zoom on its slides, and the render that puts them on:
  *
- *   acceptPictures      -> Accept (lib/reels/stores/review.ts acceptCut). When no slide's text differs from its burned
+ *   acceptPictures      -> Accept (lib/reels/stores/review.ts acceptCut). When no slide's text or zoom differs from its burned
  *                          copy, the cut goes straight to Final review as before (slides whose text was removed go back
  *                          to their clean picture). Otherwise the slides that need it are burned in the cloud
  *                          (startPicturesRender): the cut stays in Review and edit and moves to Final review when the
@@ -23,7 +23,7 @@ import { buildReelSlideKey } from "@/lib/storage/keys";
 import { headObject, presignGet, presignPut } from "@/lib/storage/r2";
 import {
   clearPictureTimeout, clearReviewState, dropUnwantedBurns, failPictures, landPictures, livePictureRender, sameBurnPlan, slidesToBurn,
-  PICTURES_ACCEPT_IN, PICTURES_NEED_NEW_SERVICE, PICTURES_TEXT_CHANGED,
+  PICTURES_ACCEPT_IN, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_NEED_NEW_SERVICE, PICTURES_TEXT_CHANGED, type BurnItem,
 } from "./picture-render-rules";
 import { livePrepares, PICTURES_ADDING } from "./slide-pictures";
 import { pictureFrameHeight, type SlideTextBlock } from "./slide-text";
@@ -63,7 +63,7 @@ export async function acceptPictures(scope: CutScope, ref: string, row: ReelCutR
   return startPicturesRender(scope, ref, row, burn, ctx, admin);
 }
 
-async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow, burn: Array<{ file: string; text: SlideTextBlock }>, ctx: { by: string; origin?: string | null }, admin: boolean): Promise<ReelCutView> {
+async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow, burn: BurnItem[], ctx: { by: string; origin?: string | null }, admin: boolean): Promise<ReelCutView> {
   const target = renderTarget();
   const callbackUrl = renderCallbackUrl(ctx.origin);
   if (!target || !callbackUrl) throw new Error(RENDER_NOT_SET_UP);
@@ -79,7 +79,8 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
     kind: "pictures",
     jobId,
     height: pictureFrameHeight(row.cut.slides?.[0]),
-    slides: slides.map((s) => ({ url: presignGet(s.clean, RENDER_LINK_SECONDS), text: jobSlideText(s.text, scope.slug), output: { url: presignPut(s.key, RENDER_LINK_SECONDS), contentType: "image/jpeg" } })),
+    // `crop` is sent only for a zoomed slide, `text` only for one with words: a slide needs at least one.
+    slides: slides.map((s) => ({ url: presignGet(s.clean, RENDER_LINK_SECONDS), ...(s.text ? { text: jobSlideText(s.text, scope.slug) } : {}), ...(s.frame ? { crop: { zoom: s.frame.zoom, x: s.frame.x, y: s.frame.y } } : {}), output: { url: presignPut(s.key, RENDER_LINK_SECONDS), contentType: "image/jpeg" } })),
     callbackUrl,
   };
 
@@ -91,7 +92,7 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
     if (slides.some((s) => c.slides?.find((x) => x.file === s.file)?.key !== s.clean)) throw new Error(PICTURES_TEXT_CHANGED);
     dropUnwantedBurns(c);
     clearReviewState(c);
-    c.pictureRender = { jobId, requestedAt: at.toISOString(), by: ctx.by, slides: slides.map((s) => ({ file: s.file, key: s.key, text: s.text })) };
+    c.pictureRender = { jobId, requestedAt: at.toISOString(), by: ctx.by, slides: slides.map((s) => ({ file: s.file, key: s.key, ...(s.text ? { text: s.text } : {}), ...(s.frame ? { frame: s.frame } : {}) })) };
   }, admin);
 
   const sent = await postRenderJob(target, job);
@@ -99,7 +100,10 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
   await updateUploadedCut(scope, ref, (c) => {
     if (c.pictureRender?.jobId === jobId) c.pictureRender = null;
   }, admin).catch(() => undefined);
-  // A render service from before pictures existed refuses the kind it does not know.
+  // A render service from before pictures existed refuses the kind it does not know; one from before the zoom
+  // refuses a zoomed slide that has no text (it still wanted "text"), and takes one that has text without zooming it
+  // (the callback tells: applyPicturesResult).
+  if (burn.some((b) => b.frame && !b.text) && /needs "text"/.test(sent.error)) throw new Error(PICTURES_FRAME_NEEDS_NEW_SERVICE);
   throw new Error(refusedAsOldService(sent.error) ? PICTURES_NEED_NEW_SERVICE : sent.error);
 }
 
@@ -126,6 +130,8 @@ export async function applyPicturesResult(r: PicturesCallback): Promise<{ status
       }
     }
   }
+  // A render service from before the zoom drops `crop` and answers without `cropped`: the copy is unzoomed, so it must not land.
+  if (r.ok && failure === null && render.slides.some((s, i) => s.frame && r.pictures[i].cropped !== true)) failure = PICTURES_FRAME_NEEDS_NEW_SERVICE;
   const compute = r.computeSeconds ?? null;
 
   return db.transaction(async (tx) => {

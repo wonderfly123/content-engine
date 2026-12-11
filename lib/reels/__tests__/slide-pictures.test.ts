@@ -67,6 +67,15 @@ describe("landing a new picture", () => {
     expect(slidesToBurn(out)).toEqual([{ file: "slide-01.jpg", text }]);
   });
 
+  it("a replacement drops the old picture's zoom, and a zoom on another slide stays", () => {
+    const f = { zoom: 2, x: 0.5, y: 0.5 };
+    const c = cut({ slideText: { "slide-01.jpg": text }, slideFrame: { "slide-01.jpg": f, "slide-02.jpg": f }, slidePrepares: [prepare({ action: "replace", file: "slide-01.jpg", at: 0 })] });
+    const { cut: out } = landPrepare(c, "j1", made(), now);
+    expect(out.slideFrame).toEqual({ "slide-02.jpg": f });
+    expect(out.slideText).toEqual({ "slide-01.jpg": text });
+    expect(slidesToBurn(out)).toEqual([{ file: "slide-01.jpg", text }, { file: "slide-02.jpg", frame: f }]);
+  });
+
   it("is not used when its slide is gone, the carousel is full, or its shape differs", () => {
     const gone = landPrepare(cut({ slidePrepares: [prepare({ action: "replace", file: "slide-09.jpg" })] }), "j1", made(), now);
     expect(gone.landed).toBe(false);
@@ -105,6 +114,17 @@ describe("removing a picture", () => {
     expect(() => applyRemoveSlide(c, "slide-02.jpg", now)).toThrow(KEEP_ONE);
     expect(() => applyRemoveSlide(cut(), "slide-05.jpg", now)).toThrow(SLIDE_GONE);
     expect(() => applyRemoveSlide(cut({ stage: "final_review" }), "slide-01.jpg", now)).toThrow(/Review and edit/);
+  });
+});
+
+describe("removing a zoomed picture", () => {
+  it("takes its zoom and keeps the others", () => {
+    const f = { zoom: 2, x: 0.5, y: 0.5 };
+    const c = cut({ slideFrame: { "slide-01.jpg": f, "slide-02.jpg": f } });
+    applyRemoveSlide(c, "slide-01.jpg", now);
+    expect(c.slideFrame).toEqual({ "slide-02.jpg": f });
+    applyRemoveSlide(c, "slide-02.jpg", now);
+    expect(c.slideFrame).toBeUndefined();
   });
 });
 

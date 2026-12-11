@@ -105,7 +105,7 @@ export function captionsView(cut: UploadedCut, palette: TextPalette = HOUSE_PALE
 export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>, palette: TextPalette = HOUSE_PALETTE): ReelCutView {
   const {
     preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions,
-    slideText, pictureRender: _pictureRender, lastPictureRender: _lastPictureRender, pictureUploads: _uploads, slidePrepares: _prepares, lastSlidePrepare: _lastPrepare, ...rest
+    slideText, slideFrame, pictureRender: _pictureRender, lastPictureRender: _lastPictureRender, pictureUploads: _uploads, slidePrepares: _prepares, lastSlidePrepare: _lastPrepare, ...rest
   } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
   const picture = isPictureKind(kind);
@@ -130,6 +130,7 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     kind: kind ?? "video",
     slides: (slides ?? []).map((s) => s.file),
     slideText: picture ? { ...(slideText ?? {}) } : {},
+    slideFrame: picture ? { ...(slideFrame ?? {}) } : {},
     slideSize: picture && slides?.[0] ? { width: slides[0].width, height: slides[0].height } : null,
     ...(picture ? { slideStamps: Object.fromEntries((slides ?? []).map((s) => [s.file, slideStamp(s)])), ...preparingView(row.cut, now) } : {}),
     ...(final ? { final: "final" } : {}),
