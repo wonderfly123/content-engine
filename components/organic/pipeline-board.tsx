@@ -126,7 +126,8 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   // The review columns (Review and edit, Claude queue, Final review) are the way into the review pages; they show
   // whether Chats is on or off for the brand.
   const cutsQ = useQuery({
-    queryKey: ["organic-reels", brandSlug],
+    // Under "reels", so every save in the drawer (text, caption, pictures) that invalidates ["reels"] refreshes the board too.
+    queryKey: ["reels", brandSlug, "board"],
     queryFn: () => fetchCuts(brandSlug),
     refetchInterval: 30_000,
   });
@@ -139,7 +140,6 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   // Resolves once the refetches land, so an Accept keeps its pending mark until the board has the server's answer.
   const refresh = useCallback(async () => {
     await Promise.all([
-      qc.invalidateQueries({ queryKey: ["organic-reels", brandSlug] }),
       qc.invalidateQueries({ queryKey: ["organic-posts", brandId] }),
       qc.invalidateQueries({ queryKey: ["reels"] }),
     ]);
