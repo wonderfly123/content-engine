@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Clapperboard, Grid3x3, Images, CircleDot, FlaskConical } from "lucide-react";
-import { isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
+import { coverPhotoUrl, isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
 import { mediaUrl } from "@/components/reels/shared";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -30,7 +30,7 @@ const MARKS: Record<PlaceMark, { icon: typeof Grid3x3; label: string }> = {
 };
 export const markLabel = (mark: PlaceMark): string => MARKS[mark].label;
 
-/** A cut's cover, loaded once it is near the screen: the cover frame of a video, the first picture of a carousel. */
+/** A cut's cover, loaded once it is near the screen: the cover photo or cover frame of a video, the first picture of a carousel. */
 export function LazyCover({ cut }: { cut: ReelCutView }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
@@ -43,9 +43,14 @@ export function LazyCover({ cut }: { cut: ReelCutView }) {
     return () => io.disconnect();
   }, [near]);
   const base = "h-full w-full object-cover";
+  const photo = coverPhotoUrl(cut);
   return (
     <span ref={ref} className="block h-full w-full bg-black">
-      {near && (isPicture(cut) ? (
+      {near && photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo} alt="" draggable={false} className={base} />
+      )}
+      {near && !photo && (isPicture(cut) ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={failed ? slideUrl(cut, cut.slides[0] ?? "slide-01.jpg") : slideUrl(cut, THUMB_NAME)} alt="" draggable={false} onError={() => setFailed(true)} className={base} />
       ) : (

@@ -6,7 +6,7 @@ import { planInstant } from "./plan";
 import { hasBlocker, isPictureCut, planProblems, type Planned, type PlanProblem } from "./plan-layout";
 import type { ReelCutView } from "./stores/types";
 
-export type ScheduleCut = Planned<Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "stage" | "hookBurned">>;
+export type ScheduleCut = Planned<Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "coverAssetId" | "stage" | "hookBurned">>;
 
 /** The schedule request for one planned cut. The opening text is what is already on the video, so nothing waits on the editor. */
 export function scheduleBody(cut: ScheduleCut): Record<string, unknown> {

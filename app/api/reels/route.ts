@@ -29,7 +29,7 @@ const refOf = (body: unknown): unknown => (body as { ref?: unknown } | null)?.re
 
 const patchSchema = z.object({
   ref: z.string().uuid(),
-  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions", "set_plan"]),
+  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions", "set_plan", "save_cover_photo"]),
   // One waiting note to take back: its place in the list, and its text so a list that changed meanwhile is not cut wrongly.
   remove: z.object({ kind: z.enum(["overall", "clip"]), index: z.number().int().min(0), text: z.string().min(1) }).optional(),
   note: z.string().max(2000).optional(),
@@ -53,6 +53,8 @@ const patchSchema = z.object({
     })
     .strict()
     .optional(),
+  // A library photo as the cover (save_cover_photo): its asset id, or null for the frame cover again. Checked in patchCut.
+  coverAssetId: z.string().uuid().nullable().optional(),
   // The posting plan (set_plan): date, time, where it goes, collaborators, season and a note; null clears it.
   plan: planInputSchema.nullable().optional(),
 });

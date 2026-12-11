@@ -17,6 +17,7 @@ import { uploadClipSchema } from "@/lib/reels/upload-clips";
 import { uploadCaptionSchema, uploadCaptionsStyleSchema } from "@/lib/reels/upload-text";
 import { HOUSE_PALETTE } from "@/lib/reels/text-style";
 import { finishUpload, startUpload } from "@/lib/reels/uploads";
+import { setCoverPhoto } from "@/lib/reels/cover-photo";
 import { finishedRender } from "@/lib/builder/job-state";
 import { defineTool } from "../registry";
 import type { ToolContext } from "../run-tool";
@@ -233,4 +234,38 @@ export const listCutsTool = defineTool({
   },
 });
 
-export const reelsTools = [startCutUpload, finishCutUpload, listCutsTool];
+export const setCutCoverPhoto = defineTool({
+  name: "set_cut_cover_photo",
+  title: "Set a cut's cover photo",
+  description:
+    "Uses a photo from the brand's library as a video cut's Instagram cover, instead of a frame from the video (cover_at). " +
+    "Pass the cut_ref (from start_cut_upload or list_cuts) and asset_id: an image in this brand's library (search_assets with kind image, or get_asset). " +
+    "The cut must be in Final review, a video (a carousel's or picture post's cover is its first picture), and not scheduled or posted. " +
+    "Choosing a photo counts as a confirmed cover; when the cut is scheduled the photo goes to Instagram as the Reel's cover. A Story has no cover, so it is not sent for one. " +
+    "Pass asset_id null to go back to the frame cover.",
+  feature: "reels",
+  mode: "write",
+  minRole: "editor",
+  brandScoped: true,
+  input: {
+    cut_ref: UUID.describe("The cut's ref, from start_cut_upload or list_cuts."),
+    asset_id: z.string().uuid("asset_id must be a library asset id (from search_assets or get_asset).").nullable().describe("An image asset of this brand's library, or null to use the frame cover again."),
+  },
+  handler: async (args, ctx) => {
+    const who = access(ctx);
+    try {
+      const cut = await setCoverPhoto({ workspaceId: who.workspaceId, brandId: who.brandId, slug: ctx.brand!.slug }, args.cut_ref, args.asset_id);
+      return {
+        cut_ref: cut.ref,
+        stage: cut.stage,
+        cover: cut.coverAssetId ? { photo_asset_id: cut.coverAssetId } : { frame_at: cut.coverAt ?? null },
+        next: cut.coverAssetId ? "The photo is the cut's confirmed cover. The reviewer schedules it in the app." : "The cut is back on its frame cover (cover_at).",
+      };
+    } catch (err) {
+      if (err instanceof AccessError) throw err;
+      throw new AccessError(403, (err as Error).message === "cut not found" ? "That cut is not in this brand's review." : (err as Error).message);
+    }
+  },
+});
+
+export const reelsTools = [startCutUpload, finishCutUpload, listCutsTool, setCutCoverPhoto];
