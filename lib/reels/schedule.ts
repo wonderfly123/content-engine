@@ -11,6 +11,7 @@ import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync } fro
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
+import { userTagsFor, userTagsMeta } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "./placement";
 
 export { REEL_MODES, type ReelMode };
@@ -26,6 +27,8 @@ export interface ScheduleCutInput {
   mode: ReelMode;
   /** Instagram usernames to invite as collaborators (up to 3). Not for a Story. */
   collaborators?: string[];
+  /** Instagram usernames tagged in the post (up to 20). A Story cannot have them. */
+  userTags?: string[];
   /** Seconds into the video of the frame the reviewer confirmed as the cover. Not used for a Story. */
   coverAt?: number;
   /** A library photo of the brand as the cover instead of the frame (lib/reels/cover-photo.ts); the frame then only makes the library thumbnail. Not used for a Story. */
@@ -61,6 +64,8 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   if (!REEL_MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
   const collabs = collaboratorsFor(mode, input.collaborators);
   if (!collabs.ok) throw new Error(collabs.problem);
+  const tags = userTagsFor(story, input.userTags);
+  if (!tags.ok) throw new Error(tags.problem);
   if (!process.env.BLOB_READ_WRITE_TOKEN?.startsWith("vercel_blob_rw_")) throw new Error("BLOB_READ_WRITE_TOKEN is not set in .env.local");
 
   const probe = JSON.parse(
@@ -128,7 +133,7 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   }).returning({ id: schema.briefs.id });
   const [draft] = await db.insert(schema.drafts).values({
     briefId: brief.id, brandId: brand.id, channel: "instagram", format: modeDetails(mode).format, caption: story ? "" : caption, status: "scheduled", reviewedAt: new Date(),
-    metaJson: { title, ...modeMeta(mode, collabs.names), sourceFile: video },
+    metaJson: { title, ...modeMeta(mode, collabs.names), ...userTagsMeta(story, tags.names), sourceFile: video },
   }).returning({ id: schema.drafts.id });
   const links: Array<{ draftId: string; assetId: string; slotIndex: number; role: "primary" | "cover" }> = [{ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" }];
   if (hostedCover) {

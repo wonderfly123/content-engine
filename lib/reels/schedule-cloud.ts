@@ -20,7 +20,8 @@
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { cancelScheduledPost } from "@/lib/editor/schedule";
-import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "@/lib/reels/placement";
+import { userTagsFor, userTagsMeta } from "@/lib/publishing/user-tags";
+import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, setCutUserTags, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { postedKey } from "@/lib/reels/slide-order";
@@ -50,6 +51,8 @@ export interface ScheduleUploadedInput {
   hook?: string;
   /** Instagram usernames to invite as collaborators (up to 3). A Story cannot have them. */
   collaborators?: string[];
+  /** Instagram usernames tagged in the post (up to 20). A Story cannot have them. */
+  userTags?: string[];
 }
 
 export async function scheduleUploadedCut(scope: CutScope, ref: string, input: ScheduleUploadedInput): Promise<ReelCutView> {
@@ -62,6 +65,8 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   if (mode !== undefined && !REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
   const collabs = collaboratorsFor(mode, input.collaborators);
   if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
+  const tags = userTagsFor(mode === "story", input.userTags);
+  if (!tags.ok) throw new CloudScheduleError(tags.problem);
 
   const [brand] = await db
     .select({ id: schema.brands.id, name: schema.brands.name })
@@ -91,7 +96,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if (!row) throw new Error("cut not found");
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
-    if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when, collabs.names);
+    if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when, collabs.names, tags.names);
     if (mode !== "story" && (cut.coverAssetId ?? null) !== (cover?.photo.id ?? null)) throw new CloudScheduleError(COVER_CHANGED);
     if (mode === undefined || (coverAt === undefined && mode !== "story" && !cover)) throw new CloudScheduleError("a video needs a mode and a cover frame");
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
@@ -145,6 +150,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
           // A Story has no cover frame, and a cover photo replaces it (Instagram gets cover_url, not thumb_offset).
           ...(mode === "story" || coverAt === undefined || cover ? {} : { coverAtMs: Math.round(Math.max(0, coverAt) * 1000) }),
           ...modeMeta(mode, collabs.names),
+          ...userTagsMeta(mode === "story", tags.names),
         },
       })
       .returning({ id: drafts.id });
@@ -164,6 +170,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if (mode !== "story" && coverAt !== undefined) cut.coverAt = coverAt;
     cut.hook = cut.hookBurned ?? "";
     Object.assign(cut, cutFieldsFor(mode, collabs.names));
+    setCutUserTags(cut, mode === "story" ? [] : tags.names);
     const now = new Date();
     cut.updatedAt = now.toISOString();
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
@@ -174,7 +181,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The pictures' half of scheduleUploadedCut, inside its transaction (row already locked and settled). */
-async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: ReelCutRow, cut: UploadedCut, caption: string, when: Date, collaborators: string[]): Promise<ReelCutView> {
+async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: ReelCutRow, cut: UploadedCut, caption: string, when: Date, collaborators: string[], userTags: string[]): Promise<ReelCutView> {
   if (cut.stage !== "final_review") throw new CloudScheduleError("this cut is not ready for final approval");
   const kind = cut.kind === "image" ? "image" : "carousel";
   const slides = cut.slides ?? [];
@@ -221,7 +228,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
       caption,
       status: "scheduled",
       reviewedAt: new Date(),
-      metaJson: { title, reelCutId: row.id, version: row.version, slideCount: slides.length, ...(collaborators.length > 0 ? { collaborators } : {}) },
+      metaJson: { title, reelCutId: row.id, version: row.version, slideCount: slides.length, ...(collaborators.length > 0 ? { collaborators } : {}), ...userTagsMeta(false, userTags) },
     })
     .returning({ id: drafts.id });
   // Every slide is "primary": the attach route counts a carousel as complete at 2+ rows and an image at one primary,
@@ -239,6 +246,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
   cut.postId = post.id;
   if (collaborators.length > 0) cut.collaborators = collaborators;
   else delete cut.collaborators;
+  setCutUserTags(cut, userTags);
   const now = new Date();
   cut.updatedAt = now.toISOString();
   const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();

@@ -7,6 +7,7 @@
  * Safe for the browser: no server imports.
  */
 import { z } from "zod";
+import { userTagsFor } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, REEL_MODES, type ReelMode } from "./placement";
 
 export const PLAN_SEASONS = ["xmas", "fall", "winter", "ever"] as const;
@@ -22,6 +23,8 @@ export interface CutPlan {
   time: string;
   mode: ReelMode;
   collaborators: string[];
+  /** People tagged in the post ("Tag people"); left out when nobody is. Not for a Story. */
+  userTags?: string[];
   season?: PlanSeason;
   note?: string;
 }
@@ -44,6 +47,7 @@ export const planInputSchema = z
     time: z.string().refine(isPlanTime, "time must be HH:MM"),
     mode: z.enum(REEL_MODES),
     collaborators: z.array(z.string().max(60)).max(20).default([]),
+    userTags: z.array(z.string().max(60)).max(40).optional(),
     season: z.enum(PLAN_SEASONS).optional(),
     note: z.string().max(MAX_PLAN_NOTE).optional(),
   })
@@ -64,10 +68,12 @@ export function checkPlan(input: unknown, picture: boolean): { ok: true; plan: C
   const collabs = collaboratorsFor(picture ? undefined : p.mode, p.collaborators);
   if (!collabs.ok) return { ok: false, problem: collabs.problem };
   if (isTrialMode(p.mode) && collabs.names.length > 0) return { ok: false, problem: "A trial Reel can't have collaborators in the plan. Take them off or pick another place." };
+  const tags = userTagsFor(!picture && p.mode === "story", p.userTags);
+  if (!tags.ok) return { ok: false, problem: tags.problem };
   const note = p.note?.trim();
   return {
     ok: true,
-    plan: { date: p.date, time: p.time, mode: p.mode, collaborators: collabs.names, ...(p.season ? { season: p.season } : {}), ...(note ? { note } : {}) },
+    plan: { date: p.date, time: p.time, mode: p.mode, collaborators: collabs.names, ...(tags.names.length > 0 ? { userTags: tags.names } : {}), ...(p.season ? { season: p.season } : {}), ...(note ? { note } : {}) },
   };
 }
 
@@ -83,13 +89,13 @@ export type FinalWhere = "normal" | "reels-only" | "trial-manual" | "story";
  * the cut's own collaborators and tomorrow at 9:00 (`fallbackWhen`, local "YYYY-MM-DDTHH:MM").
  */
 export function finalReviewStart(
-  cut: { plan?: CutPlan; placement?: "reels-only" | "story" | null; trial?: "manual" | "auto" | null; choicesSavedAt?: string; collaborators?: string[] | null },
+  cut: { plan?: CutPlan; placement?: "reels-only" | "story" | null; trial?: "manual" | "auto" | null; choicesSavedAt?: string; collaborators?: string[] | null; userTags?: string[] | null },
   fallbackWhen: string,
-): { where: FinalWhere; autoGraduate: boolean; collaborators: string[] | null | undefined; when: string } {
+): { where: FinalWhere; autoGraduate: boolean; collaborators: string[] | null | undefined; userTags: string[] | undefined; when: string } {
   const p = cut.plan;
   if (p) {
-    return { where: p.mode === "trial-auto" ? "trial-manual" : p.mode, autoGraduate: p.mode === "trial-auto", collaborators: [...p.collaborators], when: `${p.date}T${p.time}` };
+    return { where: p.mode === "trial-auto" ? "trial-manual" : p.mode, autoGraduate: p.mode === "trial-auto", collaborators: [...p.collaborators], userTags: [...(p.userTags ?? [])], when: `${p.date}T${p.time}` };
   }
   const where: FinalWhere = cut.placement === "story" ? "story" : cut.placement === "reels-only" ? "reels-only" : cut.trial ? "trial-manual" : cut.choicesSavedAt ? "normal" : "trial-manual";
-  return { where, autoGraduate: cut.trial === "auto", collaborators: cut.collaborators, when: fallbackWhen };
+  return { where, autoGraduate: cut.trial === "auto", collaborators: cut.collaborators, userTags: cut.userTags ? [...cut.userTags] : undefined, when: fallbackWhen };
 }

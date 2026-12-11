@@ -49,9 +49,15 @@ export const slideAlt = (index: number, total: number, title: string): string =>
 /** The previous or next slide index, stopping at both ends. */
 export const stepSlide = (index: number, delta: number, total: number): number => Math.min(Math.max(index + delta, 0), Math.max(total - 1, 0));
 
-/** What a picture piece sends to schedule: the cut, caption and time (and its collaborators when it has any); no mode, cover or opening text. */
-export function pictureScheduleBody(cut: Pick<ReelCutView, "ref">, caption: string, whenLocal: string, collaborators: string[] = []): { ref: string; caption: string; when: string; collaborators?: string[] } {
-  return { ref: cut.ref, caption, when: new Date(whenLocal).toISOString(), ...(collaborators.length > 0 ? { collaborators } : {}) };
+/** What a picture piece sends to schedule: the cut, caption and time (and its collaborators and people tagged when it has any); no mode, cover or opening text. */
+export function pictureScheduleBody(
+  cut: Pick<ReelCutView, "ref">,
+  caption: string,
+  whenLocal: string,
+  collaborators: string[] = [],
+  userTags: string[] = [],
+): { ref: string; caption: string; when: string; collaborators?: string[]; userTags?: string[] } {
+  return { ref: cut.ref, caption, when: new Date(whenLocal).toISOString(), ...(collaborators.length > 0 ? { collaborators } : {}), ...(userTags.length > 0 ? { userTags } : {}) };
 }
 
 /** Accept for a picture piece sends only the ref: no trim, voice or opening-text fields. */

@@ -15,7 +15,7 @@ import type { LocalFiles, UploadedCut } from "./stores/types";
 export const SYNC_FIELDS = [
   "title", "seconds", "mode", "stage", "preview", "edl", "final", "script", "caption", "voiceover", "note", "clipNotes",
   "changesRequested", "edits", "coverAt", "hookOptions", "hook", "hookBurned", "hookSeconds", "hookPos", "original",
-  "approval", "scheduledFor", "postId", "trial", "placement", "collaborators", "voiceScript", "choicesSavedAt",
+  "approval", "scheduledFor", "postId", "trial", "placement", "collaborators", "userTags", "voiceScript", "choicesSavedAt",
 ] as const satisfies readonly (keyof ReelCut)[];
 export type SyncField = (typeof SYNC_FIELDS)[number];
 
@@ -36,7 +36,7 @@ export type FieldOwner = "reviewer" | "editor" | "stage" | "cover";
 export const FIELD_OWNER: Record<SyncField, FieldOwner> = {
   note: "reviewer", clipNotes: "reviewer", changesRequested: "reviewer", caption: "reviewer", hook: "reviewer", hookSeconds: "reviewer",
   hookPos: "reviewer", edits: "reviewer", approval: "reviewer", voiceScript: "reviewer", mode: "reviewer", voiceover: "reviewer",
-  original: "reviewer", scheduledFor: "reviewer", postId: "reviewer", trial: "reviewer", placement: "reviewer", collaborators: "reviewer", choicesSavedAt: "reviewer",
+  original: "reviewer", scheduledFor: "reviewer", postId: "reviewer", trial: "reviewer", placement: "reviewer", collaborators: "reviewer", userTags: "reviewer", choicesSavedAt: "reviewer",
   final: "editor", hookBurned: "editor", edl: "editor", preview: "editor", seconds: "editor", title: "editor", hookOptions: "editor", script: "editor",
   stage: "stage", coverAt: "cover",
 };

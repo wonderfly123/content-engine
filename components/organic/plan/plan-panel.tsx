@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CaptionField, useCaptionDraft } from "@/components/reels/caption-step";
 import { CollabWith } from "@/components/reels/collab-with";
+import { TagPeople } from "@/components/reels/tag-people";
 import { isPicture, pictureSubtitle } from "@/components/reels/picture-logic";
 import { Player } from "@/components/reels/shared";
 import { SlideViewer } from "@/components/reels/slide-viewer";
@@ -48,10 +49,15 @@ export function PlanPanel({
   useEffect(() => setTime(plan.time), [plan.time]);
   // The plan's collaborators, never the suggestions: nothing is filled in for the person here.
   const collab = useCollabField({ ref: cut.ref, collaborators: plan.collaborators });
+  const [tagNames, setTagNames] = useState<string[]>(plan.userTags ?? []);
+  useEffect(() => setTagNames(plan.userTags ?? []), [plan.userTags]);
   const save = (next: Partial<CutPlan>) => onSave({ ...plan, ...next });
   const trial = isTrialMode(plan.mode);
   const story = plan.mode === "story";
   const canCollab = canApprove && !trial && !story;
+  // Tags are allowed on every Reel and picture post, a trial one too; never on a Story.
+  const canTag = canApprove && !story;
+  const tags = plan.userTags ?? [];
   const id = (name: string) => `plan-${name}-${cut.ref}`;
   // The post caption, edited here too: saved on blur, then the plan refetches so "No caption" clears.
   const qc = useQueryClient();
@@ -99,7 +105,7 @@ export function PlanPanel({
       {!picture && canEdit && (
         <WhereItGoes
           where={whereOf(plan.mode)}
-          onWhere={(w) => save({ mode: w, ...(w === "trial-manual" || w === "story" ? { collaborators: [] } : {}) })}
+          onWhere={(w) => save({ mode: w, ...(w === "trial-manual" || w === "story" ? { collaborators: [] } : {}), ...(w === "story" ? { userTags: undefined } : {}) })}
           autoGraduate={plan.mode === "trial-auto"}
           onAuto={(auto) => save({ mode: auto ? "trial-auto" : "trial-manual" })}
         />
@@ -110,6 +116,12 @@ export function PlanPanel({
           onChange={(names) => { collab.setNames(names); save({ collaborators: names }); }} />
       )}
       {!canCollab && plan.collaborators.length > 0 && <p className="text-xs text-muted-foreground">Collab with {plan.collaborators.map((n) => `@${n}`).join(", ")}</p>}
+
+      {canTag && (
+        <TagPeople id={id("tags")} cutRef={cut.ref} names={tagNames} suggestions={collab.suggestions}
+          onChange={(names) => { setTagNames(names); save({ userTags: names.length > 0 ? names : undefined }); }} />
+      )}
+      {!canTag && !story && tags.length > 0 && <p className="text-xs text-muted-foreground">Tagged {tags.map((n) => `@${n}`).join(", ")}</p>}
 
       {!story && (
         <div className="flex flex-col gap-1">

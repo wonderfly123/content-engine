@@ -19,7 +19,7 @@ import { applyChanges, same, type FieldChange } from "./sync-plan";
 /** State the earlier push did not carry: copied unless the row has its own newer value. */
 export const UNPUSHED_FIELDS = [
   "hookOptions", "hook", "hookBurned", "hookSeconds", "hookPos", "clipNotes", "edits", "approval", "script", "voiceScript",
-  "scheduledFor", "postId", "trial", "placement", "collaborators", "coverAt", "choicesSavedAt",
+  "scheduledFor", "postId", "trial", "placement", "collaborators", "userTags", "coverAt", "choicesSavedAt",
 ] as const satisfies readonly (keyof ReelCut)[];
 
 /** State the earlier push carried: the disk value wins only when the disk cut is newer than the row. */

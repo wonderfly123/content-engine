@@ -35,15 +35,17 @@ async function main(): Promise<void> {
   if (job && cutId && !found) throw new Error(`no cut ${job}/${cutId} in review for brand "${slug}"; run reel:sync push first if it is new`);
   // Collaborators the reviewer chose in Final review travel with the cut (an approval that waited for new opening text keeps them too).
   const collaborators = found?.row.cut.approval?.collaborators ?? found?.row.cut.collaborators;
+  // The people tagged in Final review travel the same way.
+  const userTags = found?.row.cut.approval?.userTags ?? found?.row.cut.userTags;
   const done = await scheduleCut({
-    brandSlug: slug, workspaceId: found?.scope.workspaceId, video: resolve(videoArg), caption, when: new Date(whenArg), mode, coverAt, title, job, cutId, edl: found?.row.cut.local?.edl, collaborators,
+    brandSlug: slug, workspaceId: found?.scope.workspaceId, video: resolve(videoArg), caption, when: new Date(whenArg), mode, coverAt, title, job, cutId, edl: found?.row.cut.local?.edl, collaborators, userTags,
     // A library photo the reviewer chose as the cover travels with the cut too.
     coverAssetId: found?.row.cut.coverAssetId,
   });
   console.log(`scheduled "${done.title}" for ${done.when.toLocaleString()} on ${done.brandName} Instagram (${mode})`);
   console.log(`post ${done.postId}`);
   if (found) {
-    await recordScheduled(found.scope, found.row.id, { postId: done.postId, when: done.when, caption, coverAt, mode, collaborators });
+    await recordScheduled(found.scope, found.row.id, { postId: done.postId, when: done.when, caption, coverAt, mode, collaborators, userTags });
     console.log(`cut ${job}/${cutId} is now scheduled in review (run reel:sync pull to refresh review.json)`);
   }
   // The finished video is tagged by the AI after the post is made: wait for it so the process does not stop first.

@@ -63,6 +63,10 @@ describe("what a picture piece sends", () => {
     expect(pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00", ["a", "b"])).toMatchObject({ collaborators: ["a", "b"] });
     expect(pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00", [])).not.toHaveProperty("collaborators");
   });
+  it("adds the people tagged only when there are some", () => {
+    expect(pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00", [], ["t1", "t2"])).toMatchObject({ userTags: ["t1", "t2"] });
+    expect(pictureScheduleBody(carousel, "Hello", "2026-12-05T09:00", ["a"], [])).not.toHaveProperty("userTags");
+  });
   it("accepts with no voice-over and no opening text, and no trim (the accept route requires both fields)", () => {
     const form = pictureAcceptForm(carousel);
     expect(Object.fromEntries(form.entries())).toEqual({ ref: carousel.ref, voice: "0", hook: "" });
