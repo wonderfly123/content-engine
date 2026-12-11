@@ -9,7 +9,7 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 export function cleanResult(r: AnyResult): AnyResult {
   if (!r.ok) return { ok: false, error: safeMessage(String(r.error ?? "Rendering failed.")) || "Rendering failed." };
   if ("pictures" in r) {
-    const pictures = Array.isArray(r.pictures) ? r.pictures.map((p) => ({ sizeBytes: Number(p?.sizeBytes), width: Number(p?.width), height: Number(p?.height) })) : [];
+    const pictures = Array.isArray(r.pictures) ? r.pictures.map((p) => ({ sizeBytes: Number(p?.sizeBytes), width: Number(p?.width), height: Number(p?.height), ...(p?.cropped === true ? { cropped: true } : {}) })) : [];
     return { ok: true, pictures, computeSeconds: Number(r.computeSeconds) };
   }
   // A transcribe result never carries the audio on: it is not stored or sent (src/index.ts hands it to Workers AI first).

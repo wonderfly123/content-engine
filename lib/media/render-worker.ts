@@ -13,9 +13,10 @@
  *          played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
- *     { kind: "pictures", jobId, height, slides: [{ url, text: { value, x, y, sizePct, widthPct, color }, output: { url, contentType: "image/jpeg" } }], callbackUrl }
- *       -> each clean slide 1080 wide by `height` (1350 for 4:5) with its text burned in, laid out as the video's opening
- *          text is (centre x, y in percent of the picture), a JPEG at q 2 with no metadata (lib/reels/picture-render.ts)
+ *     { kind: "pictures", jobId, height, slides: [{ url, text?: { value, x, y, sizePct, widthPct, color }, crop?: { zoom, x, y }, output: { url, contentType: "image/jpeg" } }], callbackUrl }
+ *       -> each clean slide 1080 wide by `height` (1350 for 4:5), zoomed by `crop` when it has one (zoom 1..3 on the point x, y
+ *          of the picture, 0..1) and with its text burned in, laid out as the video's opening text is (centre x, y in percent of
+ *          the picture), a JPEG at q 2 with no metadata (lib/reels/picture-render.ts). A slide has `text`, `crop` or both.
  *     { kind: "prepare", jobId, width: 1080, height, source: { url }, focus: { x, y }, output: { url, contentType: "image/jpeg" }, callbackUrl }
  *       -> a picture the reviewer added (JPEG, PNG, HEIC or WebP) made into a clean slide: upright, filling 1080 x `height`,
  *          cropped around the focus (0 to 1), a JPEG at q 2 with no metadata (lib/reels/slide-pictures-server.ts)
@@ -27,7 +28,8 @@
  *   later: POST callbackUrl, signed (renderSignatureValid below)
  *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor?,
  *       textWidthPct?, captionsWidthPct? } | { jobId, kind, ok: false, error }
- *     pictures: { jobId, kind: "pictures", ok: true, pictures: [{ sizeBytes, width, height }], computeSeconds } (in slide order) | the same failure
+ *     pictures: { jobId, kind: "pictures", ok: true, pictures: [{ sizeBytes, width, height, cropped? }], computeSeconds } (in slide order; `cropped`
+ *       true for a slide that had a `crop`: an older service drops it, so a zoomed slide without it counts as failed) | the same failure
  *     prepare: the same with kind "prepare" and exactly one picture
  *     `text` / `voice` / `captions` (booleans) say whether each was applied, `textSizePct` / `textColor` what the text
  *     was burned with, and `textWidthPct` / `captionsWidthPct` the line width each was wrapped to. A container older than those fields drops them and answers without them, so a render that asked
@@ -195,8 +197,10 @@ export interface PicturesJob {
   height: number;
   slides: Array<{
     url: string;
-    /** As the opening text: 1 to 120 characters (line breaks allowed), centre x 10..90 and y 5..95 percent, size 3..14, width 30..95, #RRGGBB. */
-    text: { value: string; x: number; y: number; sizePct: number; widthPct: number; color: string };
+    /** As the opening text: 1 to 120 characters (line breaks allowed), centre x 10..90 and y 5..95 percent, size 3..14, width 30..95, #RRGGBB. Absent for a zoom-only slide. */
+    text?: { value: string; x: number; y: number; sizePct: number; widthPct: number; color: string };
+    /** Zoom 1..3 on the clean picture, centred on (x, y) of it (0..1), applied before the text (lib/reels/slide-frame.ts cropRect). A slide needs `text`, `crop` or both. */
+    crop?: { zoom: number; x: number; y: number };
     output: { url: string; contentType: "image/jpeg" };
   }>;
   callbackUrl: string;
@@ -372,7 +376,8 @@ export const picturesCallbackSchema = z.discriminatedUnion("ok", [
     jobId: z.string().uuid(),
     kind: z.literal("pictures"),
     ok: z.literal(true),
-    pictures: z.array(z.object({ sizeBytes: z.number().int().positive(), width: z.number().int().positive(), height: z.number().int().positive() })).min(1).max(10),
+    // `cropped`: the picture was zoomed as asked (a service from before the zoom answers without it).
+    pictures: z.array(z.object({ sizeBytes: z.number().int().positive(), width: z.number().int().positive(), height: z.number().int().positive(), cropped: z.boolean().optional() })).min(1).max(10),
     computeSeconds: z.number().nonnegative().nullable().optional(),
   }),
   z.object({

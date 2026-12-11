@@ -1,5 +1,5 @@
 /**
- * The `pictures` job in the container: each clean slide read from its link, its text drawn (src/pictures.ts), the JPEG
+ * The `pictures` job in the container: each clean slide read from its link, zoomed and its text drawn (src/pictures.ts), the JPEG
  * checked for its size and PUT to its output link. One slide at a time (a picture takes well under a second). Errors that
  * come back never include a link.
  */
@@ -16,13 +16,13 @@ export async function pictures(job: PicturesJob, ctx: Ctx): Promise<Omit<Picture
   for (let i = 0; i < job.slides.length; i++) {
     const slide = job.slides[i];
     const n = String(i + 1).padStart(2, "0");
-    const layout = layoutPictureText(slide.text, job.height);
+    const layout = slide.text ? layoutPictureText(slide.text, job.height) : null;
     // Each line in its own file: no words ever enter a filter string.
-    const files = layout.lines.map((_, l) => join(ctx.dir, `picture${n}-${l}.txt`));
-    await Promise.all(layout.lines.map((line, l) => writeFile(files[l], line.text)));
+    const files = layout ? layout.lines.map((_, l) => join(ctx.dir, `picture${n}-${l}.txt`)) : [];
+    if (layout) await Promise.all(layout.lines.map((line, l) => writeFile(files[l], line.text)));
     const file = join(ctx.dir, `picture${n}.jpg`);
     try {
-      await ffmpeg(ctx, pictureArgs(slide.url, job.height, { layout, files, fontFile: process.env.RENDER_FONT_FILE || FONT_FILE, shotStart: 0 }, file));
+      await ffmpeg(ctx, pictureArgs(slide.url, job.height, layout && { layout, files, fontFile: process.env.RENDER_FONT_FILE || FONT_FILE, shotStart: 0 }, file, slide.crop));
     } catch (e) {
       if (e instanceof JobError && /failed:/.test(e.message)) throw new JobError(`Picture ${i + 1} could not be read or drawn. ${e.message}`);
       throw e;
@@ -32,7 +32,7 @@ export async function pictures(job: PicturesJob, ctx: Ctx): Promise<Omit<Picture
     const height = Number(probed.streams?.[0]?.height);
     if (width !== PICTURE_WIDTH || height !== job.height) throw new JobError(`Picture ${i + 1} came out ${width}x${height} instead of ${PICTURE_WIDTH}x${job.height}.`);
     await putFile(ctx, slide.output.url, file, slide.output.contentType);
-    out.push({ sizeBytes: (await stat(file)).size, width, height });
+    out.push({ sizeBytes: (await stat(file)).size, width, height, ...(slide.crop ? { cropped: true } : {}) });
   }
   return { ok: true, pictures: out };
 }

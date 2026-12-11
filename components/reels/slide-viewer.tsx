@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { moveItem } from "@/lib/reels/slide-order";
 import { slideAlt, slideAspect, slideUrl, stepSlide } from "./picture-logic";
+import { FrameDragLayer, framedImageStyle } from "./slide-frame-panel";
+import type { SlideFrameDraft } from "./use-slide-frame";
 import type { SlidePictures } from "./use-slide-pictures";
 
 interface SlideViewerProps {
@@ -19,6 +21,9 @@ interface SlideViewerProps {
   onCurrent?: (file: string) => void;
   /** Adding, replacing and removing pictures (Review and edit): an × on each thumbnail, picture files dropped on a thumbnail replace it, on the strip add them. */
   pictures?: SlidePictures;
+  /** Each slide's zoom (Review and edit, with `clean`): the clean picture is drawn zoomed, and dragging it moves it unless `frameLocked`. Not for burned copies, which already have it. */
+  frame?: SlideFrameDraft;
+  frameLocked?: boolean;
 }
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
@@ -28,7 +33,7 @@ const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Fi
  * With `onReorder` (and more than one picture) the thumbnails can be dragged into a new order, or moved with Alt/Option + Left/Right;
  * the new order shows at once and goes back if `onReorder` rejects. The picture on show stays the same picture after a move.
  */
-export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent, pictures }: SlideViewerProps) {
+export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent, pictures, frame, frameLocked = false }: SlideViewerProps) {
   // The order shown: the cut's own, or the one just chosen while it saves (dropped once the cut itself changes).
   const [chosen, setChosen] = useState<string[] | null>(null);
   const serverOrder = cut.slides.join("|");
@@ -55,6 +60,10 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
     const t = pictures?.sending.find((x) => x.target.action === "replace" && x.target.file === file);
     return t ? { url: t.url } : null;
   };
+  // Zoomed pictures: only the clean ones are drawn framed (a burned copy has its zoom in the picture).
+  const framedOf = (file: string) => (clean && frame ? frame.of(file) : null);
+  // The small pictures are 4:5 boxes: the same crop fits them only for 4:5 slides.
+  const thumbsFramed = Math.abs(slideAspect(cut) - 0.8) < 0.005;
   const showStrip = pager || pendingAdds.length > 0 || canChange;
   const [fileOver, setFileOver] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -156,9 +165,11 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
             alt={slideAlt(i, total, cut.title)}
             loading={i === at ? "eager" : "lazy"}
             draggable={false}
-            className={`absolute inset-0 h-full w-full object-contain ${i === at ? "" : "hidden"}`}
+            className={`${framedOf(file) ? "object-fill" : "absolute inset-0 h-full w-full object-contain"} ${i === at ? "" : "hidden"}`}
+            style={framedImageStyle(framedOf(file), cut.slideSize)}
           />
         ))}
+        {frame && clean && !frameLocked && current ? <FrameDragLayer file={current} draft={frame} /> : null}
         {overlay && current ? overlay(current) : null}
         {current && replacing(current) && <Pending url={replacing(current)!.url} label="Getting the new picture ready" />}
       </div>
@@ -206,7 +217,11 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
                   className={`relative block aspect-[4/5] h-14 overflow-hidden rounded bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${i === at ? "ring-2 ring-primary" : "opacity-70 hover:opacity-100"} ${fileOver === file ? "ring-2 ring-primary opacity-100" : ""} ${canReorder ? "cursor-grab active:cursor-grabbing" : ""} ${dragging === file ? "opacity-30" : ""} ${drop === i && dragging ? "before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-1 before:bg-primary" : ""} ${drop === i + 1 && i === total - 1 && dragging ? "after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-1 after:bg-primary" : ""}`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={slideUrl(cut, file, clean)} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
+                  <img
+                    src={slideUrl(cut, file, clean)} alt="" loading="lazy" draggable={false}
+                    className={framedOf(file) && thumbsFramed ? "object-fill" : "h-full w-full object-cover"}
+                    style={thumbsFramed ? framedImageStyle(framedOf(file), cut.slideSize) : undefined}
+                  />
                   {replacing(file) && <Pending url={replacing(file)!.url} label={`Getting a new picture ready for slide ${i + 1}`} small />}
                 </button>
                 {canChange && total > 1 && !replacing(file) && (

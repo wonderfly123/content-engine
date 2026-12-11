@@ -1,10 +1,12 @@
 /**
- * Pure rules for putting a picture piece's text on its pictures (lib/reels/picture-render.ts does the database,
+ * Pure rules for putting a picture piece's text and zoom on its pictures (lib/reels/picture-render.ts does the database,
  * storage and render service): which slides need burning, when a render in flight counts as failed, and the cut after
- * a render lands or fails. Every burn is made from the clean picture (`slide.key`), so text never compounds; the copy
- * goes on the slide as `slide.burned` with the text it carries, and a slide whose text is unchanged keeps its copy.
+ * a render lands or fails. Every burn is made from the clean picture (`slide.key`), so text and zoom never compound; the
+ * copy goes on the slide as `slide.burned` with the text and frame it carries, and a slide whose text and frame are
+ * unchanged keeps its copy. A slide is burned when it has text or a zoom.
  */
 import { RENDER_TIMEOUT_MS } from "./cloud-clips";
+import { isFramed, sameSlideFrame, type SlideFrame } from "./slide-frame";
 import { sameSlideText, type SlideTextBlock } from "./slide-text";
 import { coverFromFirst, postedKey } from "./slide-order";
 import { inFirstReview } from "./stores/refusals";
@@ -15,6 +17,14 @@ export const PICTURES_RENDERING = "The text is being put on your pictures. Wait 
 export const PICTURES_ACCEPT_IN = "Your accept is already in. The pictures move to Final review when the text is on them.";
 export const PICTURES_TEXT_CHANGED = "The text changed meanwhile. Accept again.";
 export const PICTURES_NEED_NEW_SERVICE = "The render service needs its new version before it can put text on pictures. Remove the text to accept now, or try again later.";
+export const PICTURES_FRAME_NEEDS_NEW_SERVICE = "The render service needs its new version before it can zoom pictures. Reset the zoom to accept now, or try again later.";
+
+/** One slide to burn: its text and/or its zoom (at least one). */
+export interface BurnItem {
+  file: string;
+  text?: SlideTextBlock;
+  frame?: SlideFrame;
+}
 
 /** The picture render in flight that still counts (less than 30 minutes old), or null. */
 export function livePictureRender(cut: Pick<UploadedCut, "pictureRender">, now: Date): PictureRender | null {
@@ -35,12 +45,19 @@ export function pictureRenderState(cut: Pick<UploadedCut, "pictureRender" | "las
   return { rendering: null, renderError: last && !last.ok ? last.error ?? "The text could not be put on your pictures." : null };
 }
 
-/** The slides whose text is not in a burned copy yet (new, moved, resized, recoloured or retyped), in slide order. */
-export function slidesToBurn(cut: Pick<UploadedCut, "slides" | "slideText">): Array<{ file: string; text: SlideTextBlock }> {
-  const out: Array<{ file: string; text: SlideTextBlock }> = [];
+/** The slide's text when it has words, else undefined. */
+const wordsOf = (cut: Pick<UploadedCut, "slideText">, file: string): SlideTextBlock | undefined => (cut.slideText?.[file]?.text ? cut.slideText[file] : undefined);
+/** The slide's frame when it is zoomed in, else undefined. */
+const zoomOf = (cut: Pick<UploadedCut, "slideFrame">, file: string): SlideFrame | undefined => (isFramed(cut.slideFrame?.[file]) ? cut.slideFrame![file] : undefined);
+
+/** The slides whose text or zoom is not in a burned copy yet (new, moved, resized, recoloured, retyped, zoomed or reframed), in slide order. */
+export function slidesToBurn(cut: Pick<UploadedCut, "slides" | "slideText" | "slideFrame">): BurnItem[] {
+  const out: BurnItem[] = [];
   for (const s of cut.slides ?? []) {
-    const text = cut.slideText?.[s.file];
-    if (text?.text && (!sameSlideText(text, s.burned?.text) || burnedIsStale(s))) out.push({ file: s.file, text });
+    const text = wordsOf(cut, s.file);
+    const frame = zoomOf(cut, s.file);
+    if (!text && !frame) continue;
+    if (!sameSlideText(text, s.burned?.text) || !sameSlideFrame(frame, s.burned?.frame) || burnedIsStale(s)) out.push({ file: s.file, ...(text ? { text } : {}), ...(frame ? { frame } : {}) });
   }
   return out;
 }
@@ -49,15 +66,15 @@ export function slidesToBurn(cut: Pick<UploadedCut, "slides" | "slideText">): Ar
 export const burnedIsStale = (s: Pick<SlideFile, "key" | "burned">): boolean => Boolean(s.burned?.from) && s.burned!.from !== s.key;
 
 /** The same slides with the same text: what Accept read is still what the row holds. */
-export const sameBurnPlan = (a: ReadonlyArray<{ file: string; text: SlideTextBlock }>, b: ReadonlyArray<{ file: string; text: SlideTextBlock }>): boolean =>
-  a.length === b.length && a.every((x, i) => x.file === b[i].file && sameSlideText(x.text, b[i].text));
+export const sameBurnPlan = (a: ReadonlyArray<BurnItem>, b: ReadonlyArray<BurnItem>): boolean =>
+  a.length === b.length && a.every((x, i) => x.file === b[i].file && sameSlideText(x.text, b[i].text) && sameSlideFrame(x.frame, b[i].frame));
 
-/** Slides that no longer have text, or whose copy was made from an older picture, go back to their clean picture (the cover follows the first slide). */
+/** Slides that no longer have text or a zoom, or whose copy was made from an older picture, go back to their clean picture (the cover follows the first slide). */
 export function dropUnwantedBurns(cut: UploadedCut): void {
   if (!cut.slides) return;
   const firstBefore = cut.slides[0] ? postedKey(cut.slides[0]) : null;
   cut.slides = cut.slides.map((s) => {
-    if (!s.burned || (cut.slideText?.[s.file]?.text && !burnedIsStale(s))) return s;
+    if (!s.burned || ((wordsOf(cut, s.file) || zoomOf(cut, s.file)) && !burnedIsStale(s))) return s;
     const { burned: _gone, ...clean } = s;
     return clean;
   });
@@ -88,7 +105,7 @@ export function landPictures(input: UploadedCut, outputs: Map<string, { sizeByte
   cut.slides = cut.slides.map((s) => {
     const done = render.slides.find((r) => r.file === s.file);
     const out = done ? outputs.get(s.file) : undefined;
-    return done && out ? { ...s, burned: { key: done.key, sizeBytes: out.sizeBytes, mediaId: out.mediaId, text: done.text, from: s.key } } : s;
+    return done && out ? { ...s, burned: { key: done.key, sizeBytes: out.sizeBytes, mediaId: out.mediaId, ...(done.text ? { text: done.text } : {}), ...(done.frame ? { frame: done.frame } : {}), from: s.key } } : s;
   });
   coverFromFirst(cut);
   cut.pictureRender = null;
