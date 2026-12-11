@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -146,7 +146,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   }, [qc, brandSlug, brandId]);
   // A cut whose Accept is in flight shows as accepted and being finished at once (as on the review pages), so it leaves Review and edit and the drawer closes.
   const accepting = usePendingAccepts();
-  const cuts = cutsQ.data ? withPendingAccepts(cutsQ.data, accepting) : null;
+  const cuts = useMemo(() => (cutsQ.data ? withPendingAccepts(cutsQ.data, accepting) : null), [cutsQ.data, accepting]);
 
   // The open cut lives in the address (?cut=<ref>, a cut's `ref`): a link opens it, a reload keeps it, closing removes it.
   const router = useRouter();
