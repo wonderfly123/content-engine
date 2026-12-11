@@ -160,11 +160,13 @@ export function nextFreeFeedDay(cuts: readonly Planned[], today: string): string
  * slots). A video in Feed goes to the Reels tab only until someone picks the grid; a picture piece is a grid post. In
  * Feed it keeps the collaborators chosen in Final review; a trial takes none.
  */
-export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators">, date: string, lane: Lane): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
+export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[] }, date: string, lane: Lane): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
   const picture = isPictureCut(cut);
+  // The people tagged in Final review come along in either lane.
+  const tags = cut.userTags?.length ? { userTags: [...cut.userTags] } : {};
   if (lane === "trial") {
     if (picture) return { ok: false, problem: "A carousel or picture post can't be a trial Reel." };
-    return { ok: true, plan: { date, time: "17:00", mode: "trial-manual", collaborators: [] } };
+    return { ok: true, plan: { date, time: "17:00", mode: "trial-manual", collaborators: [], ...tags } };
   }
-  return { ok: true, plan: { date, time: "11:00", mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3) } };
+  return { ok: true, plan: { date, time: "11:00", mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3), ...tags } };
 }

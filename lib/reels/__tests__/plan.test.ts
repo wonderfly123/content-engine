@@ -65,13 +65,16 @@ describe("finalReviewStart", () => {
   const later = "2026-12-10T09:00";
   it("starts a planned cut from its plan", () => {
     expect(finalReviewStart({ plan: { date: "2027-01-07", time: "17:30", mode: "trial-auto", collaborators: [] }, placement: "reels-only", collaborators: ["old"] }, later))
-      .toEqual({ where: "trial-manual", autoGraduate: true, collaborators: [], when: "2027-01-07T17:30" });
+      .toEqual({ where: "trial-manual", autoGraduate: true, collaborators: [], userTags: [], when: "2027-01-07T17:30" });
+    // The plan's people tagged win over the cut's own list.
+    expect(finalReviewStart({ plan: { date: "2027-01-07", time: "11:00", mode: "normal", collaborators: [], userTags: ["t"] }, userTags: ["old"] }, later)).toMatchObject({ userTags: ["t"] });
     expect(finalReviewStart({ plan: { date: "2027-01-07", time: "11:00", mode: "normal", collaborators: ["a"] } }, later)).toMatchObject({ where: "normal", collaborators: ["a"] });
   });
   it("keeps today's start without a plan", () => {
     expect(finalReviewStart({}, later)).toEqual({ where: "trial-manual", autoGraduate: false, collaborators: undefined, when: later });
     expect(finalReviewStart({ choicesSavedAt: "x" }, later).where).toBe("normal");
     expect(finalReviewStart({ placement: "story" }, later).where).toBe("story");
+    expect(finalReviewStart({ userTags: ["saved"] }, later).userTags).toEqual(["saved"]);
     expect(finalReviewStart({ trial: "auto", collaborators: ["b"] }, later)).toMatchObject({ where: "trial-manual", autoGraduate: true, collaborators: ["b"] });
   });
 });

@@ -81,3 +81,14 @@ export function cutFieldsFor(mode: ReelMode, collaborators?: string[]): { trial:
 export function collabLabel(cut: { collaborators?: string[] | null }): string | null {
   return cut.collaborators?.length ? `Collab with ${cut.collaborators.map((n) => `@${n}`).join(", ")}` : null;
 }
+
+/** "Tagged @a, @b" for a scheduled cut with people tagged; null when it has none. */
+export function tagsLabel(cut: { userTags?: string[] | null }): string | null {
+  return cut.userTags?.length ? `Tagged ${cut.userTags.map((n) => `@${n}`).join(", ")}` : null;
+}
+
+/** Records the people tagged on the cut once the post is made: a list sets it, an empty list clears it. */
+export function setCutUserTags(cut: { userTags?: string[] }, names: readonly string[]): void {
+  if (names.length > 0) cut.userTags = [...names];
+  else delete cut.userTags;
+}

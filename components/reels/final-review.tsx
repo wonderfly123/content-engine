@@ -11,12 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
-import { collabLabel, modeProblem, placementLabel, type ReelMode } from "@/lib/reels/placement";
+import { collabLabel, modeProblem, placementLabel, tagsLabel, type ReelMode } from "@/lib/reels/placement";
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { finalReviewStart } from "@/lib/reels/plan";
 import { ClipNotes } from "./clip-notes";
 import { CollabWith } from "./collab-with";
+import { TagPeople } from "./tag-people";
 import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
@@ -43,6 +44,7 @@ export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => voi
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {placementLabel(cut)}. See the Calendar.
       </p>
       {collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
+      {tagsLabel(cut) && <p className="text-sm text-muted-foreground">{tagsLabel(cut)}</p>}
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
       {canApprove && (
         <>
@@ -79,6 +81,9 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   // A plan's collaborators count as a chosen list (no suggestions are filled in over them).
   const collab = useCollabField({ ref: cut.ref, collaborators: start.collaborators });
   const collaborators = story ? [] : collab.names;
+  // "Tag people": up to 20 accounts tagged in the post (the plan's, else the cut's saved list). None on a Story.
+  const [tagNames, setTagNames] = useState<string[]>(start.userTags ?? []);
+  const userTags = story ? [] : tagNames;
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Notes can be pinned to clips when the finished video still runs on the clip list's timing (no trim was applied to it).
@@ -94,7 +99,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators }), hook: local ? hook.trim() : burned }),
+      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators, userTags }), hook: local ? hook.trim() : burned }),
     }),
     onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -111,7 +116,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onError: (e) => toast.error((e as Error).message),
   });
   const saveChoices = useMutation({
-    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), ...(!story && canApprove ? { userTags } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -141,6 +146,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
         <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
       )}
       {canApprove && !story && <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />}
+      {canApprove && !story && <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={tagNames} onChange={setTagNames} suggestions={collab.suggestions} />}
       {!story && (
         <>
         <label className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</label>

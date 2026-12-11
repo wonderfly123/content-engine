@@ -96,10 +96,17 @@ export function PlanView() {
         <div>
           <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
           <h1 className="text-2xl font-semibold">Final review</h1>
-          <FinalReviewTabs active="plan" planned={planned.length} />
-          {planned.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{planned.length} planned · {tray.length} not planned yet</p>}
+          <FinalReviewTabs active="plan" />
         </div>
-        {canApprove && planned.length > 0 && <ScheduleAll cuts={planned} />}
+        <div className="flex items-center gap-3">
+          {planned.length + tray.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              <span className="font-medium tabular-nums text-foreground">{planned.length}</span> of{" "}
+              <span className="tabular-nums">{planned.length + tray.length}</span> in Final review planned
+            </p>
+          )}
+          {canApprove && planned.length > 0 && <ScheduleAll cuts={planned} />}
+        </div>
       </header>
 
       {isLoading && (

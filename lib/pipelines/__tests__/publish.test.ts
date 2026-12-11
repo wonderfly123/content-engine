@@ -226,6 +226,17 @@ describe("publishDuePosts — collaborators", () => {
     expect(result.failed).toBe(1);
     expect(db.store.get("posts")?.[0]?.status).toBe("failed");
   });
+
+  it("hands the saved people tagged to the publisher as user_tags, cleaned; none saved is an empty list", async () => {
+    expect((await run({ userTags: ["@Tagged", "two"] })).publish.mock.calls[0][0].user_tags).toEqual(["tagged", "two"]);
+    expect((await run({})).publish.mock.calls[0][0].user_tags).toEqual([]);
+  });
+
+  it("fails the post with the reason when the saved tags are not valid, and does not publish", async () => {
+    const { publish, result } = await run({ userTags: ["not valid!"] });
+    expect(publish).not.toHaveBeenCalled();
+    expect(result.failed).toBe(1);
+  });
 });
 
 describe("publishDuePosts — carousel", () => {

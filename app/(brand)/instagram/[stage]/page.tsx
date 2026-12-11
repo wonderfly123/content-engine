@@ -98,7 +98,7 @@ export default function InstagramPipelinePage() {
       <header>
         <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
         <h1 className="text-2xl font-semibold">{stage.title}</h1>
-        {stageKey === "final" && <FinalReviewTabs active="videos" planned={shown.filter((c) => c.stage === "final_review" && c.plan).length} />}
+        {stageKey === "final" && <FinalReviewTabs active="videos" />}
         {inClaudeQueue > 0 && <p className="mt-1 text-sm text-muted-foreground"><Link href="/instagram/claude" className="underline underline-offset-2">{inClaudeQueue} in the Claude queue</Link></p>}
       </header>
 
