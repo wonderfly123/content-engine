@@ -23,7 +23,7 @@ import type { StoredCutMusic } from "@/lib/editor/manifest";
 import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions";
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
-import type { SlideTextBlock } from "@/lib/reels/slide-text";
+import type { SlideFrame } from "@/lib/reels/slide-frame"; import type { SlideTextBlock } from "@/lib/reels/slide-text";
 import type { CutPlan } from "@/lib/reels/plan";
 
 /** What a request about a cut names: its row id. */
@@ -76,20 +76,17 @@ export interface SlideFile {
   mediaId: string | null;
   width: number;
   height: number;
-  /**
-   * A copy of this picture with its text burned in (lib/reels/picture-render.ts), and the text it carries. Made from the
-   * clean picture (`key`) on Accept; what Final review shows, the cover and what posts. It moves with its slide on a
-   * reorder. The key never leaves the server.
-   */
+  /** A copy of this picture with its text and zoom burned in (lib/reels/picture-render.ts): made from the clean picture (`key`) on Accept; what Final review shows, the cover and what posts. Moves with its slide; the key never leaves the server. */
   burned?: BurnedSlide;
 }
 
-/** A slide's copy with text burned in: where it is, its size, the media row that counts it, and the text in it. */
+/** A slide's copy with text and/or zoom burned in: where it is, its size, the media row that counts it, and the text and frame in it. */
 export interface BurnedSlide {
   key: string;
   sizeBytes: number;
   mediaId: string | null;
-  text: SlideTextBlock;
+  text?: SlideTextBlock;
+  frame?: SlideFrame;
   /** The clean picture it was made from: a copy whose `from` is not the slide's `key` any more is stale and burned again. Absent on copies made before it was kept. */
   from?: string;
 }
@@ -137,8 +134,8 @@ export interface PictureRender {
   jobId: string;
   requestedAt: string;
   by: string;
-  /** The slides being burned: each one's file name, where its copy goes (never leaves the server) and the text. */
-  slides: Array<{ file: string; key: string; text: SlideTextBlock }>;
+  /** The slides being burned: each one's file name, where its copy goes (never leaves the server), its text and its frame (at least one). */
+  slides: Array<{ file: string; key: string; text?: SlideTextBlock; frame?: SlideFrame }>;
 }
 
 /** A local file as it was when last uploaded to R2: a sync compares these to see whether the file changed. */
@@ -332,6 +329,8 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   captions?: CutCaptions;
   /** A picture piece's text, at most one block per slide, keyed by the slide's file name (lib/reels/slide-text.ts). */
   slideText?: Record<string, SlideTextBlock>;
+  /** A picture piece's zoom and place per slide file name, only for slides zoomed in (lib/reels/slide-frame.ts). */
+  slideFrame?: Record<string, SlideFrame>;
   /** A render putting that text on the pictures, in flight, or null. One older than 30 minutes counts as failed. */
   pictureRender?: PictureRender | null;
   /** How the last picture render ended. */
@@ -387,7 +386,7 @@ export interface PendingEdit {
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare"> {
+export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "slideFrame" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare"> {
   /** The cut's captions, or null when it has none. */
   captions: CaptionsView | null;
   /** video, carousel or image. */
@@ -396,6 +395,8 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   slides: string[];
   /** A picture piece's text per slide file name (empty for a video, and for a piece with its text burned in on upload). */
   slideText: Record<string, SlideTextBlock>;
+  /** A picture piece's zoom and place per slide file name (empty for a video; only slides zoomed in). */
+  slideFrame: Record<string, SlideFrame>;
   /** The pictures' size in pixels (all slides are the same size), or null for a video. */
   slideSize: { width: number; height: number } | null;
   /** A short stamp per slide file that changes when its picture does, so the browser loads a replaced picture again. */

@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { picturesCallbackSchema } from "@/lib/media/render-worker";
 import { callbackBody, validateJob, type PicturesJob } from "../src/contract.ts";
-import { pictureArgs, MAX_PICTURES } from "../src/pictures.ts";
+import { cropRect, pictureArgs, MAX_PICTURES } from "../src/pictures.ts";
+import { cropRect as appCropRect } from "@/lib/reels/slide-frame";
 import { cleanResult } from "../src/result.ts";
 import { baselinePxOf, fontPxOf, layoutPictureText, layoutText, linePxOf, PICTURE_FRAME_HEIGHT } from "../src/text.ts";
 
@@ -51,7 +52,73 @@ describe("validateJob: pictures", () => {
   });
 });
 
+describe("validateJob: pictures with a crop", () => {
+  const crop = { zoom: 2, x: 0.4, y: 0.6 };
+  const first = (raw: unknown) => ((validateJob(raw) as { job: PicturesJob }).job.slides[0]);
+  it("takes a crop with text, or a crop alone with no text", () => {
+    expect(first(job({ slides: [slide({ crop, junk: 1 })] }))).toEqual({ url: GET, text: { value: "Book your party", x: 50, y: 15, sizePct: 7, widthPct: 88, color: "#E3A838" }, crop, output: { url: PUT, contentType: "image/jpeg" } });
+    const only = first(job({ slides: [{ url: GET, crop: { ...crop, extra: 1 }, output: { url: PUT, contentType: "image/jpeg" } }] }));
+    expect(only).toEqual({ url: GET, crop, output: { url: PUT, contentType: "image/jpeg" } });
+    expect("text" in only).toBe(false);
+  });
+  it("a slide still needs text or a crop, and a null text is not a missing one", () => {
+    expect(error(job({ slides: [{ url: GET, output: { url: PUT, contentType: "image/jpeg" } }] }))).toMatch(/needs "text"/);
+    expect(error(job({ slides: [slide({ text: null, crop })] }))).toMatch(/needs "text"/);
+  });
+  it("refuses a crop outside the contract with a plain sentence", () => {
+    expect(error(job({ slides: [slide({ crop: { ...crop, zoom: 0.9 } })] }))).toBe('Picture 1: "crop.zoom" must be from 1 to 3.');
+    expect(error(job({ slides: [slide({ crop: { ...crop, zoom: 3.5 } })] }))).toMatch(/crop.zoom/);
+    expect(error(job({ slides: [slide({ crop: { ...crop, x: 1.2 } })] }))).toBe('Picture 1: "crop.x" must be from 0 to 1.');
+    expect(error(job({ slides: [slide({ crop: { ...crop, y: -0.1 } })] }))).toMatch(/crop.y/);
+    expect(error(job({ slides: [slide({ crop: "big" })] }))).toMatch(/"crop" needs/);
+    expect(error(job({ slides: [slide({ crop: { zoom: "2", x: 0.5, y: 0.5 } })] }))).toMatch(/crop.zoom/);
+  });
+});
+
+describe("cropRect: the same numbers as the app's lib/reels/slide-frame.ts", () => {
+  const cases: Array<[{ zoom: number; x: number; y: number }, number, number, { left: number; top: number; w: number; h: number }]> = [
+    [{ zoom: 2, x: 0.5, y: 0.5 }, 1080, 1350, { left: 270, top: 338, w: 540, h: 676 }],
+    [{ zoom: 3, x: 0, y: 1 }, 1080, 1350, { left: 0, top: 900, w: 360, h: 450 }],
+    [{ zoom: 1.5, x: 0.5, y: 0.25 }, 1080, 1350, { left: 180, top: 0, w: 720, h: 900 }],
+    [{ zoom: 1.7, x: 0.3, y: 0.7 }, 1080, 1350, { left: 6, top: 548, w: 636, h: 794 }],
+    [{ zoom: 2, x: 0.5, y: 0.5 }, 1080, 566, { left: 270, top: 142, w: 540, h: 284 }],
+  ];
+  it.each(cases)("%j on %ix%i", (crop, w, h, want) => {
+    expect(cropRect(crop, w, h)).toEqual(want);
+    expect(appCropRect(crop, w, h)).toEqual(want);
+  });
+  it("agrees with the app across a grid of zooms and centres", () => {
+    for (let zoom = 1.1; zoom <= 3.0001; zoom += 0.1) {
+      for (const x of [0, 0.13, 0.5, 0.77, 1]) {
+        for (const y of [0, 0.31, 0.5, 0.9, 1]) {
+          const c = { zoom: Math.round(zoom * 10) / 10, x, y };
+          expect(cropRect(c, 1080, 1350)).toEqual(appCropRect(c, 1080, 1350));
+          expect(cropRect(c, 1080, 566)).toEqual(appCropRect(c, 1080, 566));
+        }
+      }
+    }
+  });
+  it("is the whole picture at zoom 1", () => {
+    expect(cropRect({ zoom: 1, x: 0.2, y: 0.2 }, 1080, 1350)).toEqual({ left: 0, top: 0, w: 1080, h: 1350 });
+  });
+});
+
 describe("pictureArgs", () => {
+  it("zooms first (the crop rectangle, scaled back to the full size), then draws the text", () => {
+    const layout = layoutPictureText({ value: "Hi", x: 50, y: 50 }, 1350);
+    const args = pictureArgs(GET, 1350, { layout, files: ["/t.txt"], fontFile: "/f.otf", shotStart: 0 }, "/o.jpg", { zoom: 2, x: 0.5, y: 0.5 });
+    const vf = args[args.indexOf("-vf") + 1];
+    expect(vf.startsWith("scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,crop=540:676:270:338,scale=1080:1350:flags=lanczos,setsar=1,drawtext=")).toBe(true);
+  });
+  it("a zoom with no text has no drawtext, and no zoom or zoom 1 leaves the picture as it was", () => {
+    const vf = (args: string[]) => args[args.indexOf("-vf") + 1];
+    expect(vf(pictureArgs(GET, 566, null, "/o.jpg", { zoom: 3, x: 0.5, y: 0.5 }))).toBe("scale=1080:566:force_original_aspect_ratio=increase,crop=1080:566,crop=360:188:360:190,scale=1080:566:flags=lanczos,setsar=1");
+    expect(vf(pictureArgs(GET, 1350, null, "/o.jpg"))).toBe("scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,setsar=1");
+    expect(vf(pictureArgs(GET, 1350, null, "/o.jpg", { zoom: 1, x: 0.5, y: 0.5 }))).toBe("scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,setsar=1");
+  });
+});
+
+describe("pictureArgs (text)", () => {
   const files = ["/tmp/x/picture01-0.txt", "/tmp/x/picture01-1.txt"];
 
   it("fills 1080 x 1350, draws each line from its own file and writes a clean JPEG at quality 2", () => {
@@ -89,6 +156,17 @@ describe("pictureArgs", () => {
     const layout = layoutPictureText({ value: "Hi", x: 50, y: 50 });
     const vf = pictureArgs(GET, 1350, { layout, files: files.slice(0, 1), fontFile: "/f.otf", shotStart: 0 }, "/o.jpg");
     expect(vf[vf.indexOf("-vf") + 1]).toContain("enable='lt(t,1.000)'");
+  });
+});
+
+describe("pictures result and callback: cropped", () => {
+  const j = { jobId: "33333333-3333-4333-8333-333333333333", kind: "pictures" as const };
+  it("keeps `cropped` when it is true and drops it otherwise, and the app reads it", () => {
+    const done = { ok: true as const, pictures: [{ sizeBytes: 5, width: 1080, height: 1350, cropped: true }, { sizeBytes: 6, width: 1080, height: 1350, cropped: false, junk: 1 }], computeSeconds: 1 };
+    const clean = cleanResult(done as never);
+    expect(clean).toEqual({ ok: true, pictures: [{ sizeBytes: 5, width: 1080, height: 1350, cropped: true }, { sizeBytes: 6, width: 1080, height: 1350 }], computeSeconds: 1 });
+    const parsed = picturesCallbackSchema.safeParse(JSON.parse(callbackBody(j, clean as never)));
+    expect(parsed.success && parsed.data.ok && parsed.data.pictures[0].cropped).toBe(true);
   });
 });
 
