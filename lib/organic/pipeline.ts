@@ -4,6 +4,7 @@
  * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
  */
 import type { ToplineMetrics } from "@/components/analytics/topline-cards";
+import { finishingInBackground, inFirstReview, sentBack } from "@/lib/reels/review-lists";
 import { isPictureKind, type ReelCutView } from "@/lib/reels/stores/types";
 
 export interface PipelineCard {
@@ -99,19 +100,17 @@ const size = (cut: ReelCutView): string => {
 
 function cutCard(cut: ReelCutView, href: string): PipelineCard {
   const withEditor = cut.stage === "editing";
+  const finishing = finishingInBackground(cut);
   return {
     id: `${cut.job}/${cut.id}`,
     title: cut.title,
-    detail: `${cut.job} · ${size(cut)}${withEditor ? " · with the editor" : ""}`,
+    detail: `${cut.job} · ${size(cut)}${withEditor ? " · with the editor" : ""}${finishing ? " · finishing your video" : ""}`,
     href,
     cut,
     length: size(cut),
     ...(cut.plan?.date ? { plannedDate: cut.plan.date } : {}),
   };
 }
-
-/** A cut the reviewer sent back from the first review: it is in Claude's queue until the changes are made. */
-const isSentBack = (c: ReelCutView) => (c.stage === "cut_review" || c.stage === "voiceover") && Boolean(c.changesRequested);
 
 /** Reels in the Claude queue, "Review and edit" and "Final review" (the data behind /instagram/cuts and /instagram/final; plans live on the Final review page's Plan tab). */
 export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
@@ -123,6 +122,8 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
     if (!a.plan?.date || !b.plan?.date) return a.plan?.date ? -1 : b.plan?.date ? 1 : 0;
     return a.plan.date.localeCompare(b.plan.date) || (a.plan.time ?? "").localeCompare(b.plan.time ?? "");
   };
+  // A cut being finished goes first (as on the review page); the rest keep the plan order (sort is stable).
+  const byFinishing = (a: ReelCutView, b: ReelCutView) => Number(finishingInBackground(b)) - Number(finishingInBackground(a));
   return [
     {
       key: "claude",
@@ -130,7 +131,7 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       hint: "Sent back, Claude is making the changes",
       href: "/instagram/claude",
       available,
-      cards: all.filter(isSentBack).sort(byJob).map((c) => cutCard(c, "/instagram/claude")),
+      cards: all.filter(sentBack).sort(byJob).map((c) => cutCard(c, "/instagram/claude")),
     },
     {
       key: "review",
@@ -138,7 +139,7 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       hint: "Cuts and posts waiting on you",
       href: "/instagram/cuts",
       available,
-      cards: all.filter((c) => (c.stage === "cut_review" || c.stage === "voiceover") && !isSentBack(c)).sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
+      cards: all.filter((c) => inFirstReview(c) && !sentBack(c) && !c.finishing).sort(byJob).map((c) => cutCard(c, "/instagram/cuts")),
     },
     {
       key: "final",
@@ -147,7 +148,7 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
       href: "/instagram/final",
       available,
       planned: all.filter((c) => c.stage === "final_review" && c.plan).length,
-      cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing").sort(byJob).sort(byPlan).map((c) => cutCard(c, "/instagram/final")),
+      cards: all.filter((c) => c.stage === "final_review" || c.stage === "editing" || finishingInBackground(c)).sort(byJob).sort(byPlan).sort(byFinishing).map((c) => cutCard(c, "/instagram/final")),
     },
   ];
 }

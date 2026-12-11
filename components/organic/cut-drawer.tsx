@@ -9,7 +9,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
  * The open cut, in a drawer that slides in from the right over the board. Closing (Esc, the overlay, the X) calls
  * `onClose`. The last cut stays on screen while the drawer slides out, after the address has dropped `?cut=`.
  */
-export function CutDrawer({ cut, onClose, onDone }: { cut: ReelCutView | null; onClose: () => void; onDone: () => void }) {
+export function CutDrawer({ cut, onClose, onDone }: { cut: ReelCutView | null; onClose: () => void; onDone: () => void | Promise<void> }) {
   const [held, setHeld] = useState<ReelCutView | null>(cut);
   if (cut && cut !== held) setHeld(cut);
   const shown = cut ?? held;

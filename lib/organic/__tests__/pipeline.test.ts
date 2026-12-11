@@ -27,6 +27,21 @@ describe("buildPipeline", () => {
     expect(cols[4]!.cards[0]!.href).toBe("/analytics/post/d");
   });
 
+  it("lists a first-review cut being finished in Final review, first, and not in Review and edit", () => {
+    const cols = buildPipeline([cut({ id: "1", stage: "cut_review", finishing: true }), cut({ id: "2", stage: "cut_review" }), cut({ id: "3", stage: "final_review", job: "a-job" })], null);
+    expect(cols[1]!.cards.map((c) => c.id)).toEqual(["job1/2"]);
+    expect(cols[2]!.cards.map((c) => c.id)).toEqual(["job1/1", "a-job/3"]);
+    expect(cols[2]!.cards[0]!.detail).toContain("finishing your video");
+    expect(cols[2]!.cards[1]!.detail).not.toContain("finishing");
+  });
+
+  it("keeps a sent-back cut that is finishing out of the Claude queue", () => {
+    const cols = buildPipeline([cut({ id: "1", stage: "cut_review", changesRequested: { note: "x" } as never, finishing: true })], null);
+    expect(cols[0]!.cards).toHaveLength(0);
+    expect(cols[1]!.cards).toHaveLength(0);
+    expect(cols[2]!.cards).toHaveLength(1);
+  });
+
   it("puts a sent-back cut in the Claude queue, and back in Review once the changes are cleared", () => {
     const sent = cut({ id: "1", stage: "cut_review", changesRequested: true, job: "jobX", seconds: 22 });
     const cols = buildPipeline([sent, cut({ id: "2", stage: "voiceover", changesRequested: true }), cut({ id: "3" })], []);
