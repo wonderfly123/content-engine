@@ -2,12 +2,10 @@
 
 import { Fragment, useState } from "react";
 import { cn } from "@/lib/utils";
-import { PLAN_SEASONS, SEASON_LABELS } from "@/lib/reels/plan";
 import { LANES, placeMark, type Lane, type PlanDay, type PlanProblem, type PlanWeek, type Planned } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { PlanTile, SEASON_COLORS } from "./plan-tile";
+import { PlanTile } from "./plan-tile";
 
-export { SEASON_COLORS };
 
 const LANE_LABELS: Record<Lane, { name: string; help: string }> = {
   feed: { name: "Feed", help: "Grid, Reels tab, carousels: what followers see" },
@@ -22,7 +20,7 @@ const monthOf = (date: string) => MONTH[Number(date.slice(5, 7)) - 1] ?? "";
 export const DRAG_TYPE = "application/x-plan-cut";
 
 /**
- * The plan across time: a season legend, then one column per day with two lanes, Feed and Trial, and the weeks below.
+ * The plan across time: one column per day with two lanes, Feed and Trial, and the weeks below.
  * Several posts on one day in one lane stack. A tile is dragged to another day, or to the other lane to change it
  * between a trial and a feed post.
  */
@@ -46,11 +44,6 @@ export function PlanTimeline({
 
   return (
     <div className="overflow-x-auto rounded-lg border bg-card pb-2" role="region" aria-label="Plan timeline">
-      <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5 text-[10px] text-muted-foreground" aria-label="Post tags">
-        {PLAN_SEASONS.map((k) => (
-          <li key={k} className="flex items-center gap-1"><span className={cn("h-2 w-2 rounded-full", SEASON_COLORS[k])} aria-hidden="true" />{SEASON_LABELS[k]}</li>
-        ))}
-      </ul>
       <div className="grid w-max gap-y-1" style={{ gridTemplateColumns: columns }}>
         {/* Day headers */}
         <div className={cn(sticky, "row-start-1")} style={{ gridColumn: 1 }} />
@@ -98,7 +91,6 @@ export function PlanTimeline({
                       cut={c}
                       mark={placeMark(c)}
                       time={c.plan.time}
-                      season={c.plan.season}
                       problems={problemsOf(c.ref)}
                       selected={c.ref === selectedRef}
                       draggable={canEdit}
