@@ -239,11 +239,19 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     <>
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">{cut.localOrigin ? "Send it back to the editor" : "Send it back to whoever made it"}</h3>
-        {canPin && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy} />}
-        <div className="flex gap-2">
-          <Input placeholder={canPin ? "Overall: music, pacing, anything about the whole video" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
-          <Button variant="outline" onClick={() => sendBack.mutate()} disabled={busy || (!note.trim() && clipNotes.length === 0)}>Send back</Button>
+        {canPin && (
+          <div className="flex flex-col gap-1.5">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">One clip</h4>
+            <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy} />
+          </div>
+        )}
+        <div className="flex flex-col gap-1.5 rounded-md border p-2">
+          {canPin && <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">The whole video</h4>}
+          <Input placeholder={canPin ? "Music, pacing, anything about the whole video" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note on the whole video" />
         </div>
+        <Button className="self-start" variant="outline" onClick={() => sendBack.mutate()} disabled={busy || (!note.trim() && clipNotes.length === 0)}>
+          Send back{clipNotes.length > 0 ? ` with ${clipNotes.length} clip note${clipNotes.length === 1 ? "" : "s"}` : ""}
+        </Button>
       </section>
       <DeleteCut cut={cut} onDone={onDone} disabled={busy} />
     </>
