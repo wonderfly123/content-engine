@@ -31,7 +31,7 @@ export const patch = (cut: ReelCutView, body: Record<string, unknown>) =>
   send("/api/reels", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...cutIds(cut), ...body }) });
 
 /** Video on the left, everything else on the right; stacks on a narrow screen. */
-export function Split({ video, children }: { video: React.ReactNode; children: React.ReactNode }) {
+export function Split({ video, children, footer }: { video: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
     // Two columns by the width of the space it sits in (the dialog or the board's drawer), not the screen's.
     <div className="@container">
@@ -40,6 +40,8 @@ export function Split({ video, children }: { video: React.ReactNode; children: R
         <div className="flex min-w-0 flex-col gap-3 @[43rem]:sticky @[43rem]:top-0 @[43rem]:self-start">{video}</div>
         <div className="flex min-w-0 flex-col gap-3">{children}</div>
       </div>
+      {/* The summary and actions stay in view at the bottom of the dialog or drawer while the rest scrolls. */}
+      {footer && <div className="sticky bottom-0 z-10 mt-4 border-t bg-background pt-3 pb-1">{footer}</div>}
     </div>
   );
 }

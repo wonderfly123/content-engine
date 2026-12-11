@@ -15,6 +15,7 @@ import { collabLabel, modeProblem, placementLabel, tagsLabel, type ReelMode } fr
 import { useCan } from "@/lib/stores/brand-store";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { finalReviewStart } from "@/lib/reels/plan";
+import { problemTab, summaryLine, whereLabel, type PostTab } from "@/lib/reels/post-summary";
 import { ClipNotes } from "./clip-notes";
 import { CollabWith } from "./collab-with";
 import { TagPeople } from "./tag-people";
@@ -22,6 +23,7 @@ import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { CoverPhotoChosen, UsePhotoButton } from "./cover-photo-choice";
+import { PostSummary, PostTabs } from "./post-tabs";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
@@ -95,14 +97,25 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const [photoId, setPhotoId] = useState<string | null>(cut.coverAssetId ?? null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const file = cut.final ?? cut.preview;
+  // Which tab is open, and the tab a failed action pointed at (it gets a dot until the next try).
+  const [tab, setTab] = useState<PostTab>("post");
+  const [errTab, setErrTab] = useState<PostTab | null>(null);
+  const failed = (e: unknown) => {
+    const message = (e as Error).message;
+    const t = problemTab(message);
+    setErrTab(t);
+    if (t) setTab(t);
+    toast.error(message);
+  };
 
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators, userTags }), hook: local ? hook.trim() : burned }),
     }),
+    onMutate: () => setErrTab(null),
     onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
-    onError: (e) => toast.error((e as Error).message),
+    onError: failed,
   });
   // Opening on-screen text: one of the editor's drafts, the reviewer's own words, or none. It travels with the approval.
   const burned = cut.hookBurned ?? "";
@@ -117,8 +130,9 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   });
   const saveChoices = useMutation({
     mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), ...(!story && canApprove ? { userTags } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
+    onMutate: () => setErrTab(null),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
-    onError: (e) => toast.error((e as Error).message),
+    onError: failed,
   });
   const sendBack = useMutation({
     mutationFn: () => patch(cut, { action: "request_changes", note, clipNotes }),
@@ -128,8 +142,34 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const incomplete = !story && (!caption.trim() || (!photoId && (coverAt === null || !coverConfirmed)));
   const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
 
-  return (
-    <Split video={<Player cut={cut} file={file} videoRef={videoRef} />}>
+  const cover = !story && (
+    <div className="flex flex-col gap-2">
+      <span className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</span>
+      {photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={busy} /> : (
+      <div className="flex items-center gap-3">
+        {coverAt === null ? (
+          <div className="flex aspect-[9/16] w-16 shrink-0 items-center justify-center rounded-md border border-dashed text-[10px] text-muted-foreground">none</div>
+        ) : (
+          <video key={coverAt} src={`${mediaUrl(cut, file)}#t=${coverAt.toFixed(2)}`} muted playsInline preload="metadata" className="aspect-[9/16] w-16 shrink-0 rounded-md bg-black object-cover" aria-label="Chosen cover frame" />
+        )}
+        <div className="flex flex-1 flex-col gap-2">
+          <p className="text-xs text-muted-foreground">
+            {coverAt === null ? "Pause the video on the frame you want as the cover." : coverConfirmed ? `Cover confirmed at ${coverAt.toFixed(1)}s.` : `Suggested cover at ${coverAt.toFixed(1)}s. Confirm it or pick another frame.`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => { setCoverAt(Number((videoRef.current?.currentTime ?? 0).toFixed(2))); setCoverConfirmed(true); }}>Use current frame</Button>
+            {coverAt !== null && !coverConfirmed && <Button size="sm" onClick={() => setCoverConfirmed(true)}>Confirm cover</Button>}
+            {coverAt !== null && coverConfirmed && <Button size="sm" variant="ghost" onClick={() => setCoverConfirmed(false)}>Change cover</Button>}
+            <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
+          </div>
+        </div>
+      </div>
+      )}
+    </div>
+  );
+
+  const postTab = (
+    <>
       {cut.choicesSavedAt && <p className="text-xs text-muted-foreground">Saved {new Date(cut.choicesSavedAt).toLocaleDateString()}, ready to schedule.</p>}
       {local && (
         <>
@@ -143,65 +183,62 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
         </>
       )}
       {canApprove && (
-        <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
-      )}
-      {canApprove && !story && <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />}
-      {canApprove && !story && <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={tagNames} onChange={setTagNames} suggestions={collab.suggestions} />}
-      {!story && (
         <>
-        <label className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</label>
-        {photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={busy} /> : (
-        <div className="flex items-center gap-3">
-          {coverAt === null ? (
-            <div className="flex aspect-[9/16] w-16 shrink-0 items-center justify-center rounded-md border border-dashed text-[10px] text-muted-foreground">none</div>
-          ) : (
-            <video key={coverAt} src={`${mediaUrl(cut, file)}#t=${coverAt.toFixed(2)}`} muted playsInline preload="metadata" className="aspect-[9/16] w-16 shrink-0 rounded-md bg-black object-cover" aria-label="Chosen cover frame" />
-          )}
-          <div className="flex flex-1 flex-col gap-2">
-            <p className="text-xs text-muted-foreground">
-              {coverAt === null ? "Pause the video on the frame you want as the cover." : coverConfirmed ? `Cover confirmed at ${coverAt.toFixed(1)}s.` : `Suggested cover at ${coverAt.toFixed(1)}s. Confirm it or pick another frame.`}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => { setCoverAt(Number((videoRef.current?.currentTime ?? 0).toFixed(2))); setCoverConfirmed(true); }}>Use current frame</Button>
-              {coverAt !== null && !coverConfirmed && <Button size="sm" onClick={() => setCoverConfirmed(true)}>Confirm cover</Button>}
-              {coverAt !== null && coverConfirmed && <Button size="sm" variant="ghost" onClick={() => setCoverConfirmed(false)}>Change cover</Button>}
-              <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
-            </div>
-          </div>
-        </div>
-        )}
+          <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
+          <label htmlFor={`when-${cut.ref}`} className="text-xs font-medium text-muted-foreground">Date and time</label>
+          <Input id={`when-${cut.ref}`} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Post time" />
+          {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} coverAssetId={photoId} mode={mode} />}
         </>
       )}
-      {story ? (
-        <p className="text-xs text-muted-foreground">A Story has no caption and no cover on Instagram, so neither is sent.</p>
-      ) : (
-        <>
-        <label className="text-xs font-medium text-muted-foreground">Post caption</label>
-        <Textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={5} placeholder="Caption for the post" />
-        </>
-      )}
+      {story && <p className="text-xs text-muted-foreground">A Story has no caption and no cover on Instagram, so neither is sent.</p>}
+    </>
+  );
+
+  const captionTab = !story && (
+    <>
+      <label htmlFor={`caption-${cut.ref}`} className="text-xs font-medium text-muted-foreground">Post caption</label>
+      <Textarea id={`caption-${cut.ref}`} value={caption} onChange={(e) => setCaption(e.target.value)} rows={12} className="min-h-64" placeholder="Caption for the post" />
+    </>
+  );
+
+  const peopleTab = canApprove && !story && (
+    <>
+      <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />
+      <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={tagNames} onChange={setTagNames} suggestions={collab.suggestions} />
+    </>
+  );
+
+  const line = summaryLine({ when, where: whereLabel(mode), collabs: collaborators.length, tags: userTags.length });
+  const footer = (
+    <PostSummary line={line}>
       {canApprove ? (
         <>
-      <div className="flex gap-2">
-        <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="flex-1" aria-label="Post time" />
-      </div>
-      {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} coverAssetId={photoId} mode={mode} />}
-      {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
-      {local && hook.trim() !== savedHook.trim() && (
-        <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || saveHook.isPending}>
-          {saveHook.isPending ? "Saving…" : "Save"}
-        </Button>
-      )}
-      <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
-        <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
-      </Button>
-      <Button variant="outline" onClick={() => saveChoices.mutate()} disabled={busy || !!storyNote || incomplete}>
-        {saveChoices.isPending ? "Saving…" : "Save for later"}
-      </Button>
+          {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
+          {incomplete && <p className="text-xs text-muted-foreground">{!caption.trim() ? "Add a caption" : "Confirm a cover"} to approve or save.</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
+              <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
+            </Button>
+            <Button variant="outline" onClick={() => saveChoices.mutate()} disabled={busy || !!storyNote || incomplete}>
+              {saveChoices.isPending ? "Saving…" : "Save for later"}
+            </Button>
+            {local && hook.trim() !== savedHook.trim() && (
+              <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || saveHook.isPending}>
+                {saveHook.isPending ? "Saving…" : "Save"}
+              </Button>
+            )}
+          </div>
         </>
       ) : (
         <ApprovalNote />
       )}
+    </PostSummary>
+  );
+
+  return (
+    <Split video={<><Player cut={cut} file={file} videoRef={videoRef} />{cover}</>} footer={footer}>
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab}
+        problems={{ post: !!storyNote || errTab === "post", caption: (!story && !caption.trim()) || errTab === "caption", people: errTab === "people" }} />
       {canEdit && <section className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
         {canPin && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy} />}

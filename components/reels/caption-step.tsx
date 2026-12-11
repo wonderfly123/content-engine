@@ -67,12 +67,12 @@ export function useCaptionDraft(cut: ReelCutView): CaptionDraft {
 }
 
 /** The post caption, edited while reviewing the cut. Final review shows the same text. */
-export function CaptionField({ draft, disabled }: { draft: CaptionDraft; disabled?: boolean }) {
+export function CaptionField({ draft, disabled, rows = 5 }: { draft: CaptionDraft; disabled?: boolean; rows?: number }) {
   const { text, over, status } = draft;
   const saving = status === "saving";
   return (
     <>
-      <Textarea value={text} onChange={(e) => draft.setText(e.target.value)} onBlur={draft.saveQuietly} rows={5} placeholder="Caption for the post" aria-label="Caption" aria-invalid={over} disabled={disabled} />
+      <Textarea value={text} onChange={(e) => draft.setText(e.target.value)} onBlur={draft.saveQuietly} rows={rows} placeholder="Caption for the post" aria-label="Caption" aria-invalid={over} disabled={disabled} />
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>The text under the post. You can change it again in Final review.</span>
         <span className="flex shrink-0 items-center gap-2">
