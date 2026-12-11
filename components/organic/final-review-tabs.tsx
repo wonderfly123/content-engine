@@ -2,10 +2,10 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /** Videos | Plan tabs under the Final review title. Links, so each tab is its own page and `?cut=` deep links keep working. */
-export function FinalReviewTabs({ active, planned }: { active: "videos" | "plan"; planned: number }) {
+export function FinalReviewTabs({ active }: { active: "videos" | "plan" }) {
   const tabs = [
     { key: "videos", label: "Videos", href: "/instagram/final" },
-    { key: "plan", label: planned > 0 ? `Plan (${planned})` : "Plan", href: "/instagram/plan" },
+    { key: "plan", label: "Plan", href: "/instagram/plan" },
   ] as const;
   return (
     <nav aria-label="Final review" className="mt-3 flex gap-4 border-b">
