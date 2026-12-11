@@ -79,7 +79,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * The opening text and the captions are drawn over the video only while they are not already burned into it
  * (`cut.textBurned`, `cut.captions.burned`), so they never show twice.
  */
-export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void | Promise<void> }) {
   const local = cut.local;
   // A Viewer watches the cut: no editing, voice-over, notes, accepting or deleting (the server refuses them either way).
   const canEdit = useCan("edit");
@@ -172,8 +172,9 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
     onError: (e) => toast.error(`${cut.title} was not accepted: ${(e as Error).message} It is back in Review and edit.`),
     onSettled: async () => {
       await qc.invalidateQueries({ queryKey: ["reels"] });
+      // Wait for the host to refetch its own list (the board's differs from ["reels"]) before dropping the pending mark, or the cut flashes back.
+      await onDone();
       clearAccepting(cut.ref);
-      onDone();
     },
   });
   const sendBack = useMutation({

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { RequestedChanges } from "./clip-notes";
+import { clearAccepting, markAccepting } from "@/lib/reels/pending-accepts";
 import { pictureAcceptForm } from "./picture-logic";
 import { SlidePicturesPanel } from "./slide-pictures-panel";
 import { SlideTextOverlay, SlideTextPanel } from "./slide-text-panel";
@@ -28,7 +29,8 @@ import { Split, cutIds, patch, send } from "./shared";
  * cloud render that puts the text on copies of them, and the cut moves to Final review when that is done; without, it
  * moves at once.
  */
-export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void | Promise<void> }) {
+  const qc = useQueryClient();
   const caption = useCaptionDraft(cut);
   // A Viewer looks at the pictures: no caption edits, accepting, notes or deleting (the server refuses them either way).
   const canEdit = useCan("edit");
@@ -52,11 +54,17 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
       return body.cut ?? null;
     },
+    // Optimistic, as for a video: the cut leaves Review and edit the moment Accept is pressed; on failure it comes back.
+    onMutate: () => markAccepting(cut.ref),
     onSuccess: (saved) => {
       toast.success(saved?.rendering ? "Accepted. The text is going on your pictures. The cut moves to Final review when they are ready." : "Accepted. You'll see it again in Final review.");
-      onDone();
     },
-    onError: (e) => toast.error((e as Error).message),
+    onError: (e) => toast.error(`${cut.title} was not accepted: ${(e as Error).message} It is back in Review and edit.`),
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["reels"] });
+      await onDone();
+      clearAccepting(cut.ref);
+    },
   });
   const sendBack = useMutation({
     mutationFn: async () => {

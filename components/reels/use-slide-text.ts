@@ -44,11 +44,16 @@ export function useSlideText(cut: ReelCutView): SlideTextDraft {
   const server = useRef(cut.slideText);
   server.current = cut.slideText;
 
-  // The server's text replaces the drafts when it changes, unless a save is still waiting (the drafts are newer).
+  // The server's text replaces the drafts only when it changes, and not while a save is waiting (the drafts are newer).
+  // A save finishing is not a reason to copy it: the list has not refetched yet, so that would put the old size back.
   const serverKey = JSON.stringify(cut.slideText);
+  const busy = useRef(false);
+  busy.current = inFlight > 0;
+  // Slides changed but not saved yet (a slider or the box mid-drag): a refetch landing then must not undo the drag.
+  const dirty = useRef(new Set<string>());
   useEffect(() => {
-    if (timers.current.size === 0 && inFlight === 0) setDrafts({ ...server.current });
-  }, [serverKey, inFlight]);
+    if (timers.current.size === 0 && !busy.current && dirty.current.size === 0) setDrafts({ ...server.current });
+  }, [serverKey]);
 
   useEffect(() => {
     const t = timers.current;
@@ -59,6 +64,7 @@ export function useSlideText(cut: ReelCutView): SlideTextDraft {
     const timer = timers.current.get(file);
     if (timer) clearTimeout(timer);
     timers.current.delete(file);
+    dirty.current.delete(file);
     const block = live.current[file] ?? null;
     const words = block ? cleanSlideWords(block.text) : "";
     const body = JSON.stringify({ ref: cut.ref, file, block: block && words ? { ...block, text: words } : null });
@@ -81,6 +87,7 @@ export function useSlideText(cut: ReelCutView): SlideTextDraft {
     live.current = { ...live.current, [file]: block };
     setDrafts(live.current);
     if (when === "now") save(file);
+    else if (when === "no") dirty.current.add(file);
     else if (when === "later") {
       const timer = timers.current.get(file);
       if (timer) clearTimeout(timer);
