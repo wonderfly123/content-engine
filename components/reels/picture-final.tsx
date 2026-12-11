@@ -135,18 +135,23 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
     </PostSummary>
   );
 
-  return (
-    <Split video={<SlideViewer cut={cut} onReorder={reorder} />} footer={footer}>
-      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab}
-        problems={{ caption: !caption.trim() || errTab === "caption", people: errTab === "people", post: errTab === "post" }} />
-      {canEdit && <section className="flex flex-col gap-2 border-t pt-3">
-        <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
+  const changesTab = canEdit ? (
+    <>
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">{cut.localOrigin ? "Send it back to the editor" : "Send it back to whoever made it"}</h3>
         <div className="flex gap-2">
           <Input placeholder="Say what should change" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" className="min-h-10" />
           <Button variant="outline" className="min-h-10" onClick={() => sendBack.mutate()} disabled={busy || !note.trim()}>Send back</Button>
         </div>
-      </section>}
-      {canEdit && <DeleteCut cut={cut} onDone={onDone} disabled={busy} />}
+      </section>
+      <DeleteCut cut={cut} onDone={onDone} disabled={busy} />
+    </>
+  ) : null;
+
+  return (
+    <Split video={<SlideViewer cut={cut} onReorder={reorder} />} footer={footer}>
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab} changes={changesTab}
+        problems={{ caption: !caption.trim() || errTab === "caption", people: errTab === "people", post: errTab === "post" }} />
     </Split>
   );
 }

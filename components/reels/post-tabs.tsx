@@ -4,26 +4,29 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import type { PostTab } from "@/lib/reels/post-summary";
 
-const LABELS: Record<PostTab, string> = { post: "Post", caption: "Caption", people: "People" };
+const LABELS: Record<PostTab, string> = { post: "Post", caption: "Caption", people: "People", changes: "Changes" };
 
 /**
  * Final review's and the Plan panel's three tabs: Post (where it goes, the time), Caption and People.
  * A tab given no content (null) is left out, e.g. Caption and People on a Story. A tab in `problems` gets a dot.
  */
 export function PostTabs({
-  tab, onTab, post, caption, people, problems = {}, className,
+  tab, onTab, post, caption, people, changes, problems = {}, className,
 }: {
   tab: PostTab;
   onTab: (tab: PostTab) => void;
   post: React.ReactNode;
   caption?: React.ReactNode | null;
   people?: React.ReactNode | null;
+  /** Send back to the editor and Delete. */
+  changes?: React.ReactNode | null;
   problems?: Partial<Record<PostTab, boolean>>;
   className?: string;
 }) {
   const panes: [PostTab, React.ReactNode][] = [["post", post]];
   if (caption) panes.push(["caption", caption]);
   if (people) panes.push(["people", people]);
+  if (changes) panes.push(["changes", changes]);
   // A hidden tab that was open (e.g. Caption after switching to Story) falls back to Post.
   const value = panes.some(([key]) => key === tab) ? tab : "post";
   return (

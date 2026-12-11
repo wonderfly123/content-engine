@@ -50,7 +50,7 @@ interface PickerText {
   /** Said when one more would pass `max`. */
   tooMany: string;
   /** The short line under the field. */
-  help: string;
+  help?: string;
   /** Accessible name of the chip list. */
   listLabel: string;
   /**
@@ -221,10 +221,12 @@ export function AccountPicker({ id, cutRef, names, onChange, suggestions, label,
           </ul>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        {full ? `${max} of ${max} added. Remove one to add another. ` : ""}
-        {help}
-      </p>
+      {(full || help) && (
+        <p className="text-xs text-muted-foreground">
+          {full ? `${max} of ${max} added. Remove one to add another. ` : ""}
+          {help}
+        </p>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { ReelMode } from "./placement";
 
 /** The three tabs of Final review and the Plan panel. */
-export type PostTab = "post" | "caption" | "people";
+export type PostTab = "post" | "caption" | "people" | "changes";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

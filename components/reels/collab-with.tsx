@@ -14,7 +14,6 @@ export function CollabWith(props: AccountPickerProps) {
       listLabel="Collaborators"
       max={MAX_COLLABORATORS}
       tooMany={`Instagram allows up to ${MAX_COLLABORATORS} collaborators on a post.`}
-      help="Each account gets an invite. The post shows on their profile once they accept."
     />
   );
 }

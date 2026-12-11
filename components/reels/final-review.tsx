@@ -235,19 +235,24 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     </PostSummary>
   );
 
-  return (
-    <Split video={<><Player cut={cut} file={file} videoRef={videoRef} />{cover}</>} footer={footer}>
-      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab}
-        problems={{ post: !!storyNote || errTab === "post", caption: (!story && !caption.trim()) || errTab === "caption", people: errTab === "people" }} />
-      {canEdit && <section className="flex flex-col gap-2 border-t pt-3">
-        <h3 className="text-sm font-semibold">{cut.localOrigin ? "Or send it back to the editor" : "Or send it back to whoever made it"}</h3>
+  const changesTab = canEdit ? (
+    <>
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">{cut.localOrigin ? "Send it back to the editor" : "Send it back to whoever made it"}</h3>
         {canPin && <ClipNotes cut={cut} videoRef={videoRef} notes={clipNotes} onChange={setClipNotes} disabled={busy} />}
         <div className="flex gap-2">
           <Input placeholder={canPin ? "Overall: music, pacing, anything about the whole video" : "Say what should change"} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Overall note" />
           <Button variant="outline" onClick={() => sendBack.mutate()} disabled={busy || (!note.trim() && clipNotes.length === 0)}>Send back</Button>
         </div>
-      </section>}
-      {canEdit && <DeleteCut cut={cut} onDone={onDone} disabled={busy} />}
+      </section>
+      <DeleteCut cut={cut} onDone={onDone} disabled={busy} />
+    </>
+  ) : null;
+
+  return (
+    <Split video={<><Player cut={cut} file={file} videoRef={videoRef} />{cover}</>} footer={footer}>
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab} changes={changesTab}
+        problems={{ post: !!storyNote || errTab === "post", caption: (!story && !caption.trim()) || errTab === "caption", people: errTab === "people" }} />
     </Split>
   );
 }
