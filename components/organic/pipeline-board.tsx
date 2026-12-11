@@ -16,6 +16,7 @@ import { coverPhotoUrl, isPicture, slideUrl, THUMB_NAME } from "@/components/ree
 import { keyOf, mediaUrl } from "@/components/reels/shared";
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { canOpen } from "@/lib/reels/review-lists";
+import { usePendingAccepts, withPendingAccepts } from "@/lib/reels/pending-accepts";
 
 /**
  * Reels in review: cuts teammates uploaded (every member of the brand) plus, for the platform admin, the local jobs
@@ -75,17 +76,24 @@ function CardBody({ card }: { card: PipelineCard }) {
 }
 
 function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) => void }) {
-  const cls = cn("flex w-full min-w-0 gap-2 rounded-lg border bg-card p-2 text-left text-xs hover:bg-accent", card.tone === "danger" && "border-destructive/50");
-  // A reel cut opens in the drawer; a post (or a cut still being finished) goes to its page.
-  if (card.cut && canOpen(card.cut)) {
+  const cls = cn("flex w-full min-w-0 gap-2 rounded-lg border bg-card p-2 text-left text-xs", card.tone === "danger" && "border-destructive/50");
+  // A reel cut opens in the drawer; a cut still being finished does nothing yet; a post goes to its page.
+  if (card.cut && !canOpen(card.cut)) {
     return (
-      <button type="button" onClick={() => onOpen(keyOf(card.cut!))} className={cn(cls, "cursor-pointer")}>
+      <div aria-disabled="true" title="Being finished. It opens when the video is ready." className={cn(cls, "opacity-70")}>
+        <CardBody card={card} />
+      </div>
+    );
+  }
+  if (card.cut) {
+    return (
+      <button type="button" onClick={() => onOpen(keyOf(card.cut!))} className={cn(cls, "cursor-pointer hover:bg-accent")}>
         <CardBody card={card} />
       </button>
     );
   }
   return (
-    <Link href={card.href} className={cls}>
+    <Link href={card.href} className={cn(cls, "hover:bg-accent")}>
       <CardBody card={card} />
     </Link>
   );
@@ -128,11 +136,17 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
     refetchInterval: 60_000,
   });
   const qc = useQueryClient();
-  const refresh = useCallback(() => {
-    void qc.invalidateQueries({ queryKey: ["organic-reels", brandSlug] });
-    void qc.invalidateQueries({ queryKey: ["organic-posts", brandId] });
-    void qc.invalidateQueries({ queryKey: ["reels"] });
+  // Resolves once the refetches land, so an Accept keeps its pending mark until the board has the server's answer.
+  const refresh = useCallback(async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["organic-reels", brandSlug] }),
+      qc.invalidateQueries({ queryKey: ["organic-posts", brandId] }),
+      qc.invalidateQueries({ queryKey: ["reels"] }),
+    ]);
   }, [qc, brandSlug, brandId]);
+  // A cut whose Accept is in flight shows as accepted and being finished at once (as on the review pages), so it leaves Review and edit and the drawer closes.
+  const accepting = usePendingAccepts();
+  const cuts = cutsQ.data ? withPendingAccepts(cutsQ.data, accepting) : null;
 
   // The open cut lives in the address (?cut=<ref>, a cut's `ref`): a link opens it, a reload keeps it, closing removes it.
   const router = useRouter();
@@ -145,11 +159,11 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
     if (key) router.push(url, { scroll: false });
     else router.replace(url, { scroll: false });
   }, [router, pathname, search]);
-  const openCut = (openKey && cutsQ.data?.find((c) => keyOf(c) === openKey && canOpen(c))) || null;
+  const openCut = (openKey && cuts?.find((c) => keyOf(c) === openKey && canOpen(c))) || null;
   // A link to a cut that is gone: drop the stale parameter once the cuts have loaded.
   useEffect(() => {
-    if (openKey && cutsQ.data && !openCut) setOpenKey(null);
-  }, [openKey, cutsQ.data, openCut, setOpenKey]);
+    if (openKey && cuts && !openCut) setOpenKey(null);
+  }, [openKey, cuts, openCut, setOpenKey]);
 
   if (cutsQ.isLoading || postsQ.isLoading) {
     return (
@@ -160,7 +174,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
       </div>
     );
   }
-  const columns = buildPipeline(cutsQ.data ?? null, postsQ.data ?? null);
+  const columns = buildPipeline(cuts, postsQ.data ?? null);
   return (
     <>
       <div className="flex gap-3 overflow-x-auto pb-1 pr-1">

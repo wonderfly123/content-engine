@@ -49,7 +49,7 @@ const media = (cut: ReelCutView) => (isPicture(cut) ? <SlideViewer cut={cut} /> 
  * Final review, with the editor, scheduled). Rendered inside a Dialog (the review pages) or a Sheet (the organic board);
  * it needs one of them around it for the title. `onDone` runs after any action that changes the cut.
  */
-export function CutPanel({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
+export function CutPanel({ cut, onDone }: { cut: ReelCutView; onDone: () => void | Promise<void> }) {
   return (
     <>
       <DialogHeader className="pr-8">
