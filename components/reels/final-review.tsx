@@ -20,6 +20,7 @@ import { CollabWith } from "./collab-with";
 import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
+import { CoverPhotoChosen, UsePhotoButton } from "./cover-photo-choice";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
@@ -85,13 +86,15 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   // The cover is the frame people see on the profile grid. It must be confirmed here, even when the editor suggested one.
   const [coverAt, setCoverAt] = useState<number | null>(cut.coverAt ?? null);
   const [coverConfirmed, setCoverConfirmed] = useState(Boolean(cut.choicesSavedAt) && cut.coverAt != null);
+  // Or a photo from the brand's library as the cover: saved as soon as it is picked, and a confirmed cover on its own.
+  const [photoId, setPhotoId] = useState<string | null>(cut.coverAssetId ?? null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const file = cut.final ?? cut.preview;
 
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { coverAt, collaborators }), hook: local ? hook.trim() : burned }),
+      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators }), hook: local ? hook.trim() : burned }),
     }),
     onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -117,7 +120,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const incomplete = !story && (!caption.trim() || coverAt === null || !coverConfirmed);
+  const incomplete = !story && (!caption.trim() || (!photoId && (coverAt === null || !coverConfirmed)));
   const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
 
   return (
@@ -141,6 +144,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {!story && (
         <>
         <label className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</label>
+        {photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={busy} /> : (
         <div className="flex items-center gap-3">
           {coverAt === null ? (
             <div className="flex aspect-[9/16] w-16 shrink-0 items-center justify-center rounded-md border border-dashed text-[10px] text-muted-foreground">none</div>
@@ -155,9 +159,11 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
               <Button size="sm" variant="outline" onClick={() => { setCoverAt(Number((videoRef.current?.currentTime ?? 0).toFixed(2))); setCoverConfirmed(true); }}>Use current frame</Button>
               {coverAt !== null && !coverConfirmed && <Button size="sm" onClick={() => setCoverConfirmed(true)}>Confirm cover</Button>}
               {coverAt !== null && coverConfirmed && <Button size="sm" variant="ghost" onClick={() => setCoverConfirmed(false)}>Change cover</Button>}
+              <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
             </div>
           </div>
         </div>
+        )}
         </>
       )}
       {story ? (
@@ -173,7 +179,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       <div className="flex gap-2">
         <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="flex-1" aria-label="Post time" />
       </div>
-      {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} mode={mode} />}
+      {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} coverAssetId={photoId} mode={mode} />}
       {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
       {local && hook.trim() !== savedHook.trim() && (
         <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || saveHook.isPending}>

@@ -72,6 +72,10 @@ describe("planProblems", () => {
     expect(p.map((x) => x.code)).toEqual(["no-caption", "no-cover", "past"]);
     expect(hasBlocker(p)).toBe(true);
   });
+  it("counts a cover photo from the library as a cover, with no frame", () => {
+    const [c] = planned(cut("a", {}, { coverAt: undefined, coverAssetId: "00000000-0000-4000-8000-0000000000f1" }));
+    expect(planProblems(c!, [c!], now).map((x) => x.code)).not.toContain("no-cover");
+  });
   it("needs no caption or cover for a Story, and no cover for pictures", () => {
     const [s, pic] = planned(cut("s", { mode: "story" }, { caption: "", coverAt: undefined }), cut("p", { time: "12:00" }, { kind: "carousel", coverAt: undefined }));
     expect(planProblems(s!, [s!], now)).toEqual([]);

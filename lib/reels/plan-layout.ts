@@ -7,7 +7,7 @@ import type { ReelCutView } from "./stores/types";
 import { isTrialMode, planInstant, type CutPlan, type PlanSeason } from "./plan";
 
 /** The parts of a cut the layout reads: a test can pass a plain object. */
-export type PlanCut = Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "stage"> & { plan?: CutPlan };
+export type PlanCut = Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "coverAssetId" | "stage"> & { plan?: CutPlan };
 export type Planned<T extends PlanCut = PlanCut> = T & { plan: CutPlan };
 
 export type Lane = "feed" | "trial";
@@ -123,7 +123,7 @@ export function planProblems(cut: Planned, all: readonly Planned[], now: Date = 
   const out: PlanProblem[] = [];
   const story = cut.plan.mode === "story";
   if (!story && !(cut.caption ?? "").trim()) out.push({ code: "no-caption", text: "No caption", blocker: true });
-  if (!story && !isPictureCut(cut) && cut.coverAt == null) out.push({ code: "no-cover", text: "Needs a cover", blocker: true });
+  if (!story && !isPictureCut(cut) && cut.coverAt == null && !cut.coverAssetId) out.push({ code: "no-cover", text: "Needs a cover", blocker: true });
   if (isTrialMode(cut.plan.mode) && cut.plan.collaborators.length > 0) out.push({ code: "trial-collabs", text: "Collaborators on a trial Reel", blocker: true });
   if (planInstant(cut.plan).getTime() < now.getTime() + 60_000) out.push({ code: "past", text: "Date is in the past", blocker: true });
   if (isFeedPost(cut) && all.some((o) => o.ref !== cut.ref && o.plan.date === cut.plan.date && isFeedPost(o))) {

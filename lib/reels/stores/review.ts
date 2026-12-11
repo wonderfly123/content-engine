@@ -39,6 +39,7 @@ import { capabilityOf, localFile } from "./local-files";
 import { NEEDS_LOCAL, inFirstReview } from "./refusals";
 import { collaboratorsFor, cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
 import { checkPlan, type PlanInput } from "@/lib/reels/plan";
+import { setCoverPhoto } from "@/lib/reels/cover-photo";
 import { isPictureKind, type CloudClip, type CutScope, type ReelCutView, type UploadedCut } from "./types";
 
 export { NEEDS_LOCAL, inFirstReview };
@@ -51,7 +52,8 @@ export type PatchInput =
   | { action: "save_hook"; hook?: string }
   | { action: "save_voice_script"; voiceScript?: string }
   | { action: "save_captions"; captions?: CaptionsEdit }
-  | { action: "set_plan"; plan?: PlanInput | null };
+  | { action: "set_plan"; plan?: PlanInput | null }
+  | { action: "save_cover_photo"; coverAssetId?: string | null };
 
 /**
  * The reviewer's captions: on or off, one style, and the words of every stored line in stored order (an empty one is
@@ -108,6 +110,11 @@ async function pinCloudNotes(scope: CutScope, list: CloudClip[], drafts: ClipNot
 }
 
 export async function patchCut(scope: CutScope, ref: string, input: PatchInput, admin: boolean): Promise<ReelCutView> {
+  // A library photo as the cover (null: back to the frame), checked against the brand's library first (lib/reels/cover-photo.ts).
+  if (input.action === "save_cover_photo") {
+    if (input.coverAssetId === undefined) throw new Error("say which photo to use, or none");
+    return setCoverPhoto(scope, ref, input.coverAssetId, admin);
+  }
   // Clip notes are pinned to the cut's current clip list, so the editor gets the source file and timecodes of each.
   let pinned: ClipNote[] = [];
   let pinnedTo: string | undefined;

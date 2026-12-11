@@ -37,6 +37,8 @@ async function main(): Promise<void> {
   const collaborators = found?.row.cut.approval?.collaborators ?? found?.row.cut.collaborators;
   const done = await scheduleCut({
     brandSlug: slug, workspaceId: found?.scope.workspaceId, video: resolve(videoArg), caption, when: new Date(whenArg), mode, coverAt, title, job, cutId, edl: found?.row.cut.local?.edl, collaborators,
+    // A library photo the reviewer chose as the cover travels with the cut too.
+    coverAssetId: found?.row.cut.coverAssetId,
   });
   console.log(`scheduled "${done.title}" for ${done.when.toLocaleString()} on ${done.brandName} Instagram (${mode})`);
   console.log(`post ${done.postId}`);

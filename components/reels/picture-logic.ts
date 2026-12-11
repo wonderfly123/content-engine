@@ -1,4 +1,4 @@
-import type { ReelCutView } from "@/lib/reels/stores/types";
+import { COVER_PHOTO_FILE, type ReelCutView } from "@/lib/reels/stores/types";
 
 /** The parts of a cut these decisions read: a test can pass a plain object. */
 export type PieceLike = Pick<ReelCutView, "kind" | "slides" | "ref">;
@@ -25,6 +25,13 @@ export function slideAspect(cut: Pick<ReelCutView, "slideSize">): number {
   return Math.min(1.91, Math.max(4 / 5, s.width / s.height));
 }
 export const THUMB_NAME = "thumb.jpg";
+
+/**
+ * A video cut's cover photo (a library photo chosen as its cover) through the media route, or null when it has none.
+ * `photo` (ignored by the server) gives each photo its own address, so picking another one loads it again.
+ */
+export const coverPhotoUrl = (cut: Pick<ReelCutView, "ref" | "coverAssetId">): string | null =>
+  cut.coverAssetId ? `/api/reels/media?${new URLSearchParams({ ref: cut.ref, file: COVER_PHOTO_FILE, photo: cut.coverAssetId }).toString()}` : null;
 
 /** "Carousel · 5 pictures" or "Single picture". */
 export const pictureSubtitle = (cut: Pick<ReelCutView, "kind" | "slides">): string =>

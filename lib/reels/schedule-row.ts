@@ -43,8 +43,8 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud.
   if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, collaborators: input.collaborators }) };
   const { mode, coverAt } = input;
-  // A Story has no cover frame; every other video needs one.
-  if (mode === undefined || (coverAt === undefined && mode !== "story")) throw new Error("invalid request");
+  // A Story has no cover frame; every other video needs one, unless a library photo is its cover (lib/reels/cover-photo.ts).
+  if (mode === undefined || (coverAt === undefined && mode !== "story" && !row.cut.coverAssetId)) throw new Error("invalid request");
   // Refuse a Story that cannot be one before anything else happens (the length is on the row; the size is checked where the file is read).
   const tooLong = modeProblem(mode, { seconds: row.cut.seconds });
   if (tooLong) throw new CloudScheduleError(tooLong);
@@ -86,6 +86,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
     mode,
     collaborators: collabs.names,
     coverAt,
+    coverAssetId: row.cut.coverAssetId,
     title: `${row.job} · ${row.cut.title}`,
     job: row.job,
     cutId: row.cutId,

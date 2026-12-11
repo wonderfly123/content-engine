@@ -64,6 +64,8 @@ export const isPictureKind = (kind: PieceKind | undefined): kind is PictureKind 
 export const slideFile = (index: number): string => `slide-${String(index + 1).padStart(2, "0")}.jpg`;
 export const SLIDE_FILE = /^slide-(0[1-9]|10)\.jpg$/;
 export const THUMB_FILE = "thumb.jpg";
+/** What the browser asks the media route for to show a video cut's cover photo (`coverAssetId`): a small copy of it. */
+export const COVER_PHOTO_FILE = "cover-photo";
 
 /** One picture of a carousel or single picture post, as stored on the row. `key` never leaves the server. */
 export interface SlideFile {
@@ -345,6 +347,12 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
    * collaborators. Not a schedule: "Schedule all" turns it into a post, and scheduling drops it. The view carries it as is.
    */
   plan?: CutPlan;
+  /**
+   * A video's cover photo: a library photo (an image asset of the cut's brand) used as the Reel's cover instead of the
+   * frame at `coverAt` (lib/reels/cover-photo.ts). Chosen in Final review; it counts as a confirmed cover. Absent = the
+   * frame cover. The view carries the id as is (the browser shows it through the media route, COVER_PHOTO_FILE).
+   */
+  coverAssetId?: string;
 }
 
 /** A cut's captions as the browser sees them: the lines, where each shows in the current video, and whether the video already has exactly these burned in. */
