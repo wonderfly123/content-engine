@@ -28,6 +28,8 @@ export interface ScheduleCutInput {
   collaborators?: string[];
   /** Seconds into the video of the frame the reviewer confirmed as the cover. Not used for a Story. */
   coverAt?: number;
+  /** A library photo of the brand as the cover instead of the frame (lib/reels/cover-photo.ts); the frame then only makes the library thumbnail. Not used for a Story. */
+  coverAssetId?: string;
   title?: string;
   /** The review job and cut this video is: gives the finished video a stable id. */
   job?: string;
@@ -49,7 +51,8 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
   const { brandSlug, video, mode, when } = input;
   const story = mode === "story";
   // A Story has no cover: a frame is still grabbed for the library thumbnail, but it is not posted.
-  const coverAt = story ? 0 : input.coverAt;
+  const photoId = story ? undefined : input.coverAssetId;
+  const coverAt = story ? 0 : input.coverAt ?? (photoId ? 0 : undefined);
   const caption = input.caption.trim();
   if (!existsSync(video) || !/\.(mp4|mov)$/i.test(video)) throw new Error(`not a video file: ${video}`);
   if (!caption && !story) throw new Error("caption is empty");
@@ -95,13 +98,15 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
     .where(and(eq(schema.channelConnections.brandId, brand.id), eq(schema.channelConnections.channel, "instagram")))
     .limit(1);
   if (!conn || conn.status !== "connected") throw new Error(`brand "${brandSlug}" has no connected Instagram account`);
+  const { attachCover, coverForPost } = await import("./cover-photo");
+  const coverPhoto = photoId ? await coverForPost({ brandId: brand.id, workspaceId: brand.workspaceId }, photoId) : null;
 
   const title = input.title ?? basename(video).replace(/\.[^.]+$/, "");
   const stem = `${brandSlug}/${title.replace(/[^a-zA-Z0-9-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase()}`;
   const size = statSync(video).size;
   const hosted = await put(`reels/${stem}.mp4`, createReadStream(video), { access: "public", addRandomSuffix: true, contentType: "video/mp4", multipart: true });
   const hostedThumb = await put(`reels/${stem}.jpg`, readFileSync(thumb), { access: "public", addRandomSuffix: true, contentType: "image/jpeg" });
-  const hostedCover = await put(`reels/${stem}-cover.jpg`, readFileSync(cover), { access: "public", addRandomSuffix: true, contentType: "image/jpeg" });
+  const hostedCover = story || coverPhoto ? null : await put(`reels/${stem}-cover.jpg`, readFileSync(cover), { access: "public", addRandomSuffix: true, contentType: "image/jpeg" });
 
   // The finished video joins the library (section finished_edits, with the event and tags of its clips). A failure
   // there falls back to a plain asset, so scheduling is never held up.
@@ -126,7 +131,7 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
     metaJson: { title, ...modeMeta(mode, collabs.names), sourceFile: video },
   }).returning({ id: schema.drafts.id });
   const links: Array<{ draftId: string; assetId: string; slotIndex: number; role: "primary" | "cover" }> = [{ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" }];
-  if (!story) {
+  if (hostedCover) {
     const [coverAsset] = await db.insert(schema.assets).values({
       brandId: brand.id, kind: "image", label: `${title} cover`, tags: ["reel-cover"], storageUrl: hostedCover.url, thumbnailUrl: hostedThumb.url,
       width, height, mimeType: "image/jpeg", sizeBytes: statSync(cover).size, source: "uploaded", section: "finished_edits", notes: `frame at ${at}s of ${video}`,
@@ -134,6 +139,8 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
     links.push({ draftId: draft.id, assetId: coverAsset.id, slotIndex: 1, role: "cover" });
   }
   await db.insert(schema.draftAssets).values(links);
+  // The reviewer's library photo is the cover (Instagram cover_url) instead of the frame.
+  if (coverPhoto) await attachCover(db, brand.id, draft.id, 1, coverPhoto, title);
   const [post] = await db.insert(schema.posts).values({
     draftId: draft.id, brandId: brand.id, channel: "instagram", status: "queued", scheduledFor: when,
   }).returning({ id: schema.posts.id });

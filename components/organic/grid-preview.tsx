@@ -12,7 +12,7 @@ import { useBrandStore } from "@/lib/stores/brand-store";
 const MAX_TILES = 12;
 
 /** Final review's small profile grid: where this reel would land among the scheduled and live posts, as the choices change. */
-export function GridPreview({ cut, when, coverAt, mode }: { cut: ReelCutView; when: string; coverAt: number | null; mode: ReelMode }) {
+export function GridPreview({ cut, when, coverAt, coverAssetId, mode }: { cut: ReelCutView; when: string; coverAt: number | null; coverAssetId?: string | null; mode: ReelMode }) {
   const brand = useBrandStore((s) => s.active);
   const brandId = typeof brand?.id === "string" && /^[0-9a-f-]{36}$/i.test(brand.id) ? brand.id : undefined;
   const postsQ = useQuery({ queryKey: postsKey(brandId), queryFn: () => fetchPosts(brandId!), enabled: Boolean(brandId), refetchInterval: 60_000 });
@@ -21,7 +21,7 @@ export function GridPreview({ cut, when, coverAt, mode }: { cut: ReelCutView; wh
 
   if (!brandId || postsQ.isLoading || cutsQ.isLoading) return <Skeleton className="h-40 w-full max-w-xs" />;
 
-  const { items, pending } = withPendingCut(toScheduledItems(postsQ.data ?? [], cutsQ.data ?? []), cut, { when, coverAt, mode });
+  const { items, pending } = withPendingCut(toScheduledItems(postsQ.data ?? [], cutsQ.data ?? []), cut, { when, coverAt, mode, coverAssetId });
   if (pending.offGrid) {
     return <p className="text-xs text-muted-foreground">Won't show on your profile grid ({pending.offGrid.replace(/^Not on the grid \(|\)$/g, "")}).</p>;
   }

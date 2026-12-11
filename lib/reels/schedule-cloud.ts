@@ -12,7 +12,8 @@
  *
  * The publish cron presigns the r2:// video when it hands it to Instagram (lib/storage/r2.ts
  * resolveStorageUrl), and the cover is `metaJson.coverAtMs` (Instagram `thumb_offset`,
- * lib/pipelines/publish.ts). The caller has already checked access to the row's brand (`requireOwned`).
+ * lib/pipelines/publish.ts), or, when the cut has a cover photo from the library (lib/reels/cover-photo.ts), that photo
+ * on the draft with role "cover" (Instagram `cover_url`) and no `coverAtMs`. The caller has already checked access to the row's brand (`requireOwned`).
  * The asset's size is left empty: the file is already counted against storage by its media_objects row.
  * Unscheduling leaves the assets (video or pictures) in the library, like the video asset.
  */
@@ -23,7 +24,8 @@ import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REE
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { postedKey } from "@/lib/reels/slide-order";
-import { inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
+import { attachCover, coverForPost, COVER_CHANGED, type CoverForPost } from "./cover-photo";
+import { getUploadedRow, inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
 import { isPictureKind, MAX_SLIDES, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
 
@@ -73,6 +75,16 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     .where(and(eq(channelConnections.brandId, brand.id), eq(channelConnections.channel, "instagram")))
     .limit(1);
   if (!conn || conn.status !== "connected") throw new CloudScheduleError(`${brand.name} has no connected Instagram account.`);
+  // A library photo as the cover (lib/reels/cover-photo.ts): worked out before the transaction (it may read R2), and
+  // checked again on the locked row. A Story has no cover, and a picture piece's cover is its first picture.
+  const before = await getUploadedRow(scope, ref);
+  const photoId = before && !isPictureKind(before.cut.kind) && mode !== "story" ? before.cut.coverAssetId ?? null : null;
+  let cover: CoverForPost | null = null;
+  try {
+    cover = photoId ? await coverForPost(scope, photoId) : null;
+  } catch (err) {
+    throw new CloudScheduleError((err as Error).message);
+  }
 
   return db.transaction(async (tx) => {
     const [row] = await tx.select().from(reelCuts).where(and(inScope(scope, ref), eq(reelCuts.status, "ready"))).for("update");
@@ -80,11 +92,13 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
     if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when, collabs.names);
-    if (mode === undefined || (coverAt === undefined && mode !== "story")) throw new CloudScheduleError("a video needs a mode and a cover frame");
+    if (mode !== "story" && (cut.coverAssetId ?? null) !== (cover?.photo.id ?? null)) throw new CloudScheduleError(COVER_CHANGED);
+    if (mode === undefined || (coverAt === undefined && mode !== "story" && !cover)) throw new CloudScheduleError("a video needs a mode and a cover frame");
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
     if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
     if (cut.cloudStale?.final) throw new CloudScheduleError("The finished file in the cloud is older than the one on the editing computer. Schedule it from that computer, or sync it first.");
-    if (mode !== "story" && (coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5)) throw new CloudScheduleError("the cover frame is outside the video");
+    // With a cover photo the frame is optional (kept as the cut's fallback cover); when sent it must still be inside the video.
+    if (mode !== "story" && (!cover || coverAt !== undefined) && (coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5)) throw new CloudScheduleError("the cover frame is outside the video");
     // A Story must fit Instagram's limits (length and file size): refused here in plain words, not when it fails to post.
     if (mode === "story") {
       const fileId = cut.finalMediaId ?? cut.mediaId;
@@ -128,13 +142,14 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
           title,
           reelCutId: row.id,
           version: row.version,
-          // A Story has no cover frame.
-          ...(mode === "story" || coverAt === undefined ? {} : { coverAtMs: Math.round(Math.max(0, coverAt) * 1000) }),
+          // A Story has no cover frame, and a cover photo replaces it (Instagram gets cover_url, not thumb_offset).
+          ...(mode === "story" || coverAt === undefined || cover ? {} : { coverAtMs: Math.round(Math.max(0, coverAt) * 1000) }),
           ...modeMeta(mode, collabs.names),
         },
       })
       .returning({ id: drafts.id });
     await tx.insert(draftAssets).values({ draftId: draft.id, assetId: asset.id, slotIndex: 0, role: "primary" });
+    if (cover) await attachCover(tx, brand.id, draft.id, 1, cover, title);
     const [post] = await tx
       .insert(posts)
       .values({ draftId: draft.id, brandId: brand.id, channel: "instagram", status: "queued", scheduledFor: when })

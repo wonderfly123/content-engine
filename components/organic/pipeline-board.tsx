@@ -12,7 +12,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { buildPipeline, type PipelineCard, type PipelineColumn, type PipelinePost } from "@/lib/organic/pipeline";
 import { CutDrawer } from "@/components/organic/cut-drawer";
 import { LazyPicture, LazyVideo } from "@/components/reels/cut-lane";
-import { isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
+import { coverPhotoUrl, isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
 import { keyOf, mediaUrl } from "@/components/reels/shared";
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { canOpen } from "@/lib/reels/review-lists";
@@ -45,11 +45,14 @@ async function fetchPosts(brandId: string): Promise<PipelinePost[] | null> {
   }
 }
 
-/** A small picture of the cut: a picture piece's thumbnail, or a video's frame (loaded only once the card is near the screen). */
+/** A small picture of the cut: a picture piece's thumbnail, a video's cover photo, or its frame (loaded only once the card is near the screen). */
 function CardThumb({ cut }: { cut: ReelCutView }) {
+  const photo = coverPhotoUrl(cut);
   return (
     <div className="w-9 shrink-0">
-      {isPicture(cut)
+      {photo
+        ? <LazyPicture thumb={photo} fallback={photo} alt="" />
+        : isPicture(cut)
         ? <LazyPicture thumb={slideUrl(cut, THUMB_NAME)} fallback={slideUrl(cut, cut.slides[0] ?? "slide-01.jpg")} alt="" />
         : <LazyVideo src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} />}
     </div>

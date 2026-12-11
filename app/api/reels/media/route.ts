@@ -7,8 +7,22 @@ import { webCopyLink } from "@/lib/assets/web-copy";
 import { assetIdsOf, hasCloudClips, playbackAudioKey } from "@/lib/reels/cloud-clips";
 import { MEDIA_LINK_SECONDS, getUploadedRow, isPictureFile, uploadedMediaUrl, type ReelCutRow } from "@/lib/reels/stores/cloud";
 import { capabilityOf, readsLocalReels } from "@/lib/reels/stores/local-files";
-import { MEDIA_FILES, PLAYBACK_AUDIO, type MediaFile, type PlaybackAudio } from "@/lib/reels/stores/types";
+import { COVER_PHOTO_FILE, MEDIA_FILES, PLAYBACK_AUDIO, type MediaFile, type PlaybackAudio } from "@/lib/reels/stores/types";
+import { coverPhotoViewUrl } from "@/lib/reels/cover-photo";
 import { StorageNotConfiguredError, presignGet } from "@/lib/storage/r2";
+
+/** A video cut's cover photo (`file=cover-photo`): a redirect to a short link to its library thumbnail. 404 when it has none. */
+async function coverPhoto(row: ReelCutRow): Promise<Response> {
+  let url: string | null;
+  try {
+    url = await coverPhotoViewUrl({ workspaceId: row.workspaceId, brandId: row.brandId }, row.cut, MEDIA_LINK_SECONDS);
+  } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
+    throw err;
+  }
+  if (!url) return new Response("not found", { status: 404 });
+  return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,6 +92,10 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const access = await requireOwned(schema.reelCuts, ref);
   const file = req.nextUrl.searchParams.get("file") ?? "";
   const footage = req.nextUrl.searchParams.get("footage") === "1";
+  if (!footage && file === COVER_PHOTO_FILE) {
+    const row = await getUploadedRow(access, ref as string);
+    return row ? coverPhoto(row) : new Response("not found", { status: 404 });
+  }
   const picture = !footage && isPictureFile(file);
   const sound = !footage && (PLAYBACK_AUDIO as readonly string[]).includes(file);
   if (!footage && !picture && !sound && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });

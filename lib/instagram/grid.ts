@@ -113,14 +113,16 @@ export function toScheduledItems(posts: ScheduledPost[], cuts: ReelCutView[]): S
 /**
  * The scheduled items with one more: this cut as it would be once approved (a preview, nothing is saved). Any item
  * already made from this same cut is left out so it is not shown twice. Placed by time and mode like any other.
+ * `coverAssetId` is the cover photo chosen on screen (null: the frame at `coverAt`); left out, the cut's own stays.
  */
 export function withPendingCut(
   items: ScheduledItem[],
   cut: ReelCutView,
-  { when, coverAt, mode }: { when: string; coverAt: number | null; mode: ReelMode },
+  { when, coverAt, mode, coverAssetId }: { when: string; coverAt: number | null; mode: ReelMode; coverAssetId?: string | null },
 ): { items: ScheduledItem[]; pending: ScheduledItem } {
   const { trial, placement } = cutFieldsFor(mode);
-  const pendingCut: ReelCutView = { ...cut, trial, placement: placement ?? undefined, coverAt: coverAt ?? undefined };
+  const photo = coverAssetId === undefined ? cut.coverAssetId : coverAssetId ?? undefined;
+  const pendingCut: ReelCutView = { ...cut, trial, placement: placement ?? undefined, coverAt: coverAt ?? undefined, coverAssetId: photo };
   const post: ScheduledPost = { id: `pending-${cut.ref}`, draftId: "", status: "queued", scheduledFor: new Date(when).toISOString(), format: "reel" };
   const pending: ScheduledItem = { post, cut: pendingCut, offGrid: offGridReason(post, pendingCut) };
   const others = items.filter((i) => i.post.id !== cut.postId && i.cut?.ref !== cut.ref);
