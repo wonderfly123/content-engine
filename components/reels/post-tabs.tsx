@@ -42,7 +42,7 @@ export function PostTabs({
         ))}
       </TabsList>
       {panes.map(([key, content]) => (
-        <TabsContent key={key} value={key} className="flex flex-col gap-3 pt-1">{content}</TabsContent>
+        <TabsContent key={key} value={key} forceMount className="flex flex-col gap-3 pt-1 data-[state=inactive]:hidden">{content}</TabsContent>
       ))}
     </Tabs>
   );

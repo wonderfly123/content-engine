@@ -41,7 +41,7 @@ export function Split({ video, children, footer }: { video: React.ReactNode; chi
         <div className="flex min-w-0 flex-col gap-3">{children}</div>
       </div>
       {/* The summary and actions stay in view at the bottom of the dialog or drawer while the rest scrolls. */}
-      {footer && <div className="sticky bottom-0 z-10 mt-4 border-t bg-background pt-3 pb-1">{footer}</div>}
+      {footer && <div className="sticky bottom-0 z-10 mt-4 -mb-6 border-t bg-background pt-3 pb-6">{footer}</div>}
     </div>
   );
 }
