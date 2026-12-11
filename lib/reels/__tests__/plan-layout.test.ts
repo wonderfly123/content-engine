@@ -26,8 +26,13 @@ describe("planDays", () => {
     expect(days.find((d) => d.today)?.date).toBe("2026-12-12");
     expect(planDays([], "2026-12-12")).toEqual([]);
   });
+  it("starts at today when the first post is later", () => {
+    const days = planDays(planned(cut("a", { date: "2026-12-12" })), "2026-12-11");
+    expect(days.map((d) => d.date)).toEqual(["2026-12-11", "2026-12-12"]);
+    expect(days[0]?.today).toBe(true);
+  });
   it("adds room after the last day, and shows days from tomorrow when nothing is planned", () => {
-    expect(planDays(planned(cut("a", { date: "2026-12-11" })), "2026-12-09", { after: 2 }).map((d) => d.date)).toEqual(["2026-12-11", "2026-12-12", "2026-12-13"]);
+    expect(planDays(planned(cut("a", { date: "2026-12-11" })), "2026-12-09", { after: 2 }).map((d) => d.date)).toEqual(["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
     expect(planDays([], "2026-12-09", { emptyDays: 3 }).map((d) => d.date)).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
   });
   it("crosses a month and a year", () => {
