@@ -9,11 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { collabLabel } from "@/lib/reels/placement";
+import { collabLabel, tagsLabel } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { finalReviewStart } from "@/lib/reels/plan";
 import { useCan } from "@/lib/stores/brand-store";
 import { CollabWith } from "./collab-with";
+import { TagPeople } from "./tag-people";
 import { useCollabField } from "./use-collab";
 import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
@@ -41,6 +42,7 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {pictureTypeLabel(cut)}. See the Calendar.
       </p>
       {collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
+      {tagsLabel(cut) && <p className="text-sm text-muted-foreground">{tagsLabel(cut)}</p>}
       {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
       {canApprove && (
         <>
@@ -65,11 +67,12 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   const [when, setWhen] = useState(start.when);
   const [note, setNote] = useState("");
   const collab = useCollabField({ ref: cut.ref, collaborators: start.collaborators });
+  const [userTags, setUserTags] = useState<string[]>(start.userTags ?? []);
 
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pictureScheduleBody(cut, caption, when, collab.names)),
+      body: JSON.stringify(pictureScheduleBody(cut, caption, when, collab.names, userTags)),
     }),
     onSuccess: () => { toast.success("Approved and on the calendar"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
@@ -88,6 +91,7 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
       {canApprove ? (
         <>
           <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />
+          <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={userTags} onChange={setUserTags} suggestions={collab.suggestions} />
           <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="min-h-10" aria-label="Post time" />
           <Button className="min-h-10" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when}>
             <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? "Scheduling…" : "Approve and schedule"}

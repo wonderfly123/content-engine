@@ -36,6 +36,7 @@ import {
   assertPostTransition,
 } from "./state";
 import { checkCollaborators } from "@/lib/publishing/collaborators";
+import { userTagsOf } from "@/lib/publishing/user-tags";
 import { recordEvent } from "./events";
 import { closeThreadsForPost } from "@/lib/conversations/store";
 import { resolveStorageUrl } from "@/lib/storage/r2";
@@ -193,6 +194,10 @@ async function publishQueuedPost(
     await markPostFailed(post, draft.collaboratorsProblem, deps);
     return "failed";
   }
+  if (draft.userTagsProblem) {
+    await markPostFailed(post, draft.userTagsProblem, deps);
+    return "failed";
+  }
   const pubPost: PubPost = {
     id: post.id,
     brand_id: post.brandId,
@@ -204,6 +209,7 @@ async function publishQueuedPost(
     trial: draft.trial,
     reels_only: draft.reelsOnly,
     collaborators: draft.collaborators,
+    user_tags: draft.userTags,
     thumb_offset_ms: draft.thumbOffsetMs,
   };
   const pubAssets: PubAsset[] = draft.assets.map((a) => ({
@@ -408,6 +414,10 @@ interface DraftWithAssets {
   collaborators: string[];
   /** Why the saved collaborators cannot be used (checked again here), in plain words; null when they are fine. */
   collaboratorsProblem: string | null;
+  /** Instagram usernames tagged in the post, from `drafts.meta_json.userTags`, cleaned. Empty when none. */
+  userTags: string[];
+  /** Why the saved tags cannot be used (checked again here), in plain words; null when they are fine. */
+  userTagsProblem: string | null;
   /** Cover frame for a Reel with no cover image, from `drafts.meta_json.coverAtMs`. */
   thumbOffsetMs: number | null;
   assets: Array<{
@@ -483,6 +493,7 @@ async function loadDraftWithAssets(
         : null,
     reelsOnly: draft.metaJson?.reelsOnly === true,
     ...collaboratorsOf(draft.metaJson?.collaborators),
+    ...userTagsOf(draft.metaJson?.userTags),
     thumbOffsetMs:
       typeof draft.metaJson?.coverAtMs === "number" && Number.isFinite(draft.metaJson.coverAtMs)
         ? draft.metaJson.coverAtMs

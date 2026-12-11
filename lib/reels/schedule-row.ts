@@ -12,7 +12,8 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { collaboratorsFor, cutFieldsFor, modeProblem } from "./placement";
+import { userTagsFor } from "@/lib/publishing/user-tags";
+import { collaboratorsFor, cutFieldsFor, modeProblem, setCutUserTags } from "./placement";
 import { type ReelMode, scheduleCut } from "./schedule";
 import { CloudScheduleError, scheduleUploadedCut } from "./schedule-cloud";
 import { getUploadedRow, updateUploadedCut, type ReelCutRow } from "./stores/cloud";
@@ -29,6 +30,8 @@ export interface ApproveInput {
   hook?: string;
   /** Instagram usernames to invite as collaborators (up to 3); a picture piece can have them too, a Story cannot. */
   collaborators?: string[];
+  /** Instagram usernames tagged in the post (up to 20); a picture piece can have them too, a Story cannot. */
+  userTags?: string[];
 }
 
 export interface Approved {
@@ -41,7 +44,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   const row = await getUploadedRow(scope, ref);
   if (!row) throw new Error("cut not found");
   // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud.
-  if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, collaborators: input.collaborators }) };
+  if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, collaborators: input.collaborators, userTags: input.userTags }) };
   const { mode, coverAt } = input;
   // A Story has no cover frame; every other video needs one, unless a library photo is its cover (lib/reels/cover-photo.ts).
   if (mode === undefined || (coverAt === undefined && mode !== "story" && !row.cut.coverAssetId)) throw new Error("invalid request");
@@ -50,6 +53,8 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   if (tooLong) throw new CloudScheduleError(tooLong);
   const collabs = collaboratorsFor(mode, input.collaborators);
   if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
+  const tags = userTagsFor(mode === "story", input.userTags);
+  if (!tags.ok) throw new CloudScheduleError(tags.problem);
   const cap = await capabilityOf(row, admin);
   const hook = (input.hook ?? "").trim();
   const caption = input.caption.trim();
@@ -63,7 +68,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
       if (c.stage !== "final_review" || !c.final) throw new Error("this cut is not ready for final approval");
       c.hook = hook;
       c.caption = caption;
-      c.approval = { when, mode, coverAt, ...(collabs.names.length > 0 ? { collaborators: collabs.names } : {}) };
+      c.approval = { when, mode, coverAt, ...(collabs.names.length > 0 ? { collaborators: collabs.names } : {}), ...(tags.names.length > 0 ? { userTags: tags.names } : {}) };
       c.coverAt = coverAt;
       c.note = `Approved for ${input.when.toLocaleString()}. ${hook ? `Add opening text: "${hook}"` : "Remove the opening text"}, then schedule it.`;
       c.changesRequested = true;
@@ -73,7 +78,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   }
 
   if (!cap.local || !row.cut.local?.final) {
-    return { cut: await scheduleUploadedCut(scope, ref, { caption, when: input.when, mode, coverAt, hook, collaborators: collabs.names }) };
+    return { cut: await scheduleUploadedCut(scope, ref, { caption, when: input.when, mode, coverAt, hook, collaborators: collabs.names, userTags: tags.names }) };
   }
 
   if (row.cut.stage !== "final_review") throw new Error("this cut is not ready for final approval");
@@ -85,6 +90,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
     when: input.when,
     mode,
     collaborators: collabs.names,
+    userTags: tags.names,
     coverAt,
     coverAssetId: row.cut.coverAssetId,
     title: `${row.job} · ${row.cut.title}`,
@@ -92,7 +98,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
     cutId: row.cutId,
     edl: row.cut.local.edl,
   });
-  return { cut: await recordScheduled(scope, ref, { postId: done.postId, when: done.when, caption, coverAt, mode, collaborators: collabs.names }, admin) };
+  return { cut: await recordScheduled(scope, ref, { postId: done.postId, when: done.when, caption, coverAt, mode, collaborators: collabs.names, userTags: tags.names }, admin) };
 }
 
 export interface ScheduledDetails {
@@ -102,6 +108,7 @@ export interface ScheduledDetails {
   coverAt?: number;
   mode: ReelMode;
   collaborators?: string[];
+  userTags?: string[];
 }
 
 /**
@@ -124,6 +131,7 @@ export async function recordScheduled(scope: CutScope, ref: string, done: Schedu
     c.postId = done.postId;
     if (done.coverAt !== undefined) c.coverAt = done.coverAt;
     Object.assign(c, cutFieldsFor(done.mode, done.collaborators ?? []));
+    setCutUserTags(c, done.mode === "story" ? [] : done.userTags ?? []);
   }, admin);
 }
 

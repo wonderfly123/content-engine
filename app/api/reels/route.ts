@@ -41,6 +41,8 @@ const patchSchema = z.object({
   coverAt: z.number().min(0).finite().nullable().optional(),
   // Instagram usernames to invite as collaborators (save_choices); checked in patchCut.
   collaborators: z.array(z.string().max(60)).max(20).optional(),
+  // Instagram usernames tagged in the post (save_choices); checked in patchCut (up to 20, not for a Story).
+  userTags: z.array(z.string().max(60)).max(40).optional(),
   // Opening text saved without accepting (save_hook, or with save_choices).
   hook: z.string().max(120).optional(),
   voiceScript: z.string().max(MAX_SPOKEN_CHARS).optional(),
@@ -55,7 +57,7 @@ const patchSchema = z.object({
     .optional(),
   // A library photo as the cover (save_cover_photo): its asset id, or null for the frame cover again. Checked in patchCut.
   coverAssetId: z.string().uuid().nullable().optional(),
-  // The posting plan (set_plan): date, time, where it goes, collaborators, season and a note; null clears it.
+  // The posting plan (set_plan): date, time, where it goes, collaborators, people tagged, season and a note; null clears it.
   plan: planInputSchema.nullable().optional(),
 });
 

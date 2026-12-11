@@ -16,6 +16,12 @@ describe("scheduleBody", () => {
     expect(scheduleBody(cut("t", { mode: "trial-manual" }, { hookBurned: undefined }))).toMatchObject({ mode: "trial-manual", hook: "" });
     expect(scheduleBody(cut("t", { mode: "trial-manual" }))).not.toHaveProperty("collaborators");
   });
+  it("sends the plan's people tagged on a video and a picture piece, never on a Story", () => {
+    expect(scheduleBody(cut("a", { userTags: ["t"] }))).toMatchObject({ userTags: ["t"] });
+    expect(scheduleBody(cut("p", { userTags: ["t"] }, { kind: "image", coverAt: undefined }))).toMatchObject({ userTags: ["t"] });
+    expect(scheduleBody(cut("s", { mode: "story", userTags: ["t"] }))).not.toHaveProperty("userTags");
+    expect(scheduleBody(cut("n"))).not.toHaveProperty("userTags");
+  });
   it("sends a Story without caption or cover, and a picture piece without mode or cover", () => {
     expect(scheduleBody(cut("s", { mode: "story" }))).toEqual({ ref: "s", caption: "", when: expect.any(String), mode: "story", hook: "On it" });
     expect(scheduleBody(cut("p", { collaborators: ["x"] }, { kind: "carousel", coverAt: undefined }))).toEqual({ ref: "p", caption: "Caption", when: expect.any(String), collaborators: ["x"] });

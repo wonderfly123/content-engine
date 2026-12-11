@@ -26,6 +26,7 @@ import {
   refreshLongLivedToken,
 } from './meta-graph';
 import { storyProblem } from './story-limits';
+import { USER_TAG_PROBLEM, isUserTagError, userTagsParam } from './user-tags';
 
 export type FetchLike = (
   input: string | URL,
@@ -153,6 +154,10 @@ export class MetaPublisher implements Publisher {
    * Collaborators: `collaborators` on the Reel, image and carousel parent container is a JSON array of usernames
    * (form-encoded, e.g. ["a","b"]). It is left out when there are none, and never sent on a carousel's children.
    *
+   * People tagged: `user_tags` is a JSON array. A Reel takes [{"username":"a"}] (no position); a single image takes
+   * [{"username":"a","x":0.5,"y":0.5}]; a carousel sends them on its first slide's child container (with x and y),
+   * not on the parent. Never on a Story. A container Instagram refuses because of a tag fails in plain words.
+   *
    * Image (format='image'): POST /{ig-user-id}/media with image_url and caption (no media_type: a plain image
    * container).
    *
@@ -208,17 +213,23 @@ export class MetaPublisher implements Publisher {
     if (post.format === 'image') {
       return this.createContainer(
         igUserId,
-        this.withCollaborators(new URLSearchParams({ image_url: pictures[0].storage_url, caption: post.caption, access_token: conn.access_token }), post),
+        this.withUserTags(
+          this.withCollaborators(new URLSearchParams({ image_url: pictures[0].storage_url, caption: post.caption, access_token: conn.access_token }), post),
+          post,
+          'image',
+        ),
+        post,
       );
     }
     if (post.format === 'carousel') {
       const children: string[] = [];
       for (const [i, pic] of pictures.entries()) {
         try {
-          const child = await this.createContainer(
-            igUserId,
-            new URLSearchParams({ image_url: pic.storage_url, is_carousel_item: 'true', access_token: conn.access_token }),
-          );
+          const childBody = new URLSearchParams({ image_url: pic.storage_url, is_carousel_item: 'true', access_token: conn.access_token });
+          // The tags go on the first slide only.
+          const child = i === 0
+            ? await this.createContainer(igUserId, this.withUserTags(childBody, post, 'image'), post)
+            : await this.createContainer(igUserId, childBody);
           children.push(child.containerId!);
         } catch (err) {
           if (err instanceof PublisherError) {
@@ -276,7 +287,14 @@ export class MetaPublisher implements Publisher {
       );
     }
 
-    return this.createContainer(igUserId, this.withCollaborators(body, post));
+    return this.createContainer(igUserId, this.withUserTags(this.withCollaborators(body, post), post, 'video'), post);
+  }
+
+  /** Adds the people tagged to a container body when there are any (never call it for a Story or a carousel parent). */
+  private withUserTags(body: URLSearchParams, post: Post, media: 'video' | 'image'): URLSearchParams {
+    const tags = userTagsParam(post.user_tags, media);
+    if (tags) body.set('user_tags', tags);
+    return body;
   }
 
   /** Adds the collaborators to a container body when there are any (never call it for a Story or a carousel child). */
@@ -307,7 +325,7 @@ export class MetaPublisher implements Publisher {
   }
 
   /** Creates an unpublished media container; the publish cron polls it and calls media_publish. */
-  private async createContainer(igUserId: string, body: URLSearchParams): Promise<PublishResult> {
+  private async createContainer(igUserId: string, body: URLSearchParams, post?: Post): Promise<PublishResult> {
     const res = await this.http(this.graphUrl(`${igUserId}/media`), {
       method: 'POST',
       body,
@@ -319,8 +337,14 @@ export class MetaPublisher implements Publisher {
     if (!res.ok || !json.id) {
       const message = json.error?.message ?? `Graph API ${res.status}`;
       const expired = json.error?.code === 190 || json.error?.type === 'OAuthException';
+      // A refused tag (private or missing account) is said in plain words, with Instagram's own message after it.
+      // When the message does not name the tags, a hint is still added: Instagram's wording for a private account varies.
+      const hasTags = !expired && body.has('user_tags') && (post?.user_tags?.length ?? 0) > 0;
+      const text = hasTags && isUserTagError(message)
+        ? `${USER_TAG_PROBLEM} (Instagram said: ${message})`
+        : `Instagram container creation failed: ${message}${hasTags ? ' If it keeps failing, check the tagged people are public accounts, or remove the tags.' : ''}`;
       throw new PublisherError(
-        `Instagram container creation failed: ${message}`,
+        text,
         expired ? 'token_expired' : 'api_error',
       );
     }

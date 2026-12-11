@@ -16,6 +16,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { AccessError } from "@/lib/auth/workspace";
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { db, schema } from "@/lib/db";
+import { userTagsFor, userTagsMeta } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, modeMeta, modeProblem, REEL_MODES, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { fileApprovedCut } from "./finished";
@@ -43,6 +44,8 @@ export interface ScheduleEditorCutInput {
   format?: "reel" | "story";
   /** Instagram usernames to invite as collaborators (up to 3). Left out for a Story. */
   collaborators?: string[];
+  /** Instagram usernames tagged in the post (up to 20). A Story cannot have them. */
+  userTags?: string[];
   /** A campaign item's own title; default: the thread's name, else the cut's. */
   title?: string;
   /**
@@ -82,6 +85,8 @@ export async function scheduleEditorCut(input: ScheduleEditorCutInput): Promise<
   if (!REEL_MODES.includes(mode)) throw new ScheduleError(`unknown mode ${mode}`);
   const collabs = collaboratorsFor(undefined, input.collaborators);
   if (!collabs.ok) throw new ScheduleError(collabs.problem);
+  const tags = userTagsFor(false, input.userTags);
+  if (!tags.ok) throw new ScheduleError(tags.problem);
   if (Number.isNaN(input.when.getTime())) throw new ScheduleError("Can't read the time to post.");
   const when = input.when.getTime() < Date.now() ? new Date() : input.when;
 
@@ -128,7 +133,7 @@ export async function scheduleEditorCut(input: ScheduleEditorCutInput): Promise<
     cutId: cut.id,
     conversationId: access.conversation.id,
     coverAtMs: Math.round(Math.max(0, cut.coverAt) * 1000),
-    ...(format === "story" ? { trialReel: null } : modeMeta(mode, collabs.names)),
+    ...(format === "story" ? { trialReel: null } : { ...modeMeta(mode, collabs.names), ...userTagsMeta(false, tags.names) }),
   };
 
   // The cut's finished-video asset (filed at approval; made now if that did not happen). Falls back to a plain asset.
