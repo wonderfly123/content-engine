@@ -47,9 +47,10 @@ const media = (cut: ReelCutView) => (isPicture(cut) ? <SlideViewer cut={cut} /> 
 /**
  * One cut opened for review: its header and the review UI for the stage it is in (Claude queue, Review and edit,
  * Final review, with the editor, scheduled). Rendered inside a Dialog (the review pages) or a Sheet (the organic board);
- * it needs one of them around it for the title. `onDone` runs after any action that changes the cut.
+ * it needs one of them around it for the title. `onDone` runs after any action that changes the cut; `onSentBack` as soon
+ * as a cut is sent back with a note (the board's drawer closes on it).
  */
-export function CutPanel({ cut, onDone }: { cut: ReelCutView; onDone: () => void | Promise<void> }) {
+export function CutPanel({ cut, onDone, onSentBack }: { cut: ReelCutView; onDone: () => void | Promise<void>; onSentBack?: () => void }) {
   return (
     <>
       <DialogHeader className="pr-8">
@@ -64,8 +65,8 @@ export function CutPanel({ cut, onDone }: { cut: ReelCutView; onDone: () => void
         </Split>
       )}
       {inFirstReview(cut) && !sentBack(cut) && (isPicture(cut)
-        ? <PictureReview key={keyOf(cut)} cut={cut} onDone={onDone} />
-        : <ReviewAndEdit key={keyOf(cut)} cut={cut} onDone={onDone} />)}
+        ? <PictureReview key={keyOf(cut)} cut={cut} onDone={onDone} onSentBack={onSentBack} />
+        : <ReviewAndEdit key={keyOf(cut)} cut={cut} onDone={onDone} onSentBack={onSentBack} />)}
       {cut.stage === "final_review" && (isPicture(cut)
         ? <PictureFinal key={keyOf(cut)} cut={cut} onDone={onDone} />
         : <FinalReview key={keyOf(cut)} cut={cut} onDone={onDone} />)}

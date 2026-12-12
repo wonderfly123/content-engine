@@ -31,7 +31,7 @@ import { Split, cutIds, patch, send } from "./shared";
  * cloud render that puts the text on copies of them, and the cut moves to Final review when that is done; without, it
  * moves at once.
  */
-export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () => void | Promise<void> }) {
+export function PictureReview({ cut, onDone, onSentBack }: { cut: ReelCutView; onDone: () => void | Promise<void>; onSentBack?: () => void }) {
   const qc = useQueryClient();
   const caption = useCaptionDraft(cut);
   // A Viewer looks at the pictures: no caption edits, accepting, notes or deleting (the server refuses them either way).
@@ -75,7 +75,7 @@ export function PictureReview({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       await caption.save();
       return patch(cut, { action: "request_changes", note });
     },
-    onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : "Sent back with your note"); setNote(""); onDone(); },
+    onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : "Sent back with your note"); setNote(""); onSentBack?.(); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const remove = useMutation({
