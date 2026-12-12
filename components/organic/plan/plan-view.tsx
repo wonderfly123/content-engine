@@ -13,14 +13,12 @@ import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey 
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
 import {
-  dayLanes, isPictureCut, localDay, movePlan, newPlan, nextFreeFeedDay, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
+  dayLanes, isPictureCut, localDay, movePlan, newPlan, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
 } from "@/lib/reels/plan-layout";
-import type { ReelCutView } from "@/lib/reels/stores/types";
 import { FinalReviewTabs } from "../final-review-tabs";
 import { PlanGrid } from "./plan-grid";
 import { PlanPanel } from "./plan-panel";
 import { PlanTimeline } from "./plan-timeline";
-import { PlanTray } from "./plan-tray";
 import { ScheduleAll } from "./schedule-all";
 import { useSetPlan } from "./use-plan";
 
@@ -30,8 +28,8 @@ const EMPTY_DAYS = 21;
 
 /**
  * The Plan page: many cuts from Final review laid out on dates before anything is scheduled. The timeline is the main
- * picture; under it the grid as of a chosen day and the selected post; then the cuts not planned yet. Schedule all puts
- * the plan on the calendar.
+ * picture; under it the grid as of a chosen day and the selected post. Cuts with no plan yet are on the Not planned tab.
+ * Schedule all puts the plan on the calendar.
  */
 export function PlanView() {
   const brand = useBrandStore((s) => s.active);
@@ -79,12 +77,6 @@ export function PlanView() {
     save(ref, moved.plan);
     if (!cut.plan) select(ref);
   };
-  const add = (cut: ReelCutView) => {
-    const p = newPlan(cut, nextFreeFeedDay(planned, today), "feed");
-    if (!p.ok) { toast.error(p.problem); return; }
-    save(cut.ref, p.plan);
-    toast.success(`Planned for ${p.plan.date}`);
-  };
 
   const scheduledItems = useMemo(() => toScheduledItems(postsQ.data ?? [], cuts), [postsQ.data, cuts]);
   const plannedGrid = useMemo(() => plannedItems(cuts, planInstant), [cuts]);
@@ -96,7 +88,7 @@ export function PlanView() {
         <div>
           <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
           <h1 className="text-2xl font-semibold">Final review</h1>
-          <FinalReviewTabs active="plan" />
+          <FinalReviewTabs active="plan" unplannedCount={tray.length} />
         </div>
         <div className="flex items-center gap-3">
           {planned.length + tray.length > 0 && (
@@ -117,7 +109,7 @@ export function PlanView() {
         <>
           {planned.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              Nothing is planned for {brand?.name ?? "this brand"} yet. Drag a cut from Final review below onto a day, or press Add to plan.
+              Nothing is planned for {brand?.name ?? "this brand"} yet. Add cuts from the <Link href="/instagram/unplanned" className="underline underline-offset-2">Not planned</Link> tab.
             </p>
           )}
           <PlanTimeline
@@ -162,8 +154,6 @@ export function PlanView() {
               </p>
             )}
           </div>
-
-          <PlanTray cuts={tray} canEdit={canEdit} onAdd={add} />
         </>
       )}
     </div>

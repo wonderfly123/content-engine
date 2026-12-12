@@ -79,7 +79,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * The opening text and the captions are drawn over the video only while they are not already burned into it
  * (`cut.textBurned`, `cut.captions.burned`), so they never show twice.
  */
-export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () => void | Promise<void> }) {
+export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; onDone: () => void | Promise<void>; onSentBack?: () => void }) {
   const local = cut.local;
   // A Viewer watches the cut: no editing, voice-over, notes, accepting or deleting (the server refuses them either way).
   const canEdit = useCan("edit");
@@ -183,7 +183,7 @@ export function ReviewAndEdit({ cut, onDone }: { cut: ReelCutView; onDone: () =>
       await captions.save();
       return patch(cut, { action: "request_changes", note, clipNotes });
     },
-    onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); setNote(""); setClipNotes([]); onDone(); },
+    onSuccess: () => { toast.success(cut.changesRequested ? "Added to the notes for the editor" : clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); setNote(""); setClipNotes([]); onSentBack?.(); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
