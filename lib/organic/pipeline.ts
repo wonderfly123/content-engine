@@ -4,6 +4,7 @@
  * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
  */
 import type { ToplineMetrics } from "@/components/analytics/topline-cards";
+import { cutsByPost } from "@/lib/calendar/post-view";
 import { finishingInBackground, inFirstReview, sentBack } from "@/lib/reels/review-lists";
 import { isPictureKind, type ReelCutView } from "@/lib/reels/stores/types";
 
@@ -162,8 +163,10 @@ export interface PostTotals {
 }
 
 /** Scheduled (queued, publishing, failed) and Published posts (the data behind /calendar). */
-export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {}): PipelineColumn[] {
+export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {}, cuts: readonly ReelCutView[] = []): PipelineColumn[] {
   const available = posts !== null;
+  // The cut each post came from, so its card shows the same thumbnail as in review (as the Calendar does).
+  const byPost = cutsByPost(cuts);
   const all = posts ?? [];
   const byTime = (a: PipelinePost, b: PipelinePost) => Date.parse(a.scheduledFor) - Date.parse(b.scheduledFor);
   const scheduled = all.filter((p) => p.status !== "published").sort(byTime);
@@ -181,6 +184,7 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.scheduledFor)}${p.status === "failed" ? " · failed" : p.status === "publishing" ? " · publishing" : ""}`,
         href: `/calendar?post=${p.id}`,
+        cut: byPost.get(p.id),
         tone: p.status === "failed" ? "danger" : "default",
       })),
     },
@@ -196,6 +200,7 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.publishedAt ?? p.scheduledFor)}`,
         href: `/analytics/post/${p.id}`,
+        cut: byPost.get(p.id),
       })),
     },
   ];
@@ -203,5 +208,5 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
 
 /** The five columns in pipeline order: Claude queue, Review and edit, Final review, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
 export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null, totals?: PostTotals): PipelineColumn[] {
-  return [...reelColumns(cuts), ...postColumns(posts, totals)];
+  return [...reelColumns(cuts), ...postColumns(posts, totals, cuts ?? [])];
 }

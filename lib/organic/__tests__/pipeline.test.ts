@@ -93,6 +93,14 @@ describe("buildPipeline", () => {
     expect(buildPipeline([], [post({})])[3]!.cards[0]!.cut).toBeUndefined();
   });
 
+  it("gives scheduled and published cards the cut they came from, for the thumbnail", () => {
+    const src = cut({ id: "9", stage: "scheduled", postId: "q" } as never);
+    const gone = cut({ id: "8", stage: "posted", postId: "p" } as never);
+    const cols = buildPipeline([src, gone], [post({ id: "q" }), post({ id: "p", status: "published" })]);
+    expect(cols[3]!.cards[0]!.cut).toBe(src);
+    expect(cols[4]!.cards[0]!.cut).toBe(gone);
+  });
+
   it("marks a source as unavailable instead of showing it as empty", () => {
     const cols = buildPipeline(null, []);
     expect(cols.map((c) => c.available)).toEqual([false, false, false, true, true]);
