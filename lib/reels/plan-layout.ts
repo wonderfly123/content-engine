@@ -60,11 +60,16 @@ export interface PlanDay {
  * Every day from today (or the first planned date, if earlier) to the last, plus `after` more days to drop onto. With nothing planned:
  * `emptyDays` days from tomorrow (none by default).
  */
-export function planDays(cuts: readonly Planned[], today: string, { after = 0, emptyDays = 0 }: { after?: number; emptyDays?: number } = {}): PlanDay[] {
-  const dates = cuts.map((c) => c.plan.date).sort();
-  if (dates.length === 0 && emptyDays === 0) return [];
-  const first = dates.length ? (dates[0]! < today ? dates[0]! : today) : addDays(today, 1);
-  const count = dates.length ? daysBetween(first, dates[dates.length - 1]!) + 1 + after : emptyDays;
+export function planDays(cuts: readonly Planned[], today: string, opts: { after?: number; emptyDays?: number } = {}): PlanDay[] {
+  return spanDays(cuts.map((c) => c.plan.date), today, opts);
+}
+
+/** The same days for any list of YYYY-MM-DD dates (the Scheduled timeline passes its posts' local days). */
+export function spanDays(dates: readonly string[], today: string, { after = 0, emptyDays = 0 }: { after?: number; emptyDays?: number } = {}): PlanDay[] {
+  const sorted = [...dates].sort();
+  if (sorted.length === 0 && emptyDays === 0) return [];
+  const first = sorted.length ? (sorted[0]! < today ? sorted[0]! : today) : addDays(today, 1);
+  const count = sorted.length ? daysBetween(first, sorted[sorted.length - 1]!) + 1 + after : emptyDays;
   return Array.from({ length: count }, (_, i) => {
     const date = addDays(first, i);
     const weekday = new Date(toUtc(date)).getUTCDay();
@@ -95,7 +100,11 @@ export interface PlanWeek {
 
 /** Weeks Monday to Sunday under the columns, with how many feed and trial posts each holds. */
 export function planWeeks(days: readonly PlanDay[], cuts: readonly Planned[]): PlanWeek[] {
-  const lanes = dayLanes(cuts);
+  return laneWeeks(days, dayLanes(cuts));
+}
+
+/** The weeks for any day-by-lane layout (the Scheduled timeline's posts as well as the plan's cuts). */
+export function laneWeeks(days: readonly PlanDay[], lanes: ReadonlyMap<string, Record<Lane, readonly unknown[]>>): PlanWeek[] {
   const weeks: PlanWeek[] = [];
   days.forEach((d, i) => {
     let week = weeks[weeks.length - 1];

@@ -1,7 +1,7 @@
 /**
  * /api/posts
  *   GET → list scheduled + published posts for a brand, with optional
- *         status / channel / date-range filters. Joins `drafts` for the
+ *         status / channel / date-range filters and order (asc, or desc). Joins `drafts` for the
  *         caption + format so the calendar can render tiles in one round-trip.
  *
  * Read-only. Mutations live in `[id]/route.ts` and `[id]/schedule/route.ts`.
@@ -24,6 +24,8 @@ const querySchema = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   limit: z.coerce.number().int().positive().max(500).default(200),
+  /** desc lists the latest first: `limit=1&order=desc` gives the last scheduled post and the total in one small call. */
+  order: z.enum(["asc", "desc"]).default("asc"),
 });
 
 export const GET = guard(async (req: NextRequest) => {
@@ -36,6 +38,7 @@ export const GET = guard(async (req: NextRequest) => {
     from: sp.get("from") ?? undefined,
     to: sp.get("to") ?? undefined,
     limit: sp.get("limit") ?? undefined,
+    order: sp.get("order") ?? undefined,
   });
 
   if (!parsed.success) {
@@ -45,7 +48,7 @@ export const GET = guard(async (req: NextRequest) => {
     );
   }
 
-  const { status, channels, from, to, limit } = parsed.data;
+  const { status, channels, from, to, limit, order } = parsed.data;
   const { brandId } = await requireBrand(parsed.data.brandId);
 
   const where = [eq(posts.brandId, brandId)];
@@ -73,7 +76,7 @@ export const GET = guard(async (req: NextRequest) => {
       .from(posts)
       .innerJoin(drafts, eq(drafts.id, posts.draftId))
       .where(and(...where))
-      .orderBy(asc(posts.scheduledFor), desc(posts.createdAt))
+      .orderBy(order === "desc" ? desc(posts.scheduledFor) : asc(posts.scheduledFor), desc(posts.createdAt))
       .limit(limit);
 
     // The true number of matching posts, past `limit`, so a column header can say 105 when it lists 50.

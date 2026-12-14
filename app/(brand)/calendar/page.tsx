@@ -1,99 +1,65 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarRange } from "lucide-react";
-import { endOfMonth, endOfWeek, startOfMonth, startOfWeek } from "date-fns";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarToolbar, type CalendarView } from "@/components/calendar/calendar-toolbar";
+import { CalendarToolbar, viewOf, type CalendarView } from "@/components/calendar/calendar-toolbar";
+import { DayView } from "@/components/calendar/day-view";
 import { MonthView } from "@/components/calendar/month-view";
 import { WeekView } from "@/components/calendar/week-view";
 import type { CalendarPost } from "@/components/calendar/post-tile";
+import { CALENDAR_POSTS, CALENDAR_TOTAL, useCalendarData } from "@/components/calendar/use-calendar";
+import { ScheduledPanel } from "@/components/organic/scheduled-panel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
-import { getOptimalTimes, type OptimalSlot } from "@/lib/calendar/optimal-times";
+import { getOptimalTimes } from "@/lib/calendar/optimal-times";
+import { dateOf } from "@/lib/calendar/views";
+import { localDayOf, postName, scheduledSummary } from "@/lib/calendar/post-view";
+import { gridQueryOptions } from "@/lib/instagram/grid-client";
 
 export default function CalendarPage() {
   const brand = useBrandStore((s) => s.active);
   const brandsLoaded = useBrandStore((s) => s.loaded);
-  // Dragging a post to a new time reschedules it: a brand admin's. Everyone else can look.
-  const canReschedule = useCan("approve");
+  // Moving a post to a new time is a brand admin's. Everyone else can look.
+  const canApprove = useCan("approve");
   const router = useRouter();
   const searchParams = useSearchParams();
+  const qc = useQueryClient();
 
-  const view: CalendarView =
-    (searchParams.get("view") as CalendarView) === "week" ? "week" : "month";
+  const view = viewOf(searchParams.get("view"));
   const dateParam = searchParams.get("date");
-  const date = useMemo(
-    () => (dateParam ? new Date(dateParam) : new Date()),
-    [dateParam],
-  );
+  const date = useMemo(() => dateOf(dateParam), [dateParam]);
+  const openId = searchParams.get("post");
 
-  const [posts, setPosts] = useState<CalendarPost[]>([]);
-  const [optimalSlots, setOptimalSlots] = useState<OptimalSlot[]>([]);
-  const [loading, setLoading] = useState(false);
+  const data = useCalendarData(brand ?? null, view, date);
+  const optimalSlots = useMemo(() => getOptimalTimes({ heatmap: null, channel: "instagram", format: "reel" }), []);
+  const open = data.posts.find((p) => p.id === openId) ?? null;
+  // The drafts' own pictures, for posts with no cut behind them: read only when a card or the panel needs them.
+  const gridQ = useQuery({ ...gridQueryOptions(data.brandId), enabled: Boolean(data.brandId) && (view === "day" || Boolean(open)) });
+  const draftThumbs = gridQ.data?.draftThumbs ?? {};
 
-  // Update URL params when toolbar changes view / date.
   const updateParams = useCallback(
-    (next: { view?: CalendarView; date?: Date }) => {
+    (next: { view?: CalendarView; date?: Date; post?: string | null }) => {
       const sp = new URLSearchParams(searchParams.toString());
       if (next.view) sp.set("view", next.view);
-      if (next.date) sp.set("date", next.date.toISOString().slice(0, 10));
-      router.replace(`/calendar?${sp.toString()}`);
+      if (next.date) sp.set("date", localDayOf(next.date));
+      if (next.post !== undefined) {
+        if (next.post) sp.set("post", next.post);
+        else sp.delete("post");
+      }
+      router.replace(`/calendar?${sp.toString()}`, { scroll: false });
     },
     [router, searchParams],
   );
 
-  // Date range to fetch: a generous wrapper around the visible window.
-  const range = useMemo(() => {
-    if (view === "week") {
-      return {
-        from: startOfWeek(date, { weekStartsOn: 0 }),
-        to: endOfWeek(date, { weekStartsOn: 0 }),
-      };
-    }
-    return {
-      from: startOfWeek(startOfMonth(date), { weekStartsOn: 0 }),
-      to: endOfWeek(endOfMonth(date), { weekStartsOn: 0 }),
-    };
-  }, [view, date]);
-
-  useEffect(() => {
-    if (!brand) return;
-    let cancelled = false;
-    setLoading(true);
-    const params = new URLSearchParams({
-      brandId: brand.id,
-      from: range.from.toISOString(),
-      to: range.to.toISOString(),
-      status: "queued,published,publishing,failed",
-    });
-    fetch(`/api/posts?${params.toString()}`)
-      .then((r) => r.json())
-      .then((j: { data: { posts: CalendarPost[] } | null }) => {
-        if (cancelled) return;
-        setPosts(j.data?.posts ?? []);
-      })
-      .catch(() => !cancelled && setPosts([]))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [brand, range.from, range.to]);
-
-  // For now use category-default optimal slots; the page will pick up the
-  // heatmap once Pipeline 6 writes it. We compute on first render only.
-  useEffect(() => {
-    setOptimalSlots(
-      getOptimalTimes({
-        heatmap: null, // brand.settings_json.patterns.time_heatmap when wired
-        channel: "instagram",
-        format: "reel",
-      }),
-    );
-  }, [brand]);
+  const refresh = useCallback(() => {
+    for (const key of [CALENDAR_POSTS, CALENDAR_TOTAL, "ig-scheduled-posts", "reels", "organic-reels", "organic-posts"]) void qc.invalidateQueries({ queryKey: [key] });
+  }, [qc]);
 
   const handleReschedule = useCallback(
     async (postId: string, when: Date) => {
@@ -103,20 +69,19 @@ export default function CalendarPage() {
         body: JSON.stringify({ scheduledFor: when.toISOString() }),
       });
       if (!res.ok) {
-        const j = await res.json().catch(() => null);
-        toast.error(j?.error?.message ?? "Could not reschedule");
+        const j = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        toast.error(j?.error?.code === "past_target" ? "Pick a time in the future." : j?.error?.message ?? "Could not reschedule");
         return;
       }
-      // Optimistically update local state.
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.id === postId ? { ...p, scheduledFor: when.toISOString() } : p,
-        ),
-      );
       toast.success("Rescheduled");
+      refresh();
     },
-    [],
+    [refresh],
   );
+
+  const openPost = (p: CalendarPost) => updateParams({ post: p.id });
+  const showDay = (d: Date) => updateParams({ view: "day", date: d });
+  const openCut = open ? data.cutOf(open.id) : null;
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -124,7 +89,7 @@ export default function CalendarPage() {
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Calendar</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {loading ? "Loading…" : `${posts.length} posts in view`}
+            {data.total === null ? "Loading…" : scheduledSummary(data.total, data.last)}
           </p>
         </div>
         {/* Scheduled posts live here; posts planned but not yet scheduled live on the Plan tab in Final review. */}
@@ -150,21 +115,44 @@ export default function CalendarPage() {
             <CardTitle className="text-base">No active brand</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">
-              Pick a brand in the sidebar switcher to view its calendar.
-            </p>
+            <p className="text-sm text-muted-foreground">Pick a brand in the sidebar switcher to view its calendar.</p>
           </CardContent>
         </Card>
-      ) : view === "month" ? (
-        <MonthView date={date} posts={posts} optimalSlots={optimalSlots} />
       ) : (
-        <WeekView
-          date={date}
-          posts={posts}
-          optimalSlots={optimalSlots}
-          onReschedule={canReschedule ? handleReschedule : undefined}
-        />
+        <>
+          {data.failed && <p className="text-sm text-destructive">Couldn&apos;t load the posts.</p>}
+          {view === "month" && (
+            <MonthView date={date} posts={data.posts} cutOf={data.cutOf} optimalSlots={optimalSlots} onOpen={openPost} onDay={showDay} />
+          )}
+          {view === "week" && (
+            <WeekView date={date} posts={data.posts} cutOf={data.cutOf} optimalSlots={optimalSlots} onOpen={openPost} onDay={showDay}
+              onReschedule={canApprove ? handleReschedule : undefined} />
+          )}
+          {view === "day" && (
+            data.loading
+              ? <p className="text-sm text-muted-foreground">Loading…</p>
+              : <DayView date={date} posts={data.posts} cutOf={data.cutOf} draftThumbs={draftThumbs} onOpen={openPost} />
+          )}
+        </>
       )}
+
+      <Sheet open={Boolean(open)} onOpenChange={(o) => { if (!o) updateParams({ post: null }); }}>
+        <SheetContent side="right" className="w-full overflow-y-auto p-0 sm:max-w-md">
+          <SheetTitle className="sr-only">{open ? postName(open, openCut) : "Post"}</SheetTitle>
+          <SheetDescription className="sr-only">The post, its time, caption and people.</SheetDescription>
+          {open && (
+            <ScheduledPanel
+              key={open.id}
+              post={open}
+              cut={openCut}
+              fallbackThumb={draftThumbs[open.draftId]}
+              canApprove={canApprove}
+              onChanged={refresh}
+              className="rounded-none border-0 pt-12"
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

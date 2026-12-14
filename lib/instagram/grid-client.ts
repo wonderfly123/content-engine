@@ -19,7 +19,7 @@ export const cutsKey = (slug: string | undefined) => ["reels", slug] as const;
 export const gridKey = (brandId: string | undefined) => ["ig-grid", brandId] as const;
 
 export async function fetchPosts(brandId: string): Promise<ScheduledPost[]> {
-  const params = new URLSearchParams({ brandId, limit: "100", status: "queued,publishing,failed", channel: "instagram" });
+  const params = new URLSearchParams({ brandId, limit: "500", status: "queued,publishing,failed", channel: "instagram" });
   const res = await fetch(`/api/posts?${params.toString()}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { data: { posts: ScheduledPost[] } | null }).data?.posts ?? [];

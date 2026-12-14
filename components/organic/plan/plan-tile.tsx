@@ -1,88 +1,64 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Clapperboard, Grid3x3, Images, CircleDot, FlaskConical } from "lucide-react";
-import { coverPhotoUrl, isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
-import { mediaUrl } from "@/components/reels/shared";
+import { AlertTriangle } from "lucide-react";
+import { CutCover } from "@/components/organic/cut-cover";
+import { CollabIcon, PLACE_MARKS, STATUS_LABELS, StatusIcon } from "@/components/organic/place-mark";
 import { cn } from "@/lib/utils";
 import { HoverTip } from "@/components/ui/hover-tip";
+import type { StatusMark } from "@/lib/calendar/post-view";
 import { hasBlocker, type PlaceMark, type PlanProblem } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+
+export { markLabel } from "@/components/organic/place-mark";
 
 /** The hover language of the cut cards: a small lift and an orange glow; none when motion is reduced. */
 export const LIFT =
   "transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_0_0_2px_rgb(251_146_60),0_10px_28px_-6px_rgb(249_115_22_/_0.55)] focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(251_146_60)] motion-reduce:transition-none motion-reduce:hover:translate-y-0";
 
-
-const MARKS: Record<PlaceMark, { icon: typeof Grid3x3; label: string }> = {
-  grid: { icon: Grid3x3, label: "Reels and grid" },
-  reels: { icon: Clapperboard, label: "Reels tab only" },
-  carousel: { icon: Images, label: "Carousel or picture, on the grid" },
-  story: { icon: CircleDot, label: "Story" },
-  trial: { icon: FlaskConical, label: "Trial Reel" },
-};
-export const markLabel = (mark: PlaceMark): string => MARKS[mark].label;
-
-/** A cut's cover, loaded once it is near the screen: the cover photo or cover frame of a video, the first picture of a carousel. */
+/** A cut's cover, loaded once it is near the screen (see CutCover). */
 export function LazyCover({ cut }: { cut: ReelCutView }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [near, setNear] = useState(false);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (near || !el) return;
-    const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) setNear(true); }, { rootMargin: "300px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [near]);
-  const base = "h-full w-full object-cover";
-  const photo = coverPhotoUrl(cut);
-  return (
-    <span ref={ref} className="block h-full w-full bg-black">
-      {near && photo && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={photo} alt="" draggable={false} className={base} />
-      )}
-      {near && !photo && (isPicture(cut) ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={failed ? slideUrl(cut, cut.slides[0] ?? "slide-01.jpg") : slideUrl(cut, THUMB_NAME)} alt="" draggable={false} onError={() => setFailed(true)} className={base} />
-      ) : (
-        <video src={`${mediaUrl(cut, cut.final ?? cut.preview)}#t=${(cut.coverAt ?? 1).toFixed(2)}`} muted playsInline preload="metadata" className={cn(base, "pointer-events-none")} />
-      ))}
-    </span>
-  );
+  return <CutCover cut={cut} />;
 }
 
-/** One planned post on the timeline: its cover, where it goes, and a mark when something is wrong. Drag it to another day. */
-export function PlanTile({
-  cut, mark, time, problems, selected, draggable, onSelect, onDragStart, onDragEnd,
+/**
+ * One post on a day-by-day timeline (the Plan page and the Scheduled page): its cover, its time and where it goes,
+ * a mark when something is wrong or it failed. The hover card names it and shows the start of its caption.
+ */
+export function TimelineTile({
+  cover, name, mark, time, caption, collabs = 0, status = null, problems = [], selected, draggable = false, onSelect, onDragStart, onDragEnd,
 }: {
-  cut: ReelCutView;
+  cover: React.ReactNode;
+  name: string;
   mark: PlaceMark;
   time: string;
-  /** The post's tag: shown as a thin bar along the tile's bottom edge. */
-  problems: PlanProblem[];
+  caption?: string;
+  collabs?: number;
+  status?: StatusMark | null;
+  problems?: PlanProblem[];
   selected: boolean;
-  draggable: boolean;
+  draggable?: boolean;
   onSelect: () => void;
-  onDragStart: (e: React.DragEvent) => void;
-  onDragEnd: () => void;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragEnd?: () => void;
 }) {
-  const { icon: Icon, label } = MARKS[mark];
+  const { icon: Icon, label } = PLACE_MARKS[mark];
   const blocked = hasBlocker(problems);
-  const said = [cut.title, time, label, ...problems.map((p) => p.text)].join(". ");
+  const said = [name, time, label, status ? STATUS_LABELS[status] : null, ...problems.map((p) => p.text)].filter(Boolean).join(". ");
   return (
     <HoverTip
       className="max-w-60"
       content={
         <>
-          <div className="text-[13px] font-semibold leading-snug">{cut.title}</div>
+          <div className="text-[13px] font-semibold leading-snug">{name}</div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] opacity-80">
             <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="tabular-nums">{time}</span>
             <span aria-hidden="true">·</span>
             <span>{label}</span>
+            {collabs > 0 && <><span aria-hidden="true">·</span><CollabIcon /><span>{collabs}</span></>}
           </div>
+          {status && <div className="mt-1 text-[11px] font-medium">{STATUS_LABELS[status]}</div>}
+          {caption && <p className="mt-1.5 line-clamp-4 whitespace-pre-line border-t border-background/20 pt-1.5 text-[11px] opacity-90">{caption}</p>}
           {problems.length > 0 && (
             <ul className="mt-1.5 space-y-0.5 border-t border-background/20 pt-1.5 text-[11px]">
               {problems.map((p) => (
@@ -96,32 +72,73 @@ export function PlanTile({
         </>
       }
     >
-    <button
-      type="button"
+      <button
+        type="button"
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={said}
+        className={cn(
+          "relative block aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-md bg-muted",
+          LIFT,
+          draggable && "active:cursor-grabbing",
+          selected && "shadow-[0_0_0_2px_rgb(249_115_22)]",
+          status === "failed" && "ring-2 ring-inset ring-destructive",
+        )}
+      >
+        {cover}
+        <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-2 text-[9px] font-medium leading-none text-white">
+          <span className="tabular-nums">{time}</span>
+          <span className="flex items-center gap-0.5">
+            {collabs > 0 && <CollabIcon className="h-2.5 w-2.5" />}
+            <Icon className="h-3 w-3" aria-hidden="true" />
+          </span>
+        </span>
+        {problems.length > 0 && (
+          <span className={cn("absolute right-0.5 top-0.5 rounded-full p-0.5", blocked ? "bg-destructive text-white" : "bg-amber-400 text-black")} aria-hidden="true">
+            <AlertTriangle className="h-2.5 w-2.5" />
+          </span>
+        )}
+        {status && problems.length === 0 && (
+          <span className="absolute right-0.5 top-0.5 rounded-full bg-white p-0.5" aria-hidden="true">
+            <StatusIcon status={status} className="h-2.5 w-2.5" />
+          </span>
+        )}
+      </button>
+    </HoverTip>
+  );
+}
+
+/** One planned post on the Plan timeline. Drag it to another day. */
+export function PlanTile({
+  cut, mark, time, problems, selected, draggable, onSelect, onDragStart, onDragEnd,
+}: {
+  cut: ReelCutView;
+  mark: PlaceMark;
+  time: string;
+  problems: PlanProblem[];
+  selected: boolean;
+  draggable: boolean;
+  onSelect: () => void;
+  onDragStart: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
+}) {
+  return (
+    <TimelineTile
+      cover={<CutCover cut={cut} />}
+      name={cut.title}
+      mark={mark}
+      time={time}
+      caption={(cut.caption ?? "").trim() || undefined}
+      collabs={cut.plan?.collaborators.length ?? 0}
+      problems={problems}
+      selected={selected}
       draggable={draggable}
+      onSelect={onSelect}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      onClick={onSelect}
-      aria-pressed={selected}
-      aria-label={said}
-      className={cn(
-        "relative block aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-md bg-muted",
-        LIFT,
-        draggable && "active:cursor-grabbing",
-        selected && "shadow-[0_0_0_2px_rgb(249_115_22)]",
-      )}
-    >
-      <LazyCover cut={cut} />
-      <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-2 text-[9px] font-medium leading-none text-white">
-        <span className="tabular-nums">{time}</span>
-        <Icon className="h-3 w-3" aria-hidden="true" />
-      </span>
-      {problems.length > 0 && (
-        <span className={cn("absolute right-0.5 top-0.5 rounded-full p-0.5", blocked ? "bg-destructive text-white" : "bg-amber-400 text-black")} aria-hidden="true">
-          <AlertTriangle className="h-2.5 w-2.5" />
-        </span>
-      )}
-    </button>
-    </HoverTip>
+    />
   );
 }
