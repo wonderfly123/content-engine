@@ -18,11 +18,11 @@ describe("buildPipeline", () => {
       ["claude", 0, "/instagram/claude"],
       ["review", 2, "/instagram/cuts"],
       ["final", 2, "/instagram/final"],
-      ["scheduled", 2, "/instagram/scheduled"],
+      ["scheduled", 2, "/calendar"],
       ["published", 1, "/calendar"],
     ]);
     expect(cols[1]!.cards.every((c) => c.href === "/instagram/cuts")).toBe(true);
-    expect(cols[3]!.cards[0]!.href).toBe("/instagram/scheduled?post=q");
+    expect(cols[3]!.cards[0]!.href).toBe("/calendar?post=q");
     expect(cols[3]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
     expect(cols[4]!.cards[0]!.href).toBe("/analytics/post/d");
   });
@@ -91,6 +91,22 @@ describe("buildPipeline", () => {
     expect(final.cards[0]).toMatchObject({ length: "30s", plannedDate: "2026-12-20" });
     expect(final.cards[1]!.plannedDate).toBeUndefined();
     expect(buildPipeline([], [post({})])[3]!.cards[0]!.cut).toBeUndefined();
+  });
+
+  it("gives scheduled and published cards the cut they came from, for the thumbnail", () => {
+    const src = cut({ id: "9", stage: "scheduled", postId: "q" } as never);
+    const gone = cut({ id: "8", stage: "posted", postId: "p" } as never);
+    const cols = buildPipeline([src, gone], [post({ id: "q" }), post({ id: "p", status: "published" })]);
+    expect(cols[3]!.cards[0]!.cut).toBe(src);
+    expect(cols[4]!.cards[0]!.cut).toBe(gone);
+  });
+
+  it("marks post cards with their post id, and never cut cards", () => {
+    const src = cut({ id: "9", stage: "scheduled", postId: "q" } as never);
+    const cols = buildPipeline([src, cut({ id: "3", stage: "final_review" })], [post({ id: "q" }), post({ id: "p", status: "published" })]);
+    expect(cols[3]!.cards[0]).toMatchObject({ postId: "q", cut: src });
+    expect(cols[4]!.cards[0]!.postId).toBe("p");
+    expect(cols.slice(0, 3).flatMap((c) => c.cards).every((c) => c.postId === undefined && c.cut)).toBe(true);
   });
 
   it("marks a source as unavailable instead of showing it as empty", () => {

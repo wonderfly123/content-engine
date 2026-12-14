@@ -4,6 +4,7 @@
  * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
  */
 import type { ToplineMetrics } from "@/components/analytics/topline-cards";
+import { cutsByPost } from "@/lib/calendar/post-view";
 import { finishingInBackground, inFirstReview, sentBack } from "@/lib/reels/review-lists";
 import { isPictureKind, type ReelCutView } from "@/lib/reels/stores/types";
 
@@ -14,8 +15,10 @@ export interface PipelineCard {
   /** The existing page that item lives on. */
   href: string;
   tone?: "default" | "warning" | "danger";
-  /** Reel cuts only: the cut itself, so the board can open it in the drawer instead of following `href`. */
+  /** A reel cut card: the cut itself, so the board can open it in the cut drawer. A post card also carries the cut it came from, for its thumbnail only. */
   cut?: ReelCutView;
+  /** Scheduled and Published posts only: the post's id. The board opens the post drawer (`?post=`) instead of following `href`. */
+  postId?: string;
   /** Reel cuts only: the video's length or the picture count ("30s", "5 slides"). */
   length?: string;
   /** Reel cuts only: the planned posting date (YYYY-MM-DD) when the cut has a plan. */
@@ -47,6 +50,9 @@ export interface PipelinePost {
   scheduledFor: string;
   publishedAt?: string | null;
   caption?: string | null;
+  /** The rest of the row /api/posts returns, which the post drawer reads (where it goes, collaborators, tags). */
+  metaJson?: Record<string, unknown> | null;
+  externalUrl?: string | null;
 }
 
 export interface Metric {
@@ -162,8 +168,10 @@ export interface PostTotals {
 }
 
 /** Scheduled (queued, publishing, failed) and Published posts (the data behind /calendar). */
-export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {}): PipelineColumn[] {
+export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {}, cuts: readonly ReelCutView[] = []): PipelineColumn[] {
   const available = posts !== null;
+  // The cut each post came from, so its card shows the same thumbnail as in review (as the Calendar does).
+  const byPost = cutsByPost(cuts);
   const all = posts ?? [];
   const byTime = (a: PipelinePost, b: PipelinePost) => Date.parse(a.scheduledFor) - Date.parse(b.scheduledFor);
   const scheduled = all.filter((p) => p.status !== "published").sort(byTime);
@@ -173,14 +181,16 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
       key: "scheduled",
       label: "Scheduled",
       hint: "Queued on the calendar",
-      href: "/instagram/scheduled",
+      href: "/calendar",
       available,
       total: totals.scheduled,
       cards: scheduled.map((p) => ({
         id: p.id,
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.scheduledFor)}${p.status === "failed" ? " · failed" : p.status === "publishing" ? " · publishing" : ""}`,
-        href: `/instagram/scheduled?post=${p.id}`,
+        href: `/calendar?post=${p.id}`,
+        postId: p.id,
+        cut: byPost.get(p.id),
         tone: p.status === "failed" ? "danger" : "default",
       })),
     },
@@ -196,6 +206,8 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.publishedAt ?? p.scheduledFor)}`,
         href: `/analytics/post/${p.id}`,
+        postId: p.id,
+        cut: byPost.get(p.id),
       })),
     },
   ];
@@ -203,5 +215,5 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
 
 /** The five columns in pipeline order: Claude queue, Review and edit, Final review, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
 export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null, totals?: PostTotals): PipelineColumn[] {
-  return [...reelColumns(cuts), ...postColumns(posts, totals)];
+  return [...reelColumns(cuts), ...postColumns(posts, totals, cuts ?? [])];
 }

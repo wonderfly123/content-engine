@@ -29,7 +29,7 @@ export function GridPreview({ cut, when, coverAt, coverAssetId, mode }: { cut: R
   const grid = gridQ.data ?? null;
   const tiles = gridTiles(items, grid?.live ?? []);
   const liveNote = liveNoteOf(gridQ);
-  const openOther = (id: string) => { if (id !== pending.post.id) window.open(`/instagram/scheduled?post=${id}`, "_blank", "noopener"); };
+  const openOther = (id: string) => { if (id !== pending.post.id) window.open(`/calendar?post=${id}`, "_blank", "noopener"); };
 
   return (
     <div className="flex max-w-xs flex-col gap-1.5">

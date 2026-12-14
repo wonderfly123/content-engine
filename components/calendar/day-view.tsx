@@ -8,21 +8,29 @@ import { HoverTip } from "@/components/ui/hover-tip";
 import { cn } from "@/lib/utils";
 import { captionStart, localDayOf, postCaption, postCollaborators, postMark, postName, postsByDay, shortTime, statusMark } from "@/lib/calendar/post-view";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { channelColor, type CalendarPost } from "./post-tile";
+import { plannedByDay } from "@/lib/calendar/plan-lists";
+import { planInstant } from "@/lib/reels/plan";
+import { placeMark } from "@/lib/reels/plan-layout";
+import { channelColor, type CalendarPost, type PlannedCut } from "./post-tile";
 
 /**
  * One day's posts as larger cards, by time: the cover, the name, where it goes, the time and the start of the caption.
  * Clicking a card opens the post's panel.
  */
-export function DayView({ date, posts, cutOf, draftThumbs, onOpen }: {
+export function DayView({ date, posts, planned = [], cutOf, draftThumbs, onOpen, onOpenPlanned }: {
   date: Date;
   posts: CalendarPost[];
+  planned?: PlannedCut[];
   cutOf: (postId: string) => ReelCutView | null;
   draftThumbs: Record<string, string>;
   onOpen: (post: CalendarPost) => void;
+  /** Opens a planned cut on the Plan page. Planned cuts show only when this is given. */
+  onOpenPlanned?: (cut: PlannedCut) => void;
 }) {
-  const day = postsByDay(posts).get(localDayOf(date)) ?? [];
-  if (day.length === 0) {
+  const key = localDayOf(date);
+  const day = postsByDay(posts).get(key) ?? [];
+  const dayPlanned = onOpenPlanned ? plannedByDay(planned).get(key) ?? [] : [];
+  if (day.length === 0 && dayPlanned.length === 0) {
     return <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing is scheduled on {format(date, "EEEE, MMMM d")}.</p>;
   }
   return (
@@ -56,6 +64,38 @@ export function DayView({ date, posts, cutOf, draftThumbs, onOpen }: {
                     <span className="ml-auto shrink-0 tabular-nums">{shortTime(p.scheduledFor)}</span>
                   </span>
                   {status && <span className={cn("text-xs", status === "failed" ? "text-destructive" : "text-muted-foreground")}>{STATUS_LABELS[status]}</span>}
+                  {caption && <span className="line-clamp-2 text-xs text-muted-foreground">{captionStart(caption, 24)}</span>}
+                </span>
+              </button>
+            </HoverTip>
+          </li>
+        );
+      })}
+      {dayPlanned.map((c) => {
+        const mark = placeMark(c);
+        const caption = (c.caption ?? "").trim();
+        const time = shortTime(planInstant(c.plan));
+        return (
+          <li key={`plan-${c.ref}`} className="min-w-0">
+            <HoverTip content={caption} preserveLines>
+              <button
+                type="button"
+                onClick={() => onOpenPlanned!(c)}
+                aria-label={[c.title, time, PLACE_MARKS[mark].label, "Planned, not scheduled yet"].join(". ")}
+                data-planned-ref={c.ref}
+                className={cn("flex w-full flex-col overflow-hidden rounded-lg border border-dashed border-muted-foreground/60 bg-card text-left", LIFT)}
+              >
+                <span className="relative block aspect-[3/4] w-full overflow-hidden bg-muted">
+                  <CutCover cut={c} />
+                </span>
+                <span className="flex min-w-0 flex-col gap-1 p-2.5">
+                  <span className="truncate text-sm font-semibold">{c.title}</span>
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <PlaceIcon mark={mark} className="h-3.5 w-3.5" />
+                    <span className="truncate">{PLACE_MARKS[mark].label}</span>
+                    <span className="ml-auto shrink-0 tabular-nums">{time}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">Planned, not scheduled</span>
                   {caption && <span className="line-clamp-2 text-xs text-muted-foreground">{captionStart(caption, 24)}</span>}
                 </span>
               </button>

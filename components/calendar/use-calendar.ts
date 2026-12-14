@@ -5,8 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { cutsKey, fetchCuts } from "@/lib/instagram/grid-client";
 import { cutsByPost } from "@/lib/calendar/post-view";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { plannedOnly } from "@/lib/calendar/plan-lists";
 import { viewRange, type CalendarView } from "@/lib/calendar/views";
-import type { CalendarPost } from "./post-tile";
+import type { CalendarPost, PlannedCut } from "./post-tile";
 
 export const CALENDAR_POSTS = "calendar-posts";
 export const CALENDAR_TOTAL = "calendar-total";
@@ -42,9 +43,12 @@ export function useCalendarData(brand: { id: string; slug: string } | null, view
   const cutsQ = useQuery({ queryKey: cutsKey(brand?.slug), queryFn: () => fetchCuts(brand!.slug), enabled: Boolean(brand?.slug), refetchInterval: 60_000 });
 
   const byPost = useMemo(() => cutsByPost<ReelCutView>(cutsQ.data ?? []), [cutsQ.data]);
+  const planned = useMemo<PlannedCut[]>(() => plannedOnly(cutsQ.data ?? []), [cutsQ.data]);
   return {
     brandId,
     posts: postsQ.data?.posts ?? [],
+    /** Cuts in Final review with a date, not on Instagram yet. */
+    planned,
     loading: postsQ.isPending && Boolean(brandId),
     failed: postsQ.isError,
     total: totalQ.data?.total ?? null,

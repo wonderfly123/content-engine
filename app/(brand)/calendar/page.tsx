@@ -10,7 +10,7 @@ import { CalendarToolbar, viewOf, type CalendarView } from "@/components/calenda
 import { DayView } from "@/components/calendar/day-view";
 import { MonthView } from "@/components/calendar/month-view";
 import { WeekView } from "@/components/calendar/week-view";
-import type { CalendarPost } from "@/components/calendar/post-tile";
+import type { CalendarPost, PlannedCut } from "@/components/calendar/post-tile";
 import { CALENDAR_POSTS, CALENDAR_TOTAL, useCalendarData } from "@/components/calendar/use-calendar";
 import { ScheduledPanel } from "@/components/organic/scheduled-panel";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,8 @@ import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { getOptimalTimes } from "@/lib/calendar/optimal-times";
 import { dateOf } from "@/lib/calendar/views";
 import { localDayOf, postName, scheduledSummary } from "@/lib/calendar/post-view";
-import { gridQueryOptions } from "@/lib/instagram/grid-client";
+import { fetchPosts, gridQueryOptions, postsKey } from "@/lib/instagram/grid-client";
+import { planHref } from "@/lib/calendar/plan-lists";
 
 export default function CalendarPage() {
   const brand = useBrandStore((s) => s.active);
@@ -38,7 +39,10 @@ export default function CalendarPage() {
 
   const data = useCalendarData(brand ?? null, view, date);
   const optimalSlots = useMemo(() => getOptimalTimes({ heatmap: null, channel: "instagram", format: "reel" }), []);
-  const open = data.posts.find((p) => p.id === openId) ?? null;
+  // A post asked for that is outside the dates in view (an old Scheduled link): look in every post still to go out.
+  const inRange = data.posts.find((p) => p.id === openId) ?? null;
+  const queuedQ = useQuery({ queryKey: postsKey(data.brandId), queryFn: () => fetchPosts(data.brandId!), enabled: Boolean(data.brandId && openId && !inRange) });
+  const open = inRange ?? (queuedQ.data?.find((p) => p.id === openId) as CalendarPost | undefined) ?? null;
   // The drafts' own pictures, for posts with no cut behind them: read only when a card or the panel needs them.
   const gridQ = useQuery({ ...gridQueryOptions(data.brandId), enabled: Boolean(data.brandId) && (view === "day" || Boolean(open)) });
   const draftThumbs = gridQ.data?.draftThumbs ?? {};
@@ -80,6 +84,8 @@ export default function CalendarPage() {
   );
 
   const openPost = (p: CalendarPost) => updateParams({ post: p.id });
+  // Planned cuts are read-only here: they open on the Plan page, where the date is changed.
+  const openPlanned = (c: PlannedCut) => router.push(planHref(c.ref));
   const showDay = (d: Date) => updateParams({ view: "day", date: d });
   const openCut = open ? data.cutOf(open.id) : null;
 
@@ -92,7 +98,7 @@ export default function CalendarPage() {
             {data.total === null ? "Loading…" : scheduledSummary(data.total, data.last)}
           </p>
         </div>
-        {/* Scheduled posts live here; posts planned but not yet scheduled live on the Plan tab in Final review. */}
+        {/* Scheduled and posted are solid tiles; planned cuts are dashed and open on the Posting plan. */}
         <Button asChild variant="outline" size="sm" className="min-h-9 shrink-0">
           <Link href="/instagram/plan">
             <CalendarRange className="mr-1.5 h-4 w-4" aria-hidden="true" />Posting plan
@@ -122,16 +128,16 @@ export default function CalendarPage() {
         <>
           {data.failed && <p className="text-sm text-destructive">Couldn&apos;t load the posts.</p>}
           {view === "month" && (
-            <MonthView date={date} posts={data.posts} cutOf={data.cutOf} optimalSlots={optimalSlots} onOpen={openPost} onDay={showDay} />
+            <MonthView date={date} posts={data.posts} planned={data.planned} cutOf={data.cutOf} optimalSlots={optimalSlots} onOpen={openPost} onOpenPlanned={openPlanned} onDay={showDay} />
           )}
           {view === "week" && (
-            <WeekView date={date} posts={data.posts} cutOf={data.cutOf} optimalSlots={optimalSlots} onOpen={openPost} onDay={showDay}
+            <WeekView date={date} posts={data.posts} planned={data.planned} onOpenPlanned={openPlanned} cutOf={data.cutOf} optimalSlots={optimalSlots} onOpen={openPost} onDay={showDay}
               onReschedule={canApprove ? handleReschedule : undefined} />
           )}
           {view === "day" && (
             data.loading
               ? <p className="text-sm text-muted-foreground">Loading…</p>
-              : <DayView date={date} posts={data.posts} cutOf={data.cutOf} draftThumbs={draftThumbs} onOpen={openPost} />
+              : <DayView date={date} posts={data.posts} planned={data.planned} cutOf={data.cutOf} draftThumbs={draftThumbs} onOpen={openPost} onOpenPlanned={openPlanned} />
           )}
         </>
       )}

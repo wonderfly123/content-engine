@@ -5,15 +5,19 @@ import { useMemo, useState } from "react";
 import { isOptimalSlot, type OptimalSlot } from "@/lib/calendar/optimal-times";
 import type { PostCut } from "@/lib/calendar/post-view";
 import { OptimalTimeBadge } from "./optimal-time-badge";
-import { PostTile, type CalendarPost } from "./post-tile";
+import { planInstant } from "@/lib/reels/plan";
+import { PlannedTile, PostTile, type CalendarPost, type PlannedCut } from "./post-tile";
 import { cn } from "@/lib/utils";
 
 interface WeekViewProps {
   date: Date;
   posts: CalendarPost[];
+  /** Cuts planned for a time but not scheduled yet: dashed tiles that open on the Plan page. */
+  planned?: PlannedCut[];
   cutOf: (postId: string) => PostCut | null;
   optimalSlots?: OptimalSlot[];
   onOpen: (post: CalendarPost) => void;
+  onOpenPlanned?: (cut: PlannedCut) => void;
   /** A day's heading was clicked: show that day. */
   onDay: (day: Date) => void;
   onReschedule?: (postId: string, newScheduledFor: Date) => void;
@@ -22,7 +26,7 @@ interface WeekViewProps {
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => i);
 
-export function WeekView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay, onReschedule }: WeekViewProps) {
+export function WeekView({ date, posts, planned = [], cutOf, optimalSlots = [], onOpen, onOpenPlanned, onDay, onReschedule }: WeekViewProps) {
   const weekStart = useMemo(() => startOfWeek(date, { weekStartsOn: 0 }), [date]);
   const days = useMemo(() => WEEKDAYS.map((i) => addDays(weekStart, i)), [weekStart]);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -39,6 +43,16 @@ export function WeekView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay,
     });
     return m;
   }, [posts]);
+
+  const plannedByCell = useMemo(() => {
+    const m = new Map<string, PlannedCut[]>();
+    if (!onOpenPlanned) return m;
+    for (const c of planned) {
+      const key = `${c.plan.date}:${planInstant(c.plan).getHours()}`;
+      m.set(key, [...(m.get(key) ?? []), c]);
+    }
+    return m;
+  }, [planned, onOpenPlanned]);
 
   function handleDragStart(e: React.DragEvent, postId: string) {
     e.dataTransfer.setData("text/post-id", postId);
@@ -110,6 +124,9 @@ export function WeekView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay,
                         draggable={p.status === "queued" && Boolean(onReschedule)}
                         onDragStart={handleDragStart}
                       />
+                    ))}
+                    {(plannedByCell.get(key) ?? []).map((c) => (
+                      <PlannedTile key={`plan-${c.ref}`} cut={c} onOpen={onOpenPlanned!} compact />
                     ))}
                   </div>
                 </div>
