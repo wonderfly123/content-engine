@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/media/rules";
 import { cn } from "@/lib/utils";
 import { useClipUploads, type UploadItem } from "./use-clip-uploads";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0);
 
@@ -154,9 +155,9 @@ function UploadRow({
   return (
     <li className="space-y-1">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-medium" title={item.file.name}>
+        <HoverTip content={item.file.name}><span className="min-w-0 flex-1 truncate font-medium">
           {item.file.name}
-        </span>
+        </span></HoverTip>
         <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(item.file.size)}</span>
         {item.status === "resumable" && (
           <>

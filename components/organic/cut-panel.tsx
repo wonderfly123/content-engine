@@ -12,6 +12,7 @@ import { Player, Split, keyOf } from "@/components/reels/shared";
 import { humanizeJob, secondsLabel, soundLabel } from "@/lib/reels/cut-display";
 import { inFirstReview, sentBack } from "@/lib/reels/review-lists";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 // A local cut's version counts every re-render of its preview, so only uploaded cuts show theirs.
 const versionLabel = (cut: ReelCutView) => (!cut.localOrigin && cut.version > 1 ? ` · v${cut.version}` : "");
@@ -55,7 +56,7 @@ export function CutPanel({ cut, onDone, onSentBack }: { cut: ReelCutView; onDone
     <>
       <DialogHeader className="pr-8">
         <DialogTitle>{cut.title}</DialogTitle>
-        <DialogDescription><span title={cut.job}>{humanizeJob(cut.job)}</span> · {cutSubtitle(cut)}</DialogDescription>
+        <DialogDescription><HoverTip content={cut.job}><span>{humanizeJob(cut.job)}</span></HoverTip> · {cutSubtitle(cut)}</DialogDescription>
       </DialogHeader>
       {sentBack(cut) && (
         <Split video={media(cut)}>

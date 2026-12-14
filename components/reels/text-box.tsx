@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CORNERS, SIDES, barBelow, isCorner, keepInFrame, movedTo, nudgeOf, pastSlop, resized, widestLinePct, type BoxDragStart, type BoxHandle } from "@/lib/reels/text-box";
 import { previewLayout } from "@/lib/reels/text-layout";
 import { colorHex, textPalette } from "@/lib/reels/text-style";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 /** Helvetica first (the house look), as close as a browser gets to the Nimbus Sans Bold the render uses. */
 export const TEXT_FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -309,17 +310,16 @@ function ColourBar({ color, brand, what, below, onPick }: { color: string; brand
       style={below ? { top: "calc(100% + 16px)" } : { bottom: "calc(100% + 16px)" }}
     >
       {textPalette(brand).colors.map((c) => (
-        <button
+        <HoverTip content={c.label}><button
           key={c.name}
           type="button"
           role="radio"
           aria-checked={color === c.name}
           aria-label={c.label}
-          title={c.label}
           onClick={() => onPick(c.name)}
           className={`h-6 w-6 rounded-full border border-white/70 ${color === c.name ? "ring-2 ring-white ring-offset-2 ring-offset-black/75" : ""}`}
           style={{ backgroundColor: c.hex }}
-        />
+        /></HoverTip>
       ))}
     </div>
   );

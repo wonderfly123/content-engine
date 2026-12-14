@@ -9,6 +9,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { SizeSlider } from "./clip-editor-text-panel";
 import { TextBox, useTextBoxSelection } from "./text-box";
 import type { SlideTextDraft } from "./use-slide-text";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 /** The words on the slide on show, as a box over the picture: drag to move, corners to resize, a side for the width, double-click to retype. */
 export function SlideTextOverlay({ cut, file, draft, box, disabled }: { cut: ReelCutView; file: string; draft: SlideTextDraft; box: ReturnType<typeof useTextBoxSelection>; disabled?: boolean }) {
@@ -56,18 +57,17 @@ export function SlideTextPanel({ cut, file, index, draft, disabled }: { cut: Ree
           <SizeSlider label="Size" value={block.size} disabled={disabled} onChange={(size) => draft.set(file, { ...block, size }, "no")} onCommit={() => draft.save(file)} />
           <div role="radiogroup" aria-label="Colour of the text" className="flex flex-wrap gap-1.5">
             {palette.colors.map((c) => (
-              <button
+              <HoverTip content={c.label}><button
                 key={c.name}
                 type="button"
                 role="radio"
                 aria-checked={block.color === c.name}
                 aria-label={c.label}
-                title={c.label}
                 disabled={disabled}
                 onClick={() => draft.set(file, { ...block, color: c.name }, "now")}
                 className={`h-7 w-7 rounded-full border border-black/20 disabled:opacity-50 ${block.color === c.name ? "ring-2 ring-primary ring-offset-2" : ""}`}
                 style={{ backgroundColor: c.hex }}
-              />
+              /></HoverTip>
             ))}
           </div>
           <p className="text-xs text-muted-foreground">Drag the text on the picture to move it. Drag a corner to resize it. Double-click it to change the words.</p>

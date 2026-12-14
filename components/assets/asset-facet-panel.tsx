@@ -15,6 +15,7 @@ import {
 import { KIND_LABEL } from "./kind-icon";
 import { eventOptions, groupShown, isGroupOpen, optionsFor, stickOpen, tagSectionsFor, type Option as Opt } from "./facet-options";
 import type { AssetFacets } from "./use-asset-library";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 interface Props {
   facets: AssetFacets | null;
@@ -41,9 +42,9 @@ function Option({ label, n, checked, onToggle, name }: { label: string; n?: numb
   return (
     <label className={cn("flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-accent", n === 0 && !checked && "opacity-50")}>
       <input type={name ?? "checkbox"} checked={checked} onChange={onToggle} className="h-3.5 w-3.5 accent-primary" />
-      <span className="min-w-0 flex-1 truncate" title={label}>
+      <HoverTip content={label}><span className="min-w-0 flex-1 truncate">
         {label}
-      </span>
+      </span></HoverTip>
       {n != null && <span className="text-xs tabular-nums text-muted-foreground">{count(n)}</span>}
     </label>
   );

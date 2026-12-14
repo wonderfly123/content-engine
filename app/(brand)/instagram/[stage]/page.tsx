@@ -20,6 +20,7 @@ import { asksForVoiceOver, cutFromParams, humanizeJob, withCut } from "@/lib/ree
 import { canOpen, claudeQueueCount, listedOn, stageOrder } from "@/lib/reels/review-lists";
 import { usePendingAccepts, withPendingAccepts } from "@/lib/reels/pending-accepts";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 // The review pipeline for every brand, whether Chats is on or off: one tile per cut (one `reel_cuts` row each), for any
 // member who reaches the brand. What a cut offers here (voice-over, opening text, Edit clips) follows its flags.
@@ -137,7 +138,7 @@ export default function InstagramPipelinePage() {
               </button>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="line-clamp-2 break-words text-sm font-medium" title={cut.title}>{cut.title}</p>
+                  <HoverTip content={cut.title}><p className="line-clamp-2 break-words text-sm font-medium">{cut.title}</p></HoverTip>
                   <p className="truncate text-xs text-muted-foreground">{subtitle(cut)}</p>
                   {stageKey === "claude" && queueNote(cut) && <p className="line-clamp-3 text-xs text-muted-foreground">{queueNote(cut)}</p>}
                 </div>

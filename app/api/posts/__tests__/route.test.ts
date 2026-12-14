@@ -101,6 +101,7 @@ vi.mock("drizzle-orm", () => ({
   gte: (a: unknown, b: unknown) => ({ _gte: [a, b] }),
   lte: (a: unknown, b: unknown) => ({ _lte: [a, b] }),
   inArray: (a: unknown, b: unknown) => ({ _in: [a, b] }),
+  count: () => ({ _count: true }),
   sql: Object.assign((..._: unknown[]) => ({ _sql: true }), {
     raw: (s: string) => ({ _raw: s }),
   }),
@@ -165,6 +166,14 @@ describe("GET /api/posts", () => {
     const json = (await res.json()) as { data: { posts: Array<{ id: string }> } };
     expect(json.data.posts).toHaveLength(1);
     expect(json.data.posts[0]!.id).toBe(POST);
+  });
+
+  it("returns the true total next to a capped list", async () => {
+    selectQueue = [[{ id: POST, brandId: BRAND }], [{ n: 105 }]];
+    const res = await listGet(makeReq(`http://localhost/api/posts?brandId=${BRAND}&limit=1`));
+    const json = (await res.json()) as { data: { posts: unknown[]; total: number } };
+    expect(json.data.posts).toHaveLength(1);
+    expect(json.data.total).toBe(105);
   });
 
   it("filters by status + channel", async () => {

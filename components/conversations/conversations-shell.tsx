@@ -7,6 +7,7 @@ import { useChatsEnabled } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
 import { ChatsOffNotice } from "./chats-off";
 import { ConversationSidebar } from "./thread-list";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 const KEY = "nekter.conversations.listHidden";
 
@@ -23,15 +24,14 @@ export function ConversationListToggle({ className }: { className?: string }) {
   const Icon = ctx.hidden ? PanelLeftOpen : PanelLeftClose;
   const label = ctx.hidden ? "Show chats" : "Hide chats";
   return (
-    <button
+    <HoverTip content={label}><button
       type="button"
       onClick={ctx.toggle}
       aria-label={label}
-      title={label}
       className={cn("hidden rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground md:inline-flex", className)}
     >
       <Icon className="h-4 w-4" aria-hidden="true" />
-    </button>
+    </button></HoverTip>
   );
 }
 

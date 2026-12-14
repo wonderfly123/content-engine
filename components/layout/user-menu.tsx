@@ -17,6 +17,7 @@ import { supabaseEnv } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
 import { ROLE_LABEL } from "@/lib/auth/roles";
 import { useBrandStore, useRole } from "@/lib/stores/brand-store";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 /** The signed-in user, for display only. Authorization happens on the server. */
 export interface CurrentUser extends Access {
@@ -81,8 +82,8 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium" title={label}>{label}</span>
-              {user.name && <span className="block truncate text-xs text-muted-foreground" title={user.email}>{user.email}</span>}
+              <HoverTip content={label}><span className="block truncate text-sm font-medium">{label}</span></HoverTip>
+              {user.name && <HoverTip content={user.email}><span className="block truncate text-xs text-muted-foreground">{user.email}</span></HoverTip>}
             </span>
             <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </>

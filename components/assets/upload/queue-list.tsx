@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { filePercent, type QueueEntry } from "@/lib/assets/upload-queue";
 import { formatBytes } from "@/lib/media/rules";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 export interface QueueItem extends QueueEntry {
   name: string;
@@ -51,9 +52,9 @@ export function QueueList({ items, onRetry, onCancel, onRemove, onSkip, onUpload
               )}
               {item.status === "held" && (
                 <>
-                  <span className="text-amber-600" title={item.notice?.kind === "in_library" ? item.notice.title : undefined}>
+                  <HoverTip content={item.notice?.kind === "in_library" ? item.notice.title : undefined}><span className="text-amber-600">
                     {item.notice?.kind === "deleted_before" ? "You deleted this file before" : "Already in the library"}
-                  </span>
+                  </span></HoverTip>
                   {item.notice?.kind === "in_library" && (
                     <a href={`/assets/${item.notice.assetId}`} target="_blank" rel="noreferrer" className="text-muted-foreground underline hover:text-foreground">
                       See it
@@ -77,15 +78,15 @@ export function QueueList({ items, onRetry, onCancel, onRemove, onSkip, onUpload
                 </>
               )}
               {item.status === "done" && (
-                <span className={item.tagging === "failed" ? "flex items-center gap-1 text-amber-600" : "flex items-center gap-1 text-green-600"} title={item.tagging === "slow" ? "Tagging is taking longer than usual; it will show in the grid when it finishes." : item.tagError}>
+                <HoverTip content={item.tagging === "slow" ? "Tagging is taking longer than usual; it will show in the grid when it finishes." : item.tagError}><span className={item.tagging === "failed" ? "flex items-center gap-1 text-amber-600" : "flex items-center gap-1 text-green-600"}>
                   <CheckCircle2 className="h-3 w-3" /> {doneText(item.tagging)}
-                </span>
+                </span></HoverTip>
               )}
               {item.status === "error" && (
                 <>
-                  <span className="text-destructive" title={item.error}>
+                  <HoverTip content={item.error}><span className="text-destructive">
                     Failed: {item.error}
-                  </span>
+                  </span></HoverTip>
                   <Button type="button" size="sm" variant="outline" onClick={() => onRetry(item.id)}>
                     <RotateCw className="h-3 w-3" /> Retry
                   </Button>

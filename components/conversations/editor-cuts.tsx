@@ -7,6 +7,7 @@ import { ApprovalNote } from "@/components/layout/approval-note";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 export interface CutView {
   key: string;
@@ -160,16 +161,16 @@ function Cut({ cut, compact, story }: { cut: CutView; compact: boolean; story: b
         className={cn("aspect-[9/16] w-auto max-w-full rounded-2xl bg-black", compact ? "max-h-[50vh]" : "max-h-[60vh]")}
       />
       <div className="flex items-baseline justify-between gap-2 px-0.5">
-        <p className="truncate text-sm font-medium" title={cut.title}>
+        <HoverTip content={cut.title}><p className="truncate text-sm font-medium">
           {cut.title}
-        </p>
+        </p></HoverTip>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{length(cut.seconds)}</span>
       </div>
       {cut.music && (
-        <p className="flex items-center gap-1.5 px-0.5 text-xs text-muted-foreground" title={cut.music.title}>
+        <HoverTip content={cut.music.title}><p className="flex items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
           <Music className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{cut.music.title}</span>
-        </p>
+        </p></HoverTip>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-xs">
         <a href={`/api/media/${cut.previewId}?download=1`} className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
@@ -177,14 +178,13 @@ function Cut({ cut, compact, story }: { cut: CutView; compact: boolean; story: b
           Download
         </a>
         {cut.music?.silentId && (
-          <a
+          <HoverTip content={"Instagram can mute commercial music; this copy has no sound, to add one in Instagram"}><a
             href={`/api/media/${cut.music.silentId}?download=1`}
             className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-            title="Instagram can mute commercial music; this copy has no sound, to add one in Instagram"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Without music
-          </a>
+          </a></HoverTip>
         )}
       </div>
       {/* Stories have no caption on Instagram, so none is shown for them. */}
@@ -254,17 +254,17 @@ export function EditorCuts({
             Approved
           </span>
         ) : canApprove ? (
-          <Button size="sm" className="rounded-full" onClick={onApprove} disabled={!job.approvable || approving} title={job.approvable ? undefined : "A newer version replaced this one"}>
+          <HoverTip content={job.approvable ? undefined : "A newer version replaced this one"}><span className="inline-flex"><Button size="sm" className="rounded-full" onClick={onApprove} disabled={!job.approvable || approving}>
             <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {approving ? "Approving…" : "Approve"}
-          </Button>
+          </Button></span></HoverTip>
         ) : (
           <ApprovalNote />
         )}
-        <Button size="sm" variant="ghost" className="rounded-full" disabled title="Coming next">
+        <HoverTip content={"Coming next"}><span className="inline-flex"><Button size="sm" variant="ghost" className="rounded-full" disabled>
           <PenLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Open in editor
-        </Button>
+        </Button></span></HoverTip>
         {job.costUsd !== null && <span className="text-[11px] text-muted-foreground">AI cost {money(job.costUsd)}</span>}
       </div>
     </div>
