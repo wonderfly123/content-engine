@@ -50,8 +50,17 @@ and report in a few lines what changed. Add the lessons to the learned files.
 
 ## 7. Spread them across the empty days
 
-Offer a plan from the empty days: one line per day with the cut's title. Do not invent best times: use a time the
-person gives, or the time their recent posts went out. Spread similar cuts across the week. The person approves
+Offer a plan from the empty days: a line per post with the day, the time and the cut's title. Spread similar cuts
+across the week.
+
+- More than one post a day is fine: several grid posts on one day, and extra trial Reels, are never a clash. Do not
+  warn about them.
+- Times, unless the person gives their own: weekdays 11:00 for the main post and 17:00 for a trial Reel; Saturday
+  and Sunday 09:00 and 17:00 (the brand's local time). These are the industry's best windows for food and beverage
+  brands; Tuesday and Friday are the strongest days. Do not copy the times the account happened to post at before.
+- Tags and collaborators: brands, venues and partners (a store, a sponsor, a client) are tagged, never collaborators.
+  Collaborators are only the brand's own people who are on screen in that post, by the Instagram handle set for them
+  in Assets > People. A trial Reel takes no collaborators. The person approves
 and schedules each one in Final review (`posting.md`). When they say done, `list_posts` again and read back what
 is scheduled and which days are still empty.
 

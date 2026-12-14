@@ -149,7 +149,7 @@ export function PlanPanel({
       )}
 
       <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab}
-        problems={{ post: codes.has("past") || codes.has("same-day"), caption: codes.has("no-caption"), people: codes.has("trial-collabs") }} />
+        problems={{ post: codes.has("past"), caption: codes.has("no-caption"), people: codes.has("trial-collabs") }} />
 
       <div className="flex flex-col gap-2 border-t pt-3">
         <PostSummary line={line} />
