@@ -18,6 +18,9 @@ import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { canOpen } from "@/lib/reels/review-lists";
 import { usePendingAccepts, withPendingAccepts } from "@/lib/reels/pending-accepts";
 import { HoverTip } from "@/components/ui/hover-tip";
+import { PostDrawer } from "@/components/organic/post-drawer";
+
+const POST_PARAM = "post";
 
 /**
  * Reels in review: cuts teammates uploaded (every member of the brand) plus, for the platform admin, the local jobs
@@ -83,9 +86,16 @@ function CardBody({ card }: { card: PipelineCard }) {
   );
 }
 
-function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) => void }) {
+function CardItem({ card, onOpen, onOpenPost }: { card: PipelineCard; onOpen: (ref: string) => void; onOpenPost: (id: string) => void }) {
   const cls = cn("flex w-full min-w-0 gap-2 rounded-lg border bg-card p-2 text-left text-xs", card.tone === "danger" && "border-destructive/50");
-  // A reel cut opens in the drawer; a cut still being finished does nothing yet; a post goes to its page.
+  // A post opens in the post drawer (its card carries the source cut for the thumbnail only); a reel cut opens in the cut drawer; a cut still being finished does nothing yet.
+  if (card.postId) {
+    return (
+      <button type="button" onClick={() => onOpenPost(card.postId!)} className={cn(cls, "cursor-pointer hover:bg-accent")}>
+        <CardBody card={card} />
+      </button>
+    );
+  }
   if (card.cut && !canOpen(card.cut)) {
     return (
       <HoverTip content={"Being finished. It opens when the video is ready."}><div aria-disabled="true" className={cn(cls, "opacity-70")}>
@@ -107,7 +117,7 @@ function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) 
   );
 }
 
-function Column({ col, onOpen }: { col: PipelineColumn; onOpen: (ref: string) => void }) {
+function Column({ col, onOpen, onOpenPost }: { col: PipelineColumn; onOpen: (ref: string) => void; onOpenPost: (id: string) => void }) {
   return (
     <div className="flex min-w-[240px] flex-1 basis-0 flex-col gap-2">
       <Link href={col.href} className="group flex items-center justify-between text-xs text-muted-foreground hover:text-foreground">
@@ -123,7 +133,7 @@ function Column({ col, onOpen }: { col: PipelineColumn; onOpen: (ref: string) =>
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{col.hint}: nothing here.</p>
       ) : (
         <div className="flex h-[max(400px,calc(100vh-13rem))] flex-col gap-2 overflow-y-auto pr-1">
-          {col.cards.map((c) => <CardItem key={c.id} card={c} onOpen={onOpen} />)}
+          {col.cards.map((c) => <CardItem key={c.id} card={c} onOpen={onOpen} onOpenPost={onOpenPost} />)}
         </div>
       )}
     </div>
@@ -150,6 +160,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["organic-posts", brandId] }),
       qc.invalidateQueries({ queryKey: ["reels"] }),
+      qc.invalidateQueries({ queryKey: ["ig-scheduled-posts"] }),
     ]);
   }, [qc, brandSlug, brandId]);
   // A cut whose Accept is in flight shows as accepted and being finished at once (as on the review pages), so it leaves Review and edit and the drawer closes.
@@ -161,12 +172,19 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   const pathname = usePathname();
   const search = useSearchParams();
   const openKey = cutFromParams(search);
-  const setOpenKey = useCallback((key: string | null) => {
-    const q = withCut(search, key);
+  const openPostId = search.get(POST_PARAM);
+  // One drawer at a time: opening a cut clears the post, and the other way round. Push on open, replace on close.
+  const setOpen = useCallback((next: { cut?: string; post?: string } | null) => {
+    const p = new URLSearchParams(withCut(search, next?.cut ?? null));
+    if (next?.post) p.set(POST_PARAM, next.post);
+    else p.delete(POST_PARAM);
+    const q = p.toString();
     const url = q ? `${pathname}?${q}` : pathname;
-    if (key) router.push(url, { scroll: false });
+    if (next) router.push(url, { scroll: false });
     else router.replace(url, { scroll: false });
   }, [router, pathname, search]);
+  const setOpenKey = useCallback((key: string | null) => setOpen(key ? { cut: key } : null), [setOpen]);
+  const setOpenPost = useCallback((id: string | null) => setOpen(id ? { post: id } : null), [setOpen]);
   const openCut = (openKey && cuts?.find((c) => keyOf(c) === openKey && canOpen(c))) || null;
   // A link to a cut that is gone: drop the stale parameter once the cuts have loaded.
   useEffect(() => {
@@ -187,10 +205,18 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
     <>
       <div className="flex gap-3 overflow-x-auto pb-1 pr-1">
         {columns.map((col) => (
-          <Column key={col.key} col={col} onOpen={setOpenKey} />
+          <Column key={col.key} col={col} onOpen={setOpenKey} onOpenPost={setOpenPost} />
         ))}
       </div>
       <CutDrawer cut={openCut} onClose={() => setOpenKey(null)} onDone={refresh} />
+      <PostDrawer
+        brandId={brandId}
+        postId={openPostId}
+        posts={postsQ.data?.posts ?? []}
+        cuts={cuts ?? []}
+        onClose={() => setOpenPost(null)}
+        onChanged={refresh}
+      />
     </>
   );
 }

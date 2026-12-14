@@ -15,8 +15,10 @@ export interface PipelineCard {
   /** The existing page that item lives on. */
   href: string;
   tone?: "default" | "warning" | "danger";
-  /** Reel cuts only: the cut itself, so the board can open it in the drawer instead of following `href`. */
+  /** A reel cut card: the cut itself, so the board can open it in the cut drawer. A post card also carries the cut it came from, for its thumbnail only. */
   cut?: ReelCutView;
+  /** Scheduled and Published posts only: the post's id. The board opens the post drawer (`?post=`) instead of following `href`. */
+  postId?: string;
   /** Reel cuts only: the video's length or the picture count ("30s", "5 slides"). */
   length?: string;
   /** Reel cuts only: the planned posting date (YYYY-MM-DD) when the cut has a plan. */
@@ -48,6 +50,9 @@ export interface PipelinePost {
   scheduledFor: string;
   publishedAt?: string | null;
   caption?: string | null;
+  /** The rest of the row /api/posts returns, which the post drawer reads (where it goes, collaborators, tags). */
+  metaJson?: Record<string, unknown> | null;
+  externalUrl?: string | null;
 }
 
 export interface Metric {
@@ -184,6 +189,7 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.scheduledFor)}${p.status === "failed" ? " · failed" : p.status === "publishing" ? " · publishing" : ""}`,
         href: `/calendar?post=${p.id}`,
+        postId: p.id,
         cut: byPost.get(p.id),
         tone: p.status === "failed" ? "danger" : "default",
       })),
@@ -200,6 +206,7 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.publishedAt ?? p.scheduledFor)}`,
         href: `/analytics/post/${p.id}`,
+        postId: p.id,
         cut: byPost.get(p.id),
       })),
     },

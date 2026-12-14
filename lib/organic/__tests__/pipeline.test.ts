@@ -101,6 +101,14 @@ describe("buildPipeline", () => {
     expect(cols[4]!.cards[0]!.cut).toBe(gone);
   });
 
+  it("marks post cards with their post id, and never cut cards", () => {
+    const src = cut({ id: "9", stage: "scheduled", postId: "q" } as never);
+    const cols = buildPipeline([src, cut({ id: "3", stage: "final_review" })], [post({ id: "q" }), post({ id: "p", status: "published" })]);
+    expect(cols[3]!.cards[0]).toMatchObject({ postId: "q", cut: src });
+    expect(cols[4]!.cards[0]!.postId).toBe("p");
+    expect(cols.slice(0, 3).flatMap((c) => c.cards).every((c) => c.postId === undefined && c.cut)).toBe(true);
+  });
+
   it("marks a source as unavailable instead of showing it as empty", () => {
     const cols = buildPipeline(null, []);
     expect(cols.map((c) => c.available)).toEqual([false, false, false, true, true]);
