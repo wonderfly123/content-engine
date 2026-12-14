@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Circle, CircleDashed, CircleDot } from "lucide-react";
 import type { Channel, ContentFormat, PostStatus } from "@/lib/db/enums";
 import { cn } from "@/lib/utils";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 export interface CalendarPost {
   id: string;
@@ -64,7 +65,7 @@ export function PostTile({
     : `/drafts/${post.draftId}`;
 
   return (
-    <Link
+    <HoverTip content={post.caption} preserveLines><Link
       href={href}
       draggable={draggable}
       onDragStart={(e) => onDragStart?.(e, post.id)}
@@ -75,7 +76,6 @@ export function PostTile({
       )}
       data-status={post.status}
       data-post-id={post.id}
-      title={post.caption ?? ""}
     >
       <span
         aria-hidden="true"
@@ -89,13 +89,13 @@ export function PostTile({
         {tileLabel(post)}
       </span>
       {(post.metaJson?.collaborators?.length ?? 0) > 0 && (
-        <span className="rounded bg-muted px-1 py-px text-[9px] font-medium uppercase tracking-wide" title={`Collab with ${post.metaJson?.collaborators?.map((n) => `@${n}`).join(", ")}`}>
+        <HoverTip content={`Collab with ${post.metaJson?.collaborators?.map((n) => `@${n}`).join(", ")}`}><span className="rounded bg-muted px-1 py-px text-[9px] font-medium uppercase tracking-wide">
           collab
-        </span>
+        </span></HoverTip>
       )}
       <span className="ml-auto tabular-nums text-muted-foreground">
         {timeLabel(post.scheduledFor)}
       </span>
-    </Link>
+    </Link></HoverTip>
   );
 }

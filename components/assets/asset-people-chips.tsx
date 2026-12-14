@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { describeRanges } from "@/lib/assets/people-ranges";
 import { PersonAvatar } from "./person-avatar";
 import { setAssetPerson, useBrandPeople, type AssetPersonChip } from "./people-types";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 interface Props {
   brandId: string;
@@ -68,9 +69,9 @@ export function AssetPeopleChips({ brandId, assetId, initial, initialSuggested =
                   {p.name}
                 </Link>
                 {p.source === "auto" && (
-                  <span className="text-[10px] uppercase tracking-wide text-muted-foreground" title="Found by face matching. Remove it if it is not them.">
+                  <HoverTip content={"Found by face matching. Remove it if it is not them."}><span className="text-[10px] uppercase tracking-wide text-muted-foreground">
                     auto
-                  </span>
+                  </span></HoverTip>
                 )}
                 <button type="button" disabled={busy} onClick={() => void change(p.id, false)} aria-label={`Remove ${p.name} from this asset`} className="rounded-full p-0.5 hover:bg-background disabled:opacity-50">
                   <X className="h-3.5 w-3.5" aria-hidden />

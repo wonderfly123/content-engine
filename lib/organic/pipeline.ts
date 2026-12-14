@@ -29,6 +29,8 @@ export interface PipelineColumn {
   /** The existing page the column header links to. */
   href: string;
   cards: PipelineCard[];
+  /** Scheduled and Published only: how many posts there are in all, when `cards` is capped. The header shows this, not `cards.length`. */
+  total?: number;
   /** Final review only: how many of its cuts already have a plan (the Plan tab on that page). */
   planned?: number;
   /** False when the data behind the column could not be read (for example reels on a machine without the review files). */
@@ -153,8 +155,14 @@ export function reelColumns(cuts: ReelCutView[] | null): PipelineColumn[] {
   ];
 }
 
+/** The true post counts behind the capped lists (the `total` /api/posts returns for each query). */
+export interface PostTotals {
+  scheduled?: number;
+  published?: number;
+}
+
 /** Scheduled (queued, publishing, failed) and Published posts (the data behind /calendar). */
-export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
+export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {}): PipelineColumn[] {
   const available = posts !== null;
   const all = posts ?? [];
   const byTime = (a: PipelinePost, b: PipelinePost) => Date.parse(a.scheduledFor) - Date.parse(b.scheduledFor);
@@ -167,6 +175,7 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
       hint: "Queued on the calendar",
       href: "/instagram/scheduled",
       available,
+      total: totals.scheduled,
       cards: scheduled.map((p) => ({
         id: p.id,
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
@@ -181,6 +190,7 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
       hint: "Last 30 days",
       href: "/calendar",
       available,
+      total: totals.published,
       cards: published.map((p) => ({
         id: p.id,
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
@@ -192,6 +202,6 @@ export function postColumns(posts: PipelinePost[] | null): PipelineColumn[] {
 }
 
 /** The five columns in pipeline order: Claude queue, Review and edit, Final review, Scheduled, Published. `cuts` or `posts` is null when that source could not be read. */
-export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null): PipelineColumn[] {
-  return [...reelColumns(cuts), ...postColumns(posts)];
+export function buildPipeline(cuts: ReelCutView[] | null, posts: PipelinePost[] | null, totals?: PostTotals): PipelineColumn[] {
+  return [...reelColumns(cuts), ...postColumns(posts, totals)];
 }

@@ -23,6 +23,7 @@ import { SchedulePanel } from "./schedule-panel";
 import { kindLabel, type Channel, type Kind } from "./shared";
 import { useClipUploads } from "./use-clip-uploads";
 import { ConversationListToggle, useConversationListHidden } from "./conversations-shell";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 interface Message {
   id: string;
@@ -416,13 +417,13 @@ function ClipChips({ clips }: { clips: Clip[] }) {
         );
         const cls = "flex items-center gap-2 rounded-xl border bg-background p-1.5 pr-3";
         return playable ? (
-          <a key={clip.id} href={`/api/media/${clip.id}`} target="_blank" rel="noopener noreferrer" className={cn(cls, "hover:bg-muted/50")} title={`${clip.filename} (${formatBytes(clip.sizeBytes)}${was})`}>
+          <HoverTip content={`${clip.filename} (${formatBytes(clip.sizeBytes)}${was})`}><a key={clip.id} href={`/api/media/${clip.id}`} target="_blank" rel="noopener noreferrer" className={cn(cls, "hover:bg-muted/50")}>
             {inner}
-          </a>
+          </a></HoverTip>
         ) : (
-          <span key={clip.id} className={cls} title={clip.filename}>
+          <HoverTip content={clip.filename}><span key={clip.id} className={cls}>
             {inner}
-          </span>
+          </span></HoverTip>
         );
       })}
     </div>

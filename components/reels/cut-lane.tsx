@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 interface CutLaneProps<T> {
   /** The job (project) name as shown in the header and used in the grid's label. */
@@ -17,7 +18,7 @@ interface CutLaneProps<T> {
 export function CutLane<T>({ title, hint, items, itemKey, renderItem }: CutLaneProps<T>) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold" title={hint}>{title} <span className="font-normal text-muted-foreground">· {items.length}</span></h2>
+      <HoverTip content={hint}><h2 className="text-sm font-semibold">{title} <span className="font-normal text-muted-foreground">· {items.length}</span></h2></HoverTip>
       <div role="list" aria-label={`${title} cuts`} className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
         {items.map((item) => (
           <div key={itemKey(item)} role="listitem" className="min-w-0">

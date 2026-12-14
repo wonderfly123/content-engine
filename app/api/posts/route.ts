@@ -8,7 +8,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { drafts, posts } from "@/lib/db/schema";
@@ -76,7 +76,11 @@ export const GET = guard(async (req: NextRequest) => {
       .orderBy(asc(posts.scheduledFor), desc(posts.createdAt))
       .limit(limit);
 
-    return NextResponse.json({ data: { posts: rows }, error: null });
+    // The true number of matching posts, past `limit`, so a column header can say 105 when it lists 50.
+    const [counted] = await db.select({ n: count() }).from(posts).where(and(...where));
+    const total = Math.max(Number(counted?.n ?? rows.length), rows.length);
+
+    return NextResponse.json({ data: { posts: rows, total }, error: null });
   } catch (err) {
     return NextResponse.json(
       { data: null, error: { code: "query_failed", message: (err as Error).message } },

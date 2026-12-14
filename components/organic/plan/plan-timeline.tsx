@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { LANES, placeMark, type Lane, type PlanDay, type PlanProblem, type PlanWeek, type Planned } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { PlanTile } from "./plan-tile";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 
 const LANE_LABELS: Record<Lane, { name: string; help: string }> = {
@@ -57,10 +58,10 @@ export function PlanTimeline({
         {/* Lanes */}
         {LANES.map((lane, row) => (
           <Fragment key={lane}>
-            <div className={cn(sticky, "flex flex-col justify-center px-2")} style={{ gridColumn: 1, gridRow: row + 2 }} title={LANE_LABELS[lane].help}>
+            <HoverTip content={LANE_LABELS[lane].help} side="right"><div className={cn(sticky, "flex flex-col justify-center px-2")} style={{ gridColumn: 1, gridRow: row + 2 }}>
               <span className="text-xs font-semibold">{LANE_LABELS[lane].name}</span>
               <span className="text-[10px] leading-tight text-muted-foreground">{lane === "feed" ? "Followers" : "Non-followers"}</span>
-            </div>
+            </div></HoverTip>
             {days.map((d, i) => {
               const id = `${d.date}:${lane}`;
               const posts = lanes.get(d.date)?.[lane] ?? [];

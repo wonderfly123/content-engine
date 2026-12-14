@@ -10,6 +10,7 @@ import { isFinishedAsset, isPostedAsset } from "@/lib/assets/posted";
 import { KindIcon } from "./kind-icon";
 import { useCan } from "@/lib/stores/brand-store";
 import { usePick } from "./use-pick";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 export interface AssetRow {
   id: string;
@@ -96,11 +97,10 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
   return (
     <div className={`group relative flex flex-col overflow-hidden rounded-lg border bg-card text-card-foreground ${selected ? "ring-2 ring-primary" : ""} [content-visibility:auto] [contain-intrinsic-size:auto_330px]`}>
       <div className="relative">
-      <Link
+      <HoverTip content={compact ? title : undefined}><Link
         href={`/assets/${asset.id}`}
         onClick={() => onOpen?.(asset)}
         aria-label={`Open ${title}`}
-        title={compact ? title : undefined}
         className={`relative block aspect-[4/5] w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-ring ${contain ? "bg-muted/60" : "bg-muted"}`}
       >
         {asset.thumbnailUrl ? (
@@ -131,9 +131,9 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
         )}
         {failed && (
           // Short and never cut off: the card can be ~95px wide and the heart takes the right 36px, so no icon and small text.
-          <Badge variant="secondary" className="absolute left-2 top-2 whitespace-nowrap bg-amber-100 px-1.5 py-0.5 text-[10px] leading-4 text-amber-900 dark:bg-amber-950 dark:text-amber-200" title={asset.describeError ? `Needs review: ${asset.describeError}` : "Needs review"}>
+          <HoverTip content={asset.describeError ? `Needs review: ${asset.describeError}` : "Needs review"}><Badge variant="secondary" className="absolute left-2 top-2 whitespace-nowrap bg-amber-100 px-1.5 py-0.5 text-[10px] leading-4 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <span className="sr-only">Needs </span>Review
-          </Badge>
+          </Badge></HoverTip>
         )}
         {posted && (
           <Badge variant="secondary" className="absolute left-2 top-2 whitespace-nowrap bg-sky-100 px-1.5 py-0.5 text-[10px] leading-4 text-sky-900 dark:bg-sky-950 dark:text-sky-200">
@@ -150,17 +150,16 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
             used {asset.usageCount}×
           </Badge>
         )}
-      </Link>
-      {canEdit && <button
+      </Link></HoverTip>
+      {canEdit && <HoverTip content={picked ? "In my picks" : "Add to my picks"}><button
         type="button"
         onClick={togglePick}
         aria-pressed={picked}
         aria-label={picked ? `Remove ${title} from my picks` : `Add ${title} to my picks`}
-        title={picked ? "In my picks" : "Add to my picks"}
         className={`absolute flex items-center ${compact ? "right-1 top-1 h-5 w-5" : "right-2 top-2 h-7 w-7"} justify-center rounded-full bg-background/90 shadow-sm transition-opacity hover:bg-background focus-visible:opacity-100 ${picked ? "opacity-100" : compact ? "opacity-0 group-hover:opacity-100" : "opacity-70 group-hover:opacity-100"}`}
       >
         <Heart className={`${compact ? "h-3 w-3" : "h-4 w-4"} ${picked ? "fill-rose-500 text-rose-500" : "text-muted-foreground"}`} aria-hidden />
-      </button>}
+      </button></HoverTip>}
       {onSelect && canEdit && (
         <button
           type="button"
@@ -176,12 +175,12 @@ export function AssetCard({ asset, onOpen, selected = false, selecting = false, 
       </div>
       {!compact && (
       <div className="flex flex-col gap-1 px-3 py-2">
-        <Link href={`/assets/${asset.id}`} onClick={() => onOpen?.(asset)} className="block h-5 truncate text-sm font-medium leading-5 hover:underline" title={title}>
+        <HoverTip content={title}><Link href={`/assets/${asset.id}`} onClick={() => onOpen?.(asset)} className="block h-5 truncate text-sm font-medium leading-5 hover:underline">
           {title}
-        </Link>
-        <p className="h-5 truncate text-xs leading-5 text-muted-foreground" title={asset.eventName ?? undefined}>
+        </Link></HoverTip>
+        <HoverTip content={asset.eventName ?? undefined}><p className="h-5 truncate text-xs leading-5 text-muted-foreground">
           {tagging ? "Waiting for the AI" : asset.eventName ? `${asset.eventName}${asset.eventMonth ? ` · ${monthLabel(asset.eventMonth)}` : ""}` : ""}
-        </p>
+        </p></HoverTip>
       </div>
       )}
     </div>
