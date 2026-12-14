@@ -4,6 +4,7 @@ import { Star } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
@@ -14,6 +15,8 @@ import {
  */
 export function OptimalTimeBadge({ className = "" }: { className?: string }) {
   return (
+    // Its own provider: the calendar has none above it (without one the page crashes).
+    <TooltipProvider delayDuration={150}>
     <Tooltip>
       <TooltipTrigger asChild>
         <span
@@ -27,5 +30,6 @@ export function OptimalTimeBadge({ className = "" }: { className?: string }) {
         <p className="text-xs">Top-performing slot for this brand and format</p>
       </TooltipContent>
     </Tooltip>
+    </TooltipProvider>
   );
 }
