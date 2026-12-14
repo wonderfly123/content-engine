@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { FinalReviewTabs } from "../final-review-tabs";
 import { LazyCover, LIFT } from "./plan-tile";
 import { useAddToPlan } from "./use-plan";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 /**
  * The Not planned tab: the Final review cuts that have no plan yet, as a wrapping grid. Add to plan puts a cut on the
@@ -60,7 +61,7 @@ export function UnplannedView() {
               {unplanned.map((c) => (
                 <div key={c.ref} role="listitem" className={cn("flex flex-col gap-2 rounded-lg border bg-card p-2", LIFT)}>
                   <span className="block aspect-[3/4] w-full overflow-hidden rounded-md"><LazyCover cut={c} /></span>
-                  <span className="line-clamp-2 break-words text-sm leading-tight" title={c.title}>{c.title}</span>
+                  <HoverTip content={c.title}><span className="line-clamp-2 break-words text-sm leading-tight">{c.title}</span></HoverTip>
                   {canEdit && (
                     <Button size="sm" variant="outline" className="h-8 cursor-pointer text-xs" onClick={() => addToPlan(c, planned)} aria-label={`Add ${c.title} to the plan`}>
                       <Plus className="mr-1 h-3 w-3" aria-hidden="true" />Add to plan

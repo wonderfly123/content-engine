@@ -11,6 +11,7 @@ import { EventEditDialog } from "@/components/assets/event-edit-dialog";
 import { handlesText, useAssetEvents, type AssetEvent } from "@/components/assets/event-types";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { EVENT_TYPE_LABEL, RIGHTS_LABEL, labelOf, monthLabel } from "../filters";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 export default function AssetEventsPage() {
   return (
@@ -70,9 +71,9 @@ function EventsList() {
           {shown.map((e) => (
             <li key={e.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
               <div className="min-w-0 flex-1 basis-64">
-                <p className="truncate font-medium" title={e.name}>
+                <HoverTip content={e.name}><p className="truncate font-medium">
                   {e.name}
-                </p>
+                </p></HoverTip>
                 <p className="truncate text-xs text-muted-foreground">
                   {[e.eventDate ?? (e.month ? monthLabel(e.month) : "No date"), e.client, e.eventType ? labelOf(EVENT_TYPE_LABEL, e.eventType) : null].filter(Boolean).join(" · ")}
                 </p>

@@ -27,6 +27,14 @@ describe("buildPipeline", () => {
     expect(cols[4]!.cards[0]!.href).toBe("/analytics/post/d");
   });
 
+  it("carries the true post totals for the Scheduled and Published headers", () => {
+    const cols = buildPipeline([], [post({ id: "q" })], { scheduled: 105, published: 12 });
+    expect(cols[3]!.cards).toHaveLength(1);
+    expect(cols[3]!.total).toBe(105);
+    expect(cols[4]!.total).toBe(12);
+    expect(buildPipeline([], [post({})])[3]!.total).toBeUndefined();
+  });
+
   it("lists a first-review cut being finished in Final review, first, and not in Review and edit", () => {
     const cols = buildPipeline([cut({ id: "1", stage: "cut_review", finishing: true }), cut({ id: "2", stage: "cut_review" }), cut({ id: "3", stage: "final_review", job: "a-job" })], null);
     expect(cols[1]!.cards.map((c) => c.id)).toEqual(["job1/2"]);

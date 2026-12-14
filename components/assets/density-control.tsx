@@ -3,6 +3,7 @@
 import { useCallback, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import { DEFAULT_GRID_SIZE, GRID_SIZES, GRID_SIZE_KEY, parseGridSize, type GridSize } from "@/lib/assets/grid-size";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
@@ -73,7 +74,7 @@ export function DensityControl({ value, onChange }: { value: GridSize; onChange:
       {GRID_SIZES.map((s) => {
         const on = value === s;
         return (
-          <button
+          <HoverTip content={LABEL[s]}><button
             key={s}
             ref={(el) => {
               refs.current[s] = el;
@@ -82,7 +83,6 @@ export function DensityControl({ value, onChange }: { value: GridSize; onChange:
             role="radio"
             aria-checked={on}
             aria-label={LABEL[s]}
-            title={LABEL[s]}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(s)}
             className={cn(
@@ -91,7 +91,7 @@ export function DensityControl({ value, onChange }: { value: GridSize; onChange:
             )}
           >
             <GridIcon size={s} />
-          </button>
+          </button></HoverTip>
         );
       })}
     </div>

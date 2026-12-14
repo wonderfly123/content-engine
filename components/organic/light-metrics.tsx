@@ -7,6 +7,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ToplineMetrics } from "@/components/analytics/topline-cards";
 import { lightMetrics } from "@/lib/organic/pipeline";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 async function fetchTopline(brandId: string): Promise<ToplineMetrics | null> {
   const res = await fetch(`/api/analytics/topline?brandId=${encodeURIComponent(brandId)}`, { cache: "no-store" });
@@ -40,11 +41,11 @@ export function LightMetrics({ brandId, compact = false }: { brandId: string; co
           </p>
         ) : (
           metrics.map((m) => (
-            <div key={m.label} className="min-w-[96px] flex-1" title={m.note}>
+            <HoverTip key={m.label} content={m.note}><div className="min-w-[96px] flex-1">
               <div className="whitespace-nowrap text-[11px] text-muted-foreground">{m.label}</div>
               <div className="text-lg font-semibold leading-tight tabular-nums">{m.value}</div>
               {m.note && <div className="whitespace-nowrap text-[10px] text-muted-foreground">{m.note}</div>}
-            </div>
+            </div></HoverTip>
           ))
         )}
         <Link href="/analytics" className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground hover:text-foreground hover:underline">

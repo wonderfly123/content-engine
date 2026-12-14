@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatDistanceToNowStrict } from "date-fns";
 import { historyRequest } from "./api";
 import { MarkdownView } from "./markdown-view";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 /** A file's saved versions (who, when, note), each viewable and restorable as a new version. */
 export function SkillHistory({ path, busy, onRestore }: { path: string; busy: boolean; onRestore: (versionId: string) => void }) {
@@ -32,9 +33,9 @@ export function SkillHistory({ path, busy, onRestore }: { path: string; busy: bo
                   {v.note ?? (v.isDefault ? "Back to the original" : "Edited")}
                   {i === 0 && <Badge variant="outline" className="ml-1">In use</Badge>}
                 </p>
-                <p className="pl-5 text-xs text-muted-foreground" title={new Date(v.createdAt).toLocaleString()}>
+                <HoverTip content={new Date(v.createdAt).toLocaleString()}><p className="pl-5 text-xs text-muted-foreground">
                   {v.createdBy} · {formatDistanceToNowStrict(new Date(v.createdAt))} ago
-                </p>
+                </p></HoverTip>
               </button>
               {i > 0 && (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRestore(v.id)}>

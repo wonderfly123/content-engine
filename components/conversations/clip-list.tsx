@@ -3,6 +3,7 @@
 import { Film } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatBytes } from "@/lib/media/rules";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 export interface Clip {
   id: string;
@@ -43,13 +44,13 @@ export function ClipList({ clips }: { clips: Clip[] }) {
           <li key={c.id} className="flex items-center gap-2 px-3 py-2 text-sm">
             <Film className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             {c.status === "ready" || c.status === "processing" ? (
-              <a href={`/api/media/${c.id}`} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate underline-offset-4 hover:underline" title={c.filename}>
+              <HoverTip content={c.filename}><a href={`/api/media/${c.id}`} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate underline-offset-4 hover:underline">
                 {c.filename}
-              </a>
+              </a></HoverTip>
             ) : (
-              <span className="min-w-0 flex-1 truncate" title={c.filename}>
+              <HoverTip content={c.filename}><span className="min-w-0 flex-1 truncate">
                 {c.filename}
-              </span>
+              </span></HoverTip>
             )}
             <span className="shrink-0 text-xs text-muted-foreground">{sizeText(c)}</span>
             <Badge variant={STATUS[c.status].variant}>{STATUS[c.status].label}</Badge>

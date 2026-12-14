@@ -19,6 +19,7 @@ import { hasStillPictures, isTaggedKind, resolveKind, type LandedFacts } from "@
 import type { AssetKind } from "@/lib/db/enums";
 import { abortClip, UploadCancelled, uploadClip } from "@/lib/media/upload-client";
 import { cn } from "@/lib/utils";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 interface Props {
   brandId: string;
@@ -251,9 +252,9 @@ export function UploadZone({ brandId, onUploaded }: Props) {
         <Label id="upload-type-label">What are you uploading?</Label>
         <div role="group" aria-labelledby="upload-type-label" className="flex flex-wrap gap-2">
           {TYPE_CHOICES.map((c) => (
-            <Button key={c.value} type="button" size="sm" variant={typeChoice === c.value ? "default" : "outline"} aria-pressed={typeChoice === c.value} title={c.hint} onClick={() => setTypeChoice(c.value)}>
+            <HoverTip content={c.hint}><Button key={c.value} type="button" size="sm" variant={typeChoice === c.value ? "default" : "outline"} aria-pressed={typeChoice === c.value} onClick={() => setTypeChoice(c.value)}>
               {c.label}
-            </Button>
+            </Button></HoverTip>
           ))}
         </div>
       </div>

@@ -9,7 +9,7 @@ import { ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { buildPipeline, type PipelineCard, type PipelineColumn, type PipelinePost } from "@/lib/organic/pipeline";
+import { buildPipeline, type PipelineCard, type PipelineColumn, type PipelinePost, type PostTotals } from "@/lib/organic/pipeline";
 import { CutDrawer } from "@/components/organic/cut-drawer";
 import { LazyPicture, LazyVideo } from "@/components/reels/cut-lane";
 import { coverPhotoUrl, isPicture, slideUrl, THUMB_NAME } from "@/components/reels/picture-logic";
@@ -17,6 +17,7 @@ import { keyOf, mediaUrl } from "@/components/reels/shared";
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { canOpen } from "@/lib/reels/review-lists";
 import { usePendingAccepts, withPendingAccepts } from "@/lib/reels/pending-accepts";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 /**
  * Reels in review: cuts teammates uploaded (every member of the brand) plus, for the platform admin, the local jobs
@@ -28,19 +29,26 @@ async function fetchCuts(brandSlug: string): Promise<ReelCutView[] | null> {
   return ((await res.json()) as { cuts: ReelCutView[] }).cuts;
 }
 
-async function fetchPosts(brandId: string): Promise<PipelinePost[] | null> {
+interface BoardPosts {
+  posts: PipelinePost[];
+  totals: PostTotals;
+}
+
+async function fetchPosts(brandId: string): Promise<BoardPosts | null> {
   const get = async (extra: Record<string, string>) => {
     const params = new URLSearchParams({ brandId, limit: "50", ...extra });
     const res = await fetch(`/api/posts?${params.toString()}`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return ((await res.json()) as { data: { posts: PipelinePost[] } | null }).data?.posts ?? [];
+    const data = ((await res.json()) as { data: { posts: PipelinePost[]; total?: number } | null }).data;
+    const posts = data?.posts ?? [];
+    return { posts, total: data?.total ?? posts.length };
   };
   try {
     const [upcoming, published] = await Promise.all([
       get({ status: "queued,publishing,failed" }),
       get({ status: "published", from: subDays(new Date(), 30).toISOString() }),
     ]);
-    return [...upcoming, ...published];
+    return { posts: [...upcoming.posts, ...published.posts], totals: { scheduled: upcoming.total, published: published.total } };
   } catch {
     return null;
   }
@@ -80,9 +88,9 @@ function CardItem({ card, onOpen }: { card: PipelineCard; onOpen: (ref: string) 
   // A reel cut opens in the drawer; a cut still being finished does nothing yet; a post goes to its page.
   if (card.cut && !canOpen(card.cut)) {
     return (
-      <div aria-disabled="true" title="Being finished. It opens when the video is ready." className={cn(cls, "opacity-70")}>
+      <HoverTip content={"Being finished. It opens when the video is ready."}><div aria-disabled="true" className={cn(cls, "opacity-70")}>
         <CardBody card={card} />
-      </div>
+      </div></HoverTip>
     );
   }
   if (card.cut) {
@@ -105,7 +113,7 @@ function Column({ col, onOpen }: { col: PipelineColumn; onOpen: (ref: string) =>
       <Link href={col.href} className="group flex items-center justify-between text-xs text-muted-foreground hover:text-foreground">
         <span className="font-medium group-hover:underline">{col.label}</span>
         <span className="flex items-center gap-1 tabular-nums">
-          {col.available && col.planned ? <span className="font-normal opacity-70">{col.cards.length} · {col.planned} planned</span> : col.available ? col.cards.length : "-"}
+          {col.available && col.planned ? <span className="font-normal opacity-70">{col.cards.length} · {col.planned} planned</span> : col.available ? (col.total ?? col.cards.length) : "-"}
           <ChevronRight className="h-3 w-3" aria-hidden="true" />
         </span>
       </Link>
@@ -174,7 +182,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
       </div>
     );
   }
-  const columns = buildPipeline(cuts, postsQ.data ?? null);
+  const columns = buildPipeline(cuts, postsQ.data?.posts ?? null, postsQ.data?.totals);
   return (
     <>
       <div className="flex gap-3 overflow-x-auto pb-1 pr-1">

@@ -12,6 +12,7 @@ import { PersonAvatar } from "@/components/assets/person-avatar";
 import { PersonDialog } from "@/components/assets/person-dialog";
 import { removeBrandPerson, useBrandPeople, type BrandPerson } from "@/components/assets/people-types";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 const assetsLabel = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "asset" : "assets"}`;
 
@@ -62,9 +63,9 @@ export default function AssetPeoplePage() {
               <Link href={`/assets?person=${p.id}`} className="flex items-center gap-3 p-4 pr-12" aria-label={`See the ${assetsLabel(p.assetCount)} ${p.name} is tagged in`}>
                 <PersonAvatar name={p.name} photoUrl={p.photoUrl} className="size-14 text-base" />
                 <span className="min-w-0">
-                  <span className="block truncate font-medium" title={p.name}>
+                  <HoverTip content={p.name}><span className="block truncate font-medium">
                     {p.name}
-                  </span>
+                  </span></HoverTip>
                   <span className="block text-sm tabular-nums text-muted-foreground">{assetsLabel(p.assetCount)}</span>
                   {p.instagramHandle && <span className="block truncate text-xs text-muted-foreground">@{p.instagramHandle}</span>}
                 </span>

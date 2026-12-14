@@ -12,6 +12,7 @@ import type { StyleSectionView } from "@/lib/editor/style-store";
 import { styleHistoryRequest, type StyleChange } from "./api";
 import { FieldInput } from "./fields";
 import { FootageTypesEditor } from "./footage-types";
+import { HoverTip } from "@/components/ui/hover-tip";
 
 interface Props {
   brandId: string;
@@ -83,9 +84,9 @@ export function SectionCard({ brandId, def, view, draft, onDraft, suggestion, bu
               {suggestion.reason && <p className="text-muted-foreground">{suggestion.reason}</p>}
             </div>
             <div className="flex gap-2">
-              <Button size="sm" disabled={busy || dirty} title={dirty ? "Save or discard your edits first" : undefined} onClick={() => onDecide(suggestion.id, "accept")}>
+              <HoverTip content={dirty ? "Save or discard your edits first" : undefined}><span className="inline-flex"><Button size="sm" disabled={busy || dirty} onClick={() => onDecide(suggestion.id, "accept")}>
                 Accept
-              </Button>
+              </Button></span></HoverTip>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => onDecide(suggestion.id, "dismiss")}>
                 Dismiss
               </Button>
