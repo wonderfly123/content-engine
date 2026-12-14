@@ -29,7 +29,7 @@ describe("scheduleBody", () => {
 });
 
 describe("scheduleSummary", () => {
-  it("skips cuts with blockers, keeps warned ones, and gives the range of what goes", () => {
+  it("skips cuts with blockers and gives the range of what goes", () => {
     const all = [
       cut("late", { date: "2027-01-05" }),
       cut("g", { time: "09:00" }),
@@ -40,7 +40,7 @@ describe("scheduleSummary", () => {
     const s = scheduleSummary(all, now);
     expect(s.ready.map((c) => c.ref)).toEqual(["g", "r", "late"]);
     expect(s.skipped.map((x) => [x.cut.ref, x.problems.map((p) => p.code)])).toEqual([["nocover", ["no-cover"]], ["past", ["past"]]]);
-    expect(s.warned.map((x) => x.cut.ref)).toEqual(["g", "r"]);
+    expect(s.warned).toEqual([]); // several feed posts on one day are fine
     expect(s.range).toEqual({ first: "2026-12-10", last: "2027-01-05" });
     expect(scheduleSummary([], now).range).toBeNull();
   });
