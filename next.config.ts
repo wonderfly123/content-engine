@@ -12,6 +12,8 @@ const config: NextConfig = {
     return [
       { source: "/conversations", destination: "/chats", permanent: true },
       { source: "/conversations/:id", destination: "/chats/:id", permanent: true },
+      // The Scheduled page is the Calendar now. Next.js passes the query string through (?post=<id> opens that post).
+      { source: "/instagram/scheduled", destination: "/calendar", permanent: false },
     ];
   },
   serverExternalPackages: ["@ffprobe-installer/ffprobe", "sharp", "heic-convert"],
