@@ -9,6 +9,9 @@
  *   - Failures bump `publish_attempts`. After 3 attempts → terminal-failed.
  *     The jobs-retry cron re-queues failed posts with exponential backoff
  *     (1min / 5min / 30min from `last_error_at`) via `requeueFailedPosts`.
+ *   - The failure that uses up the last attempt (it will not be retried) also
+ *     emails the owner (`postFailedEmail` + `sendAlertEmail`). The email is
+ *     best effort: it never blocks or undoes marking the post failed.
  *
  * CONCERN (flagged in report):
  *   The `Publisher` interface (Task 4) does not expose `pollContainer`. To
@@ -41,6 +44,8 @@ import { recordEvent } from "./events";
 import { closeThreadsForPost } from "@/lib/conversations/store";
 import { resolveStorageUrl } from "@/lib/storage/r2";
 import { notifyPostPublished } from "./published-hooks";
+import { sendAlertEmail } from "@/lib/mail/alert-mail";
+import { postFailedEmail } from "./post-failed-mail";
 
 export type DbOrTx = typeof defaultDb;
 
@@ -70,6 +75,8 @@ export interface PublishDueDeps {
   pollContainer?: ContainerPoller;
   publishContainer?: ContainerPublisher;
   now?: () => Date;
+  /** Sends the final-failure email; defaults to `sendAlertEmail`. Tests inject a stub. */
+  sendAlert?: typeof sendAlertEmail;
   /** Max posts processed per sweep. */
   limit?: number;
 }
@@ -401,6 +408,42 @@ async function markPostFailed(
     },
     db,
   );
+  if (attempts >= PUBLISH_MAX_ATTEMPTS) {
+    await mailFinalFailure(post, errorMessage, attempts, deps);
+  }
+}
+
+/** Emails the owner that a post failed for the last time. Never throws: a mail problem must not undo the failed mark. */
+async function mailFinalFailure(
+  post: PostRow,
+  errorMessage: string,
+  attempts: number,
+  deps: PublishDueDeps,
+): Promise<void> {
+  try {
+    const db = deps.db ?? defaultDb;
+    const send = deps.sendAlert ?? sendAlertEmail;
+    const [brand] = await db
+      .select({ name: schema.brands.name })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, post.brandId))
+      .limit(1);
+    const [draft] = await db
+      .select({ caption: schema.drafts.caption })
+      .from(schema.drafts)
+      .where(eq(schema.drafts.id, post.draftId))
+      .limit(1);
+    const mail = postFailedEmail({
+      brandName: brand?.name ?? "your brand",
+      scheduledFor: post.scheduledFor,
+      caption: draft?.caption,
+      error: errorMessage,
+      attempts,
+    });
+    await send(mail);
+  } catch (err) {
+    console.error(`[publish] post=${post.id} final-failure email not sent: ${(err as Error).message}`);
+  }
 }
 
 interface DraftWithAssets {

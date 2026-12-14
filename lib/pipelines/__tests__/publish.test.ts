@@ -292,6 +292,60 @@ describe("publishDuePosts — failure + retry semantics", () => {
   });
 });
 
+describe("publishDuePosts — final-failure email", () => {
+  const run = async (publishAttempts: number, sendAlert: unknown) => {
+    const db = buildDb({ publishAttempts });
+    db.store.set("brands", [{ id: "b1", name: "Windandsea" }]);
+    const publisher = mkPublisher({ publish: vi.fn().mockRejectedValue(new Error("graph 500")) });
+    const result = await publishDuePosts({
+      db: db as unknown as NonNullable<Parameters<typeof publishDuePosts>[0]>["db"],
+      getPublisherFor: () => publisher,
+      sendAlert: sendAlert as never,
+    });
+    return { db, result };
+  };
+
+  it("sends one email when the last attempt fails", async () => {
+    const sendAlert = vi.fn().mockResolvedValue({ sent: true });
+    await run(2, sendAlert);
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+    const mail = sendAlert.mock.calls[0]![0];
+    expect(mail.subject).toBe("A post didn't go out: Windandsea");
+    expect(mail.lines).toContain("Brand: Windandsea");
+    expect(mail.lines).toContain("Caption: hello world");
+    expect(mail.lines).toContain("Error: graph 500");
+    expect(mail.lines).toContain("It was tried 3 times and won't be retried.");
+    expect(mail.link).toBe("/calendar");
+  });
+
+  it("sends nothing when attempts are left", async () => {
+    const sendAlert = vi.fn().mockResolvedValue({ sent: true });
+    const { db } = await run(0, sendAlert);
+    expect(sendAlert).not.toHaveBeenCalled();
+    expect(db.store.get("posts")?.[0]?.status).toBe("failed");
+  });
+
+  it("a sender that rejects does not stop the post being marked failed", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sendAlert = vi.fn().mockRejectedValue(new Error("smtp down"));
+    const { db, result } = await run(2, sendAlert);
+    expect(result.failed).toBe(1);
+    expect(db.store.get("posts")?.[0]).toMatchObject({ status: "failed", publishAttempts: 3 });
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("[publish] post=p1"));
+    err.mockRestore();
+  });
+
+  it("a sender that throws synchronously does not stop it either", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sendAlert = vi.fn(() => {
+      throw new Error("boom");
+    });
+    const { db } = await run(2, sendAlert);
+    expect(db.store.get("posts")?.[0]?.status).toBe("failed");
+    err.mockRestore();
+  });
+});
+
 describe("requeueFailedPosts — exponential backoff 1m / 5m / 30m", () => {
   it("attempt 1 → requeue after 60s, not before", async () => {
     const justErrored = buildDb({
