@@ -110,7 +110,7 @@ export function planWeeks(days: readonly PlanDay[], cuts: readonly Planned[]): P
   return weeks;
 }
 
-export type ProblemCode = "no-caption" | "no-cover" | "trial-collabs" | "past" | "same-day";
+export type ProblemCode = "no-caption" | "no-cover" | "trial-collabs" | "past";
 export interface PlanProblem {
   code: ProblemCode;
   text: string;
@@ -118,17 +118,17 @@ export interface PlanProblem {
   blocker: boolean;
 }
 
-/** What is wrong with a planned post, blockers first. `all` is every planned cut (for the same-day check). */
-export function planProblems(cut: Planned, all: readonly Planned[], now: Date = new Date()): PlanProblem[] {
+/**
+ * What is wrong with a planned post, blockers first. Several feed posts on one day are fine (not a problem).
+ * `all` is every planned cut; kept for callers, unused now.
+ */
+export function planProblems(cut: Planned, _all: readonly Planned[], now: Date = new Date()): PlanProblem[] {
   const out: PlanProblem[] = [];
   const story = cut.plan.mode === "story";
   if (!story && !(cut.caption ?? "").trim()) out.push({ code: "no-caption", text: "No caption", blocker: true });
   if (!story && !isPictureCut(cut) && cut.coverAt == null && !cut.coverAssetId) out.push({ code: "no-cover", text: "Needs a cover", blocker: true });
   if (isTrialMode(cut.plan.mode) && cut.plan.collaborators.length > 0) out.push({ code: "trial-collabs", text: "Collaborators on a trial Reel", blocker: true });
   if (planInstant(cut.plan).getTime() < now.getTime() + 60_000) out.push({ code: "past", text: "Date is in the past", blocker: true });
-  if (isFeedPost(cut) && all.some((o) => o.ref !== cut.ref && o.plan.date === cut.plan.date && isFeedPost(o))) {
-    out.push({ code: "same-day", text: "Two feed posts this day", blocker: false });
-  }
   return out;
 }
 export const hasBlocker = (problems: readonly PlanProblem[]): boolean => problems.some((p) => p.blocker);
@@ -147,6 +147,12 @@ export function movePlan(plan: CutPlan, date: string, lane: Lane, picture: boole
   return { ok: true, plan: { ...plan, date, mode: "reels-only" }, droppedCollabs: false };
 }
 
+/** The default feed time for a day: 09:00 on Saturday and Sunday, 11:00 otherwise. */
+export function feedTime(date: string): string {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return day === 0 || day === 6 ? "09:00" : "11:00";
+}
+
 /** The first day from tomorrow with no feed post planned: where "Add to plan" puts a cut. */
 export function nextFreeFeedDay(cuts: readonly Planned[], today: string): string {
   const taken = new Set(cuts.filter(isFeedPost).map((c) => c.plan.date));
@@ -156,8 +162,8 @@ export function nextFreeFeedDay(cuts: readonly Planned[], today: string): string
 }
 
 /**
- * The plan a cut from the tray gets when dropped on `date` in `lane`: feed at 11:00, trial at 17:00 (the plan's usual
- * slots). A video in Feed goes to the Reels tab only until someone picks the grid; a picture piece is a grid post. In
+ * The plan a cut from the tray gets when dropped on `date` in `lane`: feed at 11:00 on weekdays and 09:00 at weekends,
+ * trial at 17:00 (the usual food and beverage posting windows). A video in Feed goes to the Reels tab only until someone picks the grid; a picture piece is a grid post. In
  * Feed it keeps the collaborators chosen in Final review; a trial takes none.
  */
 export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[] }, date: string, lane: Lane): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
@@ -168,5 +174,5 @@ export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { use
     if (picture) return { ok: false, problem: "A carousel or picture post can't be a trial Reel." };
     return { ok: true, plan: { date, time: "17:00", mode: "trial-manual", collaborators: [], ...tags } };
   }
-  return { ok: true, plan: { date, time: "11:00", mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3), ...tags } };
+  return { ok: true, plan: { date, time: feedTime(date), mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3), ...tags } };
 }

@@ -90,13 +90,9 @@ describe("planProblems", () => {
     const [t] = planned(cut("t", { mode: "trial-manual", collaborators: ["a"] }));
     expect(planProblems(t!, [t!], now).map((x) => x.code)).toEqual(["trial-collabs"]);
   });
-  it("warns, without blocking, about two feed posts on one day; a trial or Story on that day does not count", () => {
-    const all = planned(cut("g", { time: "09:00" }), cut("r", { mode: "reels-only" }), cut("t", { mode: "trial-manual", time: "17:00" }), cut("s", { mode: "story", date: "2026-12-11" }), cut("x", { date: "2026-12-11" }));
-    const of = (ref: string) => planProblems(all.find((c) => c.ref === ref)!, all, now);
-    expect(of("g")).toEqual([{ code: "same-day", text: "Two feed posts this day", blocker: false }]);
-    expect(hasBlocker(of("g"))).toBe(false);
-    expect(of("t")).toEqual([]);
-    expect(of("x")).toEqual([]);
+  it("does not flag several feed posts on one day", () => {
+    const all = planned(cut("g", { time: "09:00" }), cut("r", { mode: "reels-only" }), cut("t", { mode: "trial-manual", time: "17:00" }));
+    for (const c of all) expect(planProblems(c, all, now)).toEqual([]);
   });
 });
 
@@ -123,7 +119,10 @@ describe("nextFreeFeedDay", () => {
 
 describe("newPlan", () => {
   it("plans a tray cut for the lane it is dropped on", () => {
-    expect(newPlan({ kind: "video", collaborators: ["a"] }, "2026-12-20", "feed")).toEqual({ ok: true, plan: { date: "2026-12-20", time: "11:00", mode: "reels-only", collaborators: ["a"] } });
+    expect(newPlan({ kind: "video", collaborators: ["a"] }, "2026-12-21", "feed")).toEqual({ ok: true, plan: { date: "2026-12-21", time: "11:00", mode: "reels-only", collaborators: ["a"] } });
+    // Saturday and Sunday feed posts go out at 09:00.
+    expect(newPlan({ kind: "video" }, "2026-12-19", "feed")).toMatchObject({ ok: true, plan: { time: "09:00" } });
+    expect(newPlan({ kind: "carousel" }, "2026-12-20", "feed")).toMatchObject({ ok: true, plan: { time: "09:00" } });
     expect(newPlan({ kind: "carousel" }, "2026-12-20", "feed")).toMatchObject({ ok: true, plan: { mode: "normal", collaborators: [] } });
     expect(newPlan({ kind: "video", collaborators: ["a"] }, "2026-12-20", "trial")).toEqual({ ok: true, plan: { date: "2026-12-20", time: "17:00", mode: "trial-manual", collaborators: [] } });
     expect(newPlan({ kind: "image" }, "2026-12-20", "trial")).toMatchObject({ ok: false });

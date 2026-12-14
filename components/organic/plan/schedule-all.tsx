@@ -79,12 +79,6 @@ export function ScheduleAll({ cuts }: { cuts: Planned<ReelCutView>[] }) {
               </ul>
             </div>
           )}
-          {!run && summary.warned.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {summary.warned.length} post{summary.warned.length === 1 ? " shares" : "s share"} a day with another feed post. They go ahead.
-            </p>
-          )}
-
           {run && (
             <div className="flex flex-col gap-2" aria-live="polite">
               <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.done}>
