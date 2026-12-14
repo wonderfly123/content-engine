@@ -6,14 +6,18 @@ import { cn } from "@/lib/utils";
 import { isOptimalSlot, type OptimalSlot } from "@/lib/calendar/optimal-times";
 import { postsByDay, type PostCut } from "@/lib/calendar/post-view";
 import { OptimalTimeBadge } from "./optimal-time-badge";
-import { PostTile, type CalendarPost } from "./post-tile";
+import { plannedByDay } from "@/lib/calendar/plan-lists";
+import { PlannedTile, PostTile, type CalendarPost, type PlannedCut } from "./post-tile";
 
 interface MonthViewProps {
   date: Date;
   posts: CalendarPost[];
+  /** Cuts planned for a day but not scheduled yet: dashed tiles that open on the Plan page. */
+  planned?: PlannedCut[];
   cutOf: (postId: string) => PostCut | null;
   optimalSlots?: OptimalSlot[];
   onOpen: (post: CalendarPost) => void;
+  onOpenPlanned?: (cut: PlannedCut) => void;
   /** The day number was clicked: show that day. */
   onDay: (day: Date) => void;
 }
@@ -21,7 +25,7 @@ interface MonthViewProps {
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHOWN = 4;
 
-export function MonthView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay }: MonthViewProps) {
+export function MonthView({ date, posts, planned = [], cutOf, optimalSlots = [], onOpen, onOpenPlanned, onDay }: MonthViewProps) {
   const days = useMemo(() => {
     const start = startOfWeek(startOfMonth(date), { weekStartsOn: 0 });
     const end = endOfWeek(endOfMonth(date), { weekStartsOn: 0 });
@@ -31,6 +35,7 @@ export function MonthView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay
   }, [date]);
 
   const byDay = useMemo(() => postsByDay(posts), [posts]);
+  const plannedDays = useMemo(() => plannedByDay(planned), [planned]);
 
   return (
     <div className="rounded-lg border bg-card">
@@ -43,8 +48,10 @@ export function MonthView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay
         {days.map((d) => {
           const key = format(d, "yyyy-MM-dd");
           const dayPosts = byDay.get(key) ?? [];
+          const dayPlanned = onOpenPlanned ? plannedDays.get(key) ?? [] : [];
           const visible = dayPosts.slice(0, SHOWN);
-          const overflow = dayPosts.length - visible.length;
+          const visiblePlanned = dayPlanned.slice(0, Math.max(0, SHOWN - visible.length));
+          const overflow = dayPosts.length + dayPlanned.length - visible.length - visiblePlanned.length;
           const inMonth = isSameMonth(d, date);
           const isToday = isSameDay(d, new Date());
           const hasOptimal = optimalSlots.length > 0 && isOptimalSlot(d, optimalSlots);
@@ -70,6 +77,9 @@ export function MonthView({ date, posts, cutOf, optimalSlots = [], onOpen, onDay
               <div className="flex min-w-0 flex-col gap-0.5">
                 {visible.map((p) => (
                   <PostTile key={p.id} post={p} cut={cutOf(p.id)} onOpen={onOpen} compact />
+                ))}
+                {visiblePlanned.map((c) => (
+                  <PlannedTile key={`plan-${c.ref}`} cut={c} onOpen={onOpenPlanned!} compact />
                 ))}
                 {overflow > 0 && (
                   <button type="button" onClick={() => onDay(d)} className="self-start rounded px-1 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground">

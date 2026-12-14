@@ -42,7 +42,7 @@ export function PlanGrid({
   const openOther = (id: string) => {
     const ref = refOfPlanId(id);
     if (ref) onSelect(ref);
-    else window.open(`/instagram/scheduled?post=${id}`, "_blank", "noopener");
+    else window.open(`/calendar?post=${id}`, "_blank", "noopener");
   };
   return (
     <section className="flex flex-col gap-2" aria-label={`Grid as of ${label}`}>

@@ -18,11 +18,11 @@ describe("buildPipeline", () => {
       ["claude", 0, "/instagram/claude"],
       ["review", 2, "/instagram/cuts"],
       ["final", 2, "/instagram/final"],
-      ["scheduled", 2, "/instagram/scheduled"],
+      ["scheduled", 2, "/calendar"],
       ["published", 1, "/calendar"],
     ]);
     expect(cols[1]!.cards.every((c) => c.href === "/instagram/cuts")).toBe(true);
-    expect(cols[3]!.cards[0]!.href).toBe("/instagram/scheduled?post=q");
+    expect(cols[3]!.cards[0]!.href).toBe("/calendar?post=q");
     expect(cols[3]!.cards.find((c) => c.id === "f")!.tone).toBe("danger");
     expect(cols[4]!.cards[0]!.href).toBe("/analytics/post/d");
   });

@@ -4,6 +4,9 @@ import type { Channel, ContentFormat, PostStatus } from "@/lib/db/enums";
 import { cn } from "@/lib/utils";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { CollabIcon, PLACE_MARKS, PlaceIcon, STATUS_LABELS, StatusIcon } from "@/components/organic/place-mark";
+import { placeMark, type Planned } from "@/lib/reels/plan-layout";
+import { planInstant } from "@/lib/reels/plan";
+import type { ReelCutView } from "@/lib/reels/stores/types";
 import { postCaption, postCollaborators, postMark, postName, shortTime, statusMark, type PostCut } from "@/lib/calendar/post-view";
 
 export interface CalendarPost {
@@ -72,6 +75,37 @@ export function PostTile({
         {collabs.length > 0 && <CollabIcon className="text-muted-foreground" />}
         <StatusIcon status={status} />
         <span className="shrink-0 tabular-nums text-muted-foreground">{time}</span>
+      </button>
+    </HoverTip>
+  );
+}
+
+/** A cut in Final review with a date that is not on Instagram yet. */
+export type PlannedCut = Planned<ReelCutView>;
+
+/**
+ * A planned cut on the Month or Week view: a dashed outline, so it reads as not scheduled yet. Read-only here:
+ * clicking opens the cut on the Plan page.
+ */
+export function PlannedTile({ cut, onOpen, compact = false }: { cut: PlannedCut; onOpen: (cut: PlannedCut) => void; compact?: boolean }) {
+  const mark = placeMark(cut);
+  const time = shortTime(planInstant(cut.plan));
+  const said = [cut.title, time, PLACE_MARKS[mark].label, "Planned, not scheduled yet"].join(". ");
+  return (
+    <HoverTip content={(cut.caption ?? "").trim()} preserveLines>
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onOpen(cut); }}
+        aria-label={said}
+        className={cn(
+          "flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-sm border border-dashed border-muted-foreground/60 bg-card px-1.5 py-1 text-left text-[11px] leading-tight hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          compact && "py-0.5",
+        )}
+        data-planned-ref={cut.ref}
+      >
+        <PlaceIcon mark={mark} className="text-muted-foreground" />
+        <span className="shrink-0 tabular-nums text-muted-foreground">{time}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{cut.title}</span>
       </button>
     </HoverTip>
   );
