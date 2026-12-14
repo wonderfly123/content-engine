@@ -176,6 +176,16 @@ describe("GET /api/posts", () => {
     expect(json.data.total).toBe(105);
   });
 
+  it("accepts order=desc (the last scheduled post first) and refuses any other order", async () => {
+    selectQueue = [[{ id: POST, brandId: BRAND, scheduledFor: "2027-02-05T17:00:00Z" }], [{ n: 105 }]];
+    const ok = await listGet(makeReq(`http://localhost/api/posts?brandId=${BRAND}&status=queued&limit=1&order=desc`));
+    expect(ok.status).toBe(200);
+    const json = (await ok.json()) as { data: { posts: unknown[]; total: number } };
+    expect(json.data.total).toBe(105);
+    const bad = await listGet(makeReq(`http://localhost/api/posts?brandId=${BRAND}&order=sideways`));
+    expect(bad.status).toBe(400);
+  });
+
   it("filters by status + channel", async () => {
     nextSelectRows = [];
     const res = await listGet(
