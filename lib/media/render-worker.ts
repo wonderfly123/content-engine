@@ -13,13 +13,17 @@
  *          played from 0 over the bed
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
- *     { kind: "pictures", jobId, height, slides: [{ url, text?: { value, x, y, sizePct, widthPct, color }, crop?: { zoom, x, y }, output: { url, contentType: "image/jpeg" } }], callbackUrl }
+ *     { kind: "pictures", jobId, height, slides: [{ url, text?: { value, x, y, sizePct, widthPct, color }, crop?: { zoom, x, y }, picture?: { width, height }, output: { url, contentType: "image/jpeg" } }], callbackUrl }
  *       -> each clean slide 1080 wide by `height` (1350 for 4:5), zoomed by `crop` when it has one (zoom 1..3 on the point x, y
  *          of the picture, 0..1) and with its text burned in, laid out as the video's opening text is (centre x, y in percent of
  *          the picture), a JPEG at q 2 with no metadata (lib/reels/picture-render.ts). A slide has `text`, `crop` or both.
- *     { kind: "prepare", jobId, width: 1080, height, source: { url }, focus: { x, y }, output: { url, contentType: "image/jpeg" }, callbackUrl }
+ *          `picture` (the clean picture's size, sent with a `crop`) marks a whole picture of another shape: the crop is cut
+ *          from the whole picture (lib/reels/slide-frame.ts cropRect with the frame's shape) instead of its centre.
+ *     { kind: "prepare", jobId, width: 1080, height, source: { url }, focus: { x, y }, whole?: true, output: { url, contentType: "image/jpeg" }, callbackUrl }
  *       -> a picture the reviewer added (JPEG, PNG, HEIC or WebP) made into a clean slide: upright, filling 1080 x `height`,
- *          cropped around the focus (0 to 1), a JPEG at q 2 with no metadata (lib/reels/slide-pictures-server.ts)
+ *          cropped around the focus (0 to 1), a JPEG at q 2 with no metadata (lib/reels/slide-pictures-server.ts). With
+ *          `whole` it is kept whole, scaled to cover 1080 x `height` (no side over 4096): an older service crops anyway and
+ *          answers exactly 1080 x `height`.
  *     Builder jobs (lib/builder/cloud-jobs.ts) carry `owner` (the brand id) and no callbackUrl: nothing is called back,
  *     the result is polled with getRenderJob (GET <url>/jobs/<jobId>?owner=). A render then may also take audio.in /
  *     gainDb / fadeOut, a per-clip lut, a `bedOutput` (the cut's sound bed) and a `report` (black/freeze/loudness and
@@ -28,8 +32,9 @@
  *   later: POST callbackUrl, signed (renderSignatureValid below)
  *     { jobId, kind, ok: true, seconds, sizeBytes, width, height, computeSeconds, text?, voice?, captions?, textSizePct?, textColor?,
  *       textWidthPct?, captionsWidthPct? } | { jobId, kind, ok: false, error }
- *     pictures: { jobId, kind: "pictures", ok: true, pictures: [{ sizeBytes, width, height, cropped? }], computeSeconds } (in slide order; `cropped`
- *       true for a slide that had a `crop`: an older service drops it, so a zoomed slide without it counts as failed) | the same failure
+ *     pictures: { jobId, kind: "pictures", ok: true, pictures: [{ sizeBytes, width, height, cropped?, fitted? }], computeSeconds } (in slide order; `cropped`
+ *       true for a slide that had a `crop`, `fitted` for one that had a `picture`: an older service drops them, so a zoomed
+ *       or fitted slide without its flag counts as failed) | the same failure
  *     prepare: the same with kind "prepare" and exactly one picture
  *     `text` / `voice` / `captions` (booleans) say whether each was applied, `textSizePct` / `textColor` what the text
  *     was burned with, and `textWidthPct` / `captionsWidthPct` the line width each was wrapped to. A container older than those fields drops them and answers without them, so a render that asked
@@ -201,6 +206,8 @@ export interface PicturesJob {
     text?: { value: string; x: number; y: number; sizePct: number; widthPct: number; color: string };
     /** Zoom 1..3 on the clean picture, centred on (x, y) of it (0..1), applied before the text (lib/reels/slide-frame.ts cropRect). A slide needs `text`, `crop` or both. */
     crop?: { zoom: number; x: number; y: number };
+    /** The clean picture's size when it is not the frame's shape: the crop is cut from the whole picture. Sent with `crop`. */
+    picture?: { width: number; height: number };
     output: { url: string; contentType: "image/jpeg" };
   }>;
   callbackUrl: string;
@@ -217,6 +224,8 @@ export interface PrepareJob {
   source: { url: string };
   /** The point kept in view when it is cropped, 0 to 1 across and down. */
   focus: { x: number; y: number };
+  /** Keep the whole picture, scaled to cover the frame (an older service ignores it and crops around `focus`). */
+  whole?: true;
   output: { url: string; contentType: "image/jpeg" };
   callbackUrl: string;
 }
@@ -376,8 +385,8 @@ export const picturesCallbackSchema = z.discriminatedUnion("ok", [
     jobId: z.string().uuid(),
     kind: z.literal("pictures"),
     ok: z.literal(true),
-    // `cropped`: the picture was zoomed as asked (a service from before the zoom answers without it).
-    pictures: z.array(z.object({ sizeBytes: z.number().int().positive(), width: z.number().int().positive(), height: z.number().int().positive(), cropped: z.boolean().optional() })).min(1).max(10),
+    // `cropped`: the picture was zoomed as asked (a service from before the zoom answers without it); `fitted`: cut from the whole picture (likewise).
+    pictures: z.array(z.object({ sizeBytes: z.number().int().positive(), width: z.number().int().positive(), height: z.number().int().positive(), cropped: z.boolean().optional(), fitted: z.boolean().optional() })).min(1).max(10),
     computeSeconds: z.number().nonnegative().nullable().optional(),
   }),
   z.object({

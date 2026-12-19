@@ -25,6 +25,8 @@ import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REE
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { postedKey } from "@/lib/reels/slide-order";
+import { burnedIsStale } from "@/lib/reels/picture-render-rules";
+import { fillsFrame, postFrameOf } from "@/lib/reels/slide-frame";
 import { attachCover, coverForPost, COVER_CHANGED, type CoverForPost } from "./cover-photo";
 import { getUploadedRow, inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
@@ -188,6 +190,10 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
   if (slides.length === 0) throw new CloudScheduleError("this piece has no pictures");
   if (kind === "image" && slides.length !== 1) throw new CloudScheduleError("a single picture post needs exactly one picture");
   if (kind === "carousel" && (slides.length < 2 || slides.length > MAX_SLIDES)) throw new CloudScheduleError(`a carousel needs 2 to ${MAX_SLIDES} pictures`);
+  // A whole picture of another shape posts only as its copy cut to the post's frame (made on Accept); never the whole picture.
+  const frame = postFrameOf(cut);
+  const unfitted = (s: (typeof slides)[number]) => !fillsFrame(s, frame) && (!s.burned || burnedIsStale(s));
+  if (slides.some(unfitted)) throw new CloudScheduleError("a picture has not been fitted to the post yet. Send it back to Review and edit and accept it again");
 
   const title = `${row.job} · ${cut.title}`;
   const tag = kind === "carousel" ? "carousel" : "picture-post";
@@ -203,8 +209,9 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
         // The copy with the slide's text burned in when it has one (lib/reels/picture-render.ts).
         storageUrl: `${R2_URI_PREFIX}${postedKey(slide)}`,
         thumbnailUrl: i === 0 ? thumbUrl : null,
-        width: slide.width,
-        height: slide.height,
+        // What posts: a burned copy of a whole picture is the post's frame, not the picture's own size.
+        width: slide.burned && !fillsFrame(slide, frame) ? frame.width : slide.width,
+        height: slide.burned && !fillsFrame(slide, frame) ? frame.height : slide.height,
         durationSec: null,
         mimeType: "image/jpeg",
         source: "uploaded" as const,

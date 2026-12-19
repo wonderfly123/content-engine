@@ -100,3 +100,19 @@ describe("landPictures and failPictures", () => {
     expect(pictureRenderState(old, NOW)).toEqual({ rendering: null, renderError: PICTURES_TOO_LONG });
   });
 });
+
+describe("slidesToBurn with a whole picture of another shape", () => {
+  const wide = { file: "slide-02.jpg", key: "k/2", sizeBytes: 1, mediaId: "m2", width: 2400, height: 1350 };
+  it("a slide that is not the post frame's shape is always cut, carrying a zoom-1 move; same-shape slides are as before", () => {
+    const c = cut({ postFrame: { width: 1080, height: 1350 }, slides: [slide(1), wide, slide(3)] });
+    expect(slidesToBurn(c)).toEqual([{ file: "slide-02.jpg", fit: { width: 2400, height: 1350 } }]);
+    c.slideFrame = { "slide-02.jpg": z(1, { x: 0.7 }), "slide-03.jpg": z(1, { x: 0.2 }) };
+    expect(slidesToBurn(c)).toEqual([{ file: "slide-02.jpg", frame: z(1, { x: 0.7 }), fit: { width: 2400, height: 1350 } }]);
+  });
+  it("a burned copy cut with the same frame is not cut again; a new frame is", () => {
+    const c = cut({ postFrame: { width: 1080, height: 1350 }, slides: [slide(1), { ...wide, burned: { key: "k/2-fit", sizeBytes: 1, mediaId: null, from: "k/2" } }, slide(3)] });
+    expect(slidesToBurn(c)).toEqual([]);
+    c.slideFrame = { "slide-02.jpg": z(1, { x: 0.7 }) };
+    expect(slidesToBurn(c).map((s) => s.file)).toEqual(["slide-02.jpg"]);
+  });
+});

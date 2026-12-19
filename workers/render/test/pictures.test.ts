@@ -186,3 +186,49 @@ describe("pictures result and callback", () => {
     expect(picturesCallbackSchema.safeParse(failed).success).toBe(true);
   });
 });
+
+describe("a whole picture of another shape (`picture`)", () => {
+  const F = { width: 1080, height: 1350 };
+  const first = (raw: unknown) => ((validateJob(raw) as { job: PicturesJob }).job.slides[0]);
+  it("takes `picture` with a crop, centres a missing crop, and refuses a bad size", () => {
+    const only = first(job({ slides: [{ url: GET, crop: { zoom: 1, x: 0.7, y: 0.5 }, picture: { width: 2400, height: 1350, junk: 1 }, output: { url: PUT, contentType: "image/jpeg" } }] }));
+    expect(only).toEqual({ url: GET, crop: { zoom: 1, x: 0.7, y: 0.5 }, picture: { width: 2400, height: 1350 }, output: { url: PUT, contentType: "image/jpeg" } });
+    expect(first(job({ slides: [{ url: GET, picture: { width: 1080, height: 1440 }, output: { url: PUT, contentType: "image/jpeg" } }] })).crop).toEqual({ zoom: 1, x: 0.5, y: 0.5 });
+    expect(error(job({ slides: [slide({ picture: { width: 0, height: 1350 } })] }))).toBe('Picture 1: "picture" needs "width" and "height", whole numbers of pixels from 2 to 8192.');
+    expect(error(job({ slides: [slide({ picture: { width: 2400.5, height: 1350 } })] }))).toMatch(/"picture"/);
+  });
+  it("cuts the crop straight from the whole picture, then scales it to the frame", () => {
+    const vf = (args: string[]) => args[args.indexOf("-vf") + 1];
+    expect(vf(pictureArgs(GET, 1350, null, "/o.jpg", { zoom: 1, x: 0.5, y: 0.5 }, { width: 2400, height: 1350 }))).toBe("scale=2400:1350,crop=1080:1350:660:0,scale=1080:1350:flags=lanczos,setsar=1");
+    expect(vf(pictureArgs(GET, 1350, null, "/o.jpg", { zoom: 2, x: 0.5, y: 0.5 }, { width: 1080, height: 1440 }))).toBe("scale=1080:1440,crop=540:676:270:382,scale=1080:1350:flags=lanczos,setsar=1");
+    const layout = layoutPictureText({ value: "Hi", x: 50, y: 50 }, 1080);
+    const withText = vf(pictureArgs(GET, 1080, { layout, files: ["/t.txt"], fontFile: "/f.otf", shotStart: 0 }, "/o.jpg", { zoom: 1, x: 0.5, y: 0.5 }, { width: 1440, height: 1080 }));
+    expect(withText.startsWith("scale=1440:1080,crop=1080:1080:180:0,scale=1080:1080:flags=lanczos,setsar=1,drawtext=")).toBe(true);
+  });
+  it("same-shape slides keep exactly the old arguments", () => {
+    const vf = (args: string[]) => args[args.indexOf("-vf") + 1];
+    expect(vf(pictureArgs(GET, 1350, null, "/o.jpg", { zoom: 2, x: 0.5, y: 0.5 }))).toBe("scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,crop=540:676:270:338,scale=1080:1350:flags=lanczos,setsar=1");
+  });
+  it("agrees with the app's cropRect for a 3:4 portrait and a 16:9 landscape in a 4:5 frame, centred and moved, at every zoom", () => {
+    expect(cropRect(null, 1080, 1440, F)).toEqual({ left: 0, top: 46, w: 1080, h: 1350 });
+    expect(cropRect({ zoom: 1, x: 0.7, y: 0.5 }, 2400, 1350, F)).toEqual({ left: 1140, top: 0, w: 1080, h: 1350 });
+    for (const pic of [{ width: 1080, height: 1440 }, { width: 2400, height: 1350 }, { width: 4096, height: 1350 }, { width: 1080, height: 4096 }]) {
+      for (let zoom = 1; zoom <= 3.0001; zoom += 0.1) {
+        for (const x of [0, 0.13, 0.5, 0.77, 1]) {
+          for (const y of [0, 0.31, 0.5, 0.9, 1]) {
+            const c = { zoom: Math.round(zoom * 10) / 10, x, y };
+            expect(cropRect(c, pic.width, pic.height, F)).toEqual(appCropRect(c, pic.width, pic.height, F));
+            expect(cropRect(c, pic.width, pic.height, { width: 1080, height: 566 })).toEqual(appCropRect(c, pic.width, pic.height, { width: 1080, height: 566 }));
+          }
+        }
+      }
+    }
+  });
+  it("says `fitted` for a slide with `picture`, and the app reads it", () => {
+    const j = { jobId: "33333333-3333-4333-8333-333333333333", kind: "pictures" as const };
+    const clean = cleanResult({ ok: true, pictures: [{ sizeBytes: 5, width: 1080, height: 1350, cropped: true, fitted: true }, { sizeBytes: 6, width: 1080, height: 1350, fitted: "yes" }], computeSeconds: 1 } as never);
+    expect(clean).toEqual({ ok: true, pictures: [{ sizeBytes: 5, width: 1080, height: 1350, cropped: true, fitted: true }, { sizeBytes: 6, width: 1080, height: 1350 }], computeSeconds: 1 });
+    const parsed = picturesCallbackSchema.safeParse(JSON.parse(callbackBody(j, clean as never)));
+    expect(parsed.success && parsed.data.ok && parsed.data.pictures[0].fitted).toBe(true);
+  });
+});

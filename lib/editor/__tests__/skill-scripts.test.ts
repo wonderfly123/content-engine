@@ -109,7 +109,9 @@ describe("bundled skill scripts", () => {
     expect(carousel).toMatch(/Never send an original/);
     expect(carousel).toMatch(/A single\s+picture stays a single picture and a carousel stays a carousel/);
     expect(carousel).toMatch(/nothing is posted until they accept it, then approve and schedule it in Final review/);
-    expect(carousel).toMatch(/Nekter posts each picture exactly as you upload it, with only the text you send in `slide_text`/);
+    expect(carousel).toMatch(/Send each picture whole\. Never crop it to the post's shape/);
+    expect(carousel).toContain("crop='trunc(min(iw,4096)/2)*2':'trunc(min(ih,4096)/2)*2'");
+    expect(carousel).not.toMatch(/crop=1080:1350/);
     expect(carousel).toMatch(/Never draw words into a picture/);
     expect(carousel).not.toMatch(/Add it with ffmpeg `drawtext`/);
     expect(LOCAL_SKILL_FILES["posting.md"]).toMatch(/there is no cover and no Reel type/);

@@ -4,7 +4,9 @@
  *
  *   add      a picture from the reviewer's computer or the brand's library becomes a new slide, at the end or where it
  *            was dropped. It is made into a clean slide by the render service first (`slidePrepares`), under a free
- *            slide name that stays reserved meanwhile.
+ *            slide name that stays reserved meanwhile. The clean slide is the whole picture, scaled to cover the post's
+ *            frame; where the reviewer put it in the framing dialog becomes its first frame (zoom 1), so it can be moved later.
+ *            A render service from before whole pictures crops it to the frame instead: that slide lands with no frame.
  *   replace  the same, but the new slide takes slide `file`'s place and keeps its name, so it keeps its text block
  *            (`slideText` is keyed by name); its zoom is dropped with the old picture. Its burned copy is dropped: Accept burns the text again.
  *   remove   at once. Its text goes with it; at least one picture stays.
@@ -16,7 +18,7 @@
  */
 import { RENDER_TIMEOUT_MS } from "./cloud-clips";
 import { livePictureRender, PICTURES_RENDERING } from "./picture-render-rules";
-import { dropFrame } from "./slide-frame";
+import { coversFrame, dropFrame, frameFromFocus, parseSlideFrame, postFrameOf } from "./slide-frame";
 import { coverFromFirst, postedKey } from "./slide-order";
 import { inFirstReview } from "./stores/refusals";
 import { MAX_SLIDES, isPictureKind, kindForSlides, slideFile, type PreparingSlideView, type SlideFile, type SlidePrepare, type UploadedCut } from "./stores/types";
@@ -138,7 +140,8 @@ export type MadeSlide = Omit<SlideFile, "file" | "burned">;
  * Pure: the cut after new picture `jobId` was made. An add goes in at its place (or the end); a replacement takes its
  * slide's place and name (its text stays, its burned copy goes). The kind and cover follow. `landed` is false (and the
  * reason recorded for the view) when it can no longer be used: the slide it replaced is gone, the carousel is full, or
- * it is not the same shape as the other slides.
+ * it does not cover the post's frame. The post's frame is pinned on the cut first (a new picture of another shape must
+ * not change it). A picture larger than the frame gets the framing dialog's focus as its first frame.
  */
 export function landPrepare(input: UploadedCut, jobId: string, made: MadeSlide, now: Date): { cut: UploadedCut; landed: boolean } {
   const cut: UploadedCut = structuredClone(input);
@@ -150,8 +153,8 @@ export function landPrepare(input: UploadedCut, jobId: string, made: MadeSlide, 
     return { cut, landed: false };
   };
   const slides = cut.slides ?? [];
-  const others = item.action === "replace" ? slides.filter((s) => s.file !== item.file) : slides;
-  if (others[0] && (others[0].width !== made.width || others[0].height !== made.height)) return fail("The new picture did not come out the same shape as the others.");
+  const frame = postFrameOf(cut);
+  if (!coversFrame(made, frame)) return fail("The new picture did not come out big enough for the post.");
   const before = firstOf(cut);
   const slide: SlideFile = { file: item.file, ...made };
   if (item.action === "replace") {
@@ -167,6 +170,10 @@ export function landPrepare(input: UploadedCut, jobId: string, made: MadeSlide, 
     next.splice(Math.min(Math.max(item.at, 0), slides.length), 0, slide);
     cut.slides = next;
   }
+  cut.postFrame = frame;
+  // Exactly the frame's size: nothing to move (or an older service cropped it around the focus already).
+  const first = item.focus && (made.width !== frame.width || made.height !== frame.height) ? parseSlideFrame(frameFromFocus(item.focus, made, frame), made, frame) : null;
+  if (first) cut.slideFrame = { ...(cut.slideFrame ?? {}), [item.file]: first };
   cut.kind = kindForSlides(cut.slides.length);
   followFirst(cut, before);
   cut.lastSlidePrepare = { at: now.toISOString(), jobId, ok: true };

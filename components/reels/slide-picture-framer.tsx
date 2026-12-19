@@ -10,8 +10,9 @@ const CENTRE = { x: 0.5, y: 0.5 };
 
 /**
  * The framing step for a new picture: it is shown in the carousel's own frame, filling it as the slide will, and the
- * reviewer drags it to choose what stays in view (the centre unless moved). The arrow keys move it too. A picture the
- * browser cannot show (a HEIC outside Safari) is centred.
+ * reviewer drags it to choose what shows (the centre unless moved). The arrow keys move it too. The whole picture is
+ * kept and this becomes the slide's first frame (lib/reels/slide-pictures.ts landPrepare). A picture the browser cannot
+ * show (a HEIC outside Safari) is centred.
  */
 export function SlidePictureFramer({ item, aspect, slideNumber, onConfirm, onCancel }: {
   item: FramingItem | null;
@@ -56,7 +57,7 @@ export function SlidePictureFramer({ item, aspect, slideNumber, onConfirm, onCan
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{replacing ? `New picture for slide ${slideNumber ?? ""}`.trim() : "Add a picture"}</DialogTitle>
-          <DialogDescription>{broken ? "This picture cannot be shown here, so it will be centred." : "Drag the picture to choose what stays in the frame."}</DialogDescription>
+          <DialogDescription>{broken ? "This picture cannot be shown here, so it will be centred." : "Drag the picture to choose what shows. The whole picture is kept, so you can change this later by double-clicking it."}</DialogDescription>
         </DialogHeader>
         <div
           ref={frame}

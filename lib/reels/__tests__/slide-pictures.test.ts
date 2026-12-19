@@ -89,6 +89,17 @@ describe("landing a new picture", () => {
     expect(landPrepare(cut(), "nope", made(), now).landed).toBe(false);
   });
 
+  it("a whole picture of another shape lands with the post's frame pinned and the framer's focus as its first frame", () => {
+    const wide = landPrepare(cut({ slidePrepares: [prepare({ focus: { x: 0, y: 0.5 } })] }), "j1", made({ width: 2400, height: 1350 }), now);
+    expect(wide.landed).toBe(true);
+    expect(wide.cut.postFrame).toEqual({ width: 1080, height: 1350 });
+    expect(wide.cut.slideFrame).toEqual({ "slide-04.jpg": { zoom: 1, x: 0.225, y: 0.5 } });
+    // An old render service crops to the frame: nothing to move, so no frame is kept.
+    const old = landPrepare(cut({ slidePrepares: [prepare({ focus: { x: 0, y: 0.5 } })] }), "j1", made(), now);
+    expect(old.landed).toBe(true);
+    expect(old.cut.slideFrame?.["slide-04.jpg"]).toBeUndefined();
+  });
+
   it("a failure only takes the picture off the list and keeps the sentence", () => {
     const out = failPrepare(cut({ slidePrepares: [prepare(), prepare({ jobId: "j2", file: "slide-05.jpg" })] }), "j1", "The picture could not be added.", now);
     expect(out.slidePrepares!.map((p) => p.jobId)).toEqual(["j2"]);

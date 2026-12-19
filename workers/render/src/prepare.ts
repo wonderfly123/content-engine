@@ -5,6 +5,10 @@
  * `width` x `height` and cropped around the focus point (x, y from 0 to 1; 0.5 is the centre), and written as a JPEG at
  * quality 2 with every piece of metadata dropped, then PUT to its own presigned link. The answer has the same shape as a
  * `pictures` job's (one picture).
+ * With `whole: true` the picture is NOT cropped to the frame: it is scaled to cover `width` x `height` and kept whole
+ * (a side longer than PREPARE_MAX_SIDE is cut down to it from the centre, both sides rounded down to even), so the answer's
+ * size may be larger than `width` x `height`. A worker from before `whole` ignores it and answers exactly
+ * `width` x `height`, which is how the app tells.
  * Pure: no Cloudflare or Node imports (vitest runs it as is, the container with Node's type stripping).
  */
 import { finite, isRecord, validUrl, type ValidateOptions } from "./links.ts";
@@ -12,6 +16,8 @@ import { finite, isRecord, validUrl, type ValidateOptions } from "./links.ts";
 export const PREPARE_WIDTH = 1080;
 export const PREPARE_MIN_HEIGHT = 566;
 export const PREPARE_MAX_HEIGHT = 1350;
+/** The longest side a whole picture keeps. */
+export const PREPARE_MAX_SIDE = 4096;
 /** The largest source the container downloads (the app caps uploads at 50 MB; a library original may be a little bigger). */
 export const PREPARE_MAX_SOURCE_BYTES = 120 * 1024 * 1024;
 
@@ -25,6 +31,8 @@ export interface PrepareJob {
   source: { url: string };
   /** The point of the picture kept in view when it is cropped: 0 to 1 across and down (0.5, 0.5 is the centre). */
   focus: { x: number; y: number };
+  /** Keep the whole picture (scaled to cover the frame) instead of cropping it to the frame. */
+  whole?: true;
   /** https presigned PUT of the clean slide. */
   output: { url: string; contentType: "image/jpeg" };
   callbackUrl?: string;
@@ -44,7 +52,8 @@ export function validPrepare(raw: Record<string, unknown>, opts: ValidateOptions
   if (!isRecord(focus) || !finite(focus.x) || !finite(focus.y) || focus.x < 0 || focus.x > 1 || focus.y < 0 || focus.y > 1) return { error: '"focus" needs "x" and "y" from 0 to 1.' };
   const out = isRecord(raw.output) && raw.output.contentType === "image/jpeg" ? validUrl(raw.output.url, opts) : null;
   if (!out) return { error: '"output" needs an https "url" and "contentType" image/jpeg.' };
-  return { width: PREPARE_WIDTH, height, source: { url }, focus: { x: focus.x, y: focus.y }, output: { url: out, contentType: "image/jpeg" } };
+  if (raw.whole !== undefined && raw.whole !== true) return { error: '"whole" must be true when it is sent.' };
+  return { width: PREPARE_WIDTH, height, source: { url }, focus: { x: focus.x, y: focus.y }, ...(raw.whole === true ? { whole: true as const } : {}), output: { url: out, contentType: "image/jpeg" } };
 }
 
 export type ImageType = "jpeg" | "png" | "webp" | "heif";
@@ -127,17 +136,23 @@ export function orientationFilter(orientation: number): string | null {
 
 const fixed = (n: number): string => (Math.round(n * 10000) / 10000).toString();
 
+/** Whether a made picture is the size the job asked for: exactly the frame, or (whole) covering it with no side over PREPARE_MAX_SIDE. */
+export const preparedSizeOk = (job: Pick<PrepareJob, "width" | "height" | "whole">, width: number, height: number): boolean =>
+  job.whole ? width >= job.width && height >= job.height && Math.max(width, height) <= PREPARE_MAX_SIDE : width === job.width && height === job.height;
+
 /**
  * The clean slide from a local file the container downloaded (only the file protocol is allowed): upright (`orientation`, applied by hand, so ffmpeg's own autorotate is
- * off and nothing turns twice), scaled to fill width x height, cropped around the focus, quality 2, no metadata.
+ * off and nothing turns twice), scaled to fill width x height, cropped around the focus (or, `whole`, kept whole and cut
+ * only past PREPARE_MAX_SIDE), quality 2, no metadata.
  */
-export function prepareArgs(input: string, job: Pick<PrepareJob, "width" | "height" | "focus">, orientation: number, out: string): string[] {
+export function prepareArgs(input: string, job: Pick<PrepareJob, "width" | "height" | "focus" | "whole">, orientation: number, out: string): string[] {
   const { width: w, height: h, focus } = job;
   const turn = orientationFilter(orientation);
+  const max = PREPARE_MAX_SIDE;
   const vf = [
     ...(turn ? [turn] : []),
     `scale=${w}:${h}:force_original_aspect_ratio=increase`,
-    `crop=${w}:${h}:(iw-${w})*${fixed(focus.x)}:(ih-${h})*${fixed(focus.y)}`,
+    job.whole ? `crop='trunc(min(iw,${max})/2)*2':'trunc(min(ih,${max})/2)*2'` : `crop=${w}:${h}:(iw-${w})*${fixed(focus.x)}:(ih-${h})*${fixed(focus.y)}`,
     "setsar=1",
     "format=yuvj420p",
   ].join(",");

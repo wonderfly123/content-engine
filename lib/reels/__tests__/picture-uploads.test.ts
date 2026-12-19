@@ -144,8 +144,8 @@ describe("a carousel and a single picture post", () => {
     expect(first.uploadUrl).toMatch(new RegExp(`^https://r2\\.test/put/ws/${a.workspaceId}/reels/${started.cutRef}/v1-[0-9a-f-]{36}/slide-01\\.jpg\\?exp=3600$`));
     expect(keyOf(first.uploadUrl).split("/").slice(0, -1)).toEqual(keyOf(thumbLink.uploadUrl).split("/").slice(0, -1));
     expect(started.prepare).toHaveLength(4);
-    expect(started.prepare[1]).toBe('ffmpeg -hide_banner -loglevel error -y -i "<image-02>" -map_metadata -1 -frames:v 1 -vf "scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350" -q:v 2 -update 1 "<dir>/slide-02.jpg"');
-    expect(started.prepare[3]).toBe('ffmpeg -hide_banner -loglevel error -y -i "<image-01>" -map_metadata -1 -frames:v 1 -vf "scale=\'min(512,iw)\':-2" -q:v 4 -update 1 "<dir>/thumb.jpg"');
+    expect(started.prepare[1]).toBe('ffmpeg -hide_banner -loglevel error -y -i "<image-02>" -map_metadata -1 -frames:v 1 -vf "scale=1080:1350:force_original_aspect_ratio=increase,crop=\'trunc(min(iw,4096)/2)*2\':\'trunc(min(ih,4096)/2)*2\'" -q:v 2 -update 1 "<dir>/slide-02.jpg"');
+    expect(started.prepare[3]).toBe('ffmpeg -hide_banner -loglevel error -y -i "<image-01>" -map_metadata -1 -frames:v 1 -vf "scale=512:640:force_original_aspect_ratio=increase,crop=512:640" -q:v 4 -update 1 "<dir>/thumb.jpg"');
     expect(started.upload[3]).toBe(`curl -fsS -X PUT --upload-file "<dir>/thumb.jpg" -H "Content-Type: image/jpeg" "${thumbLink.uploadUrl}"`);
     const row = await rowOf(started.cutRef);
     expect(row).toMatchObject({ status: "pending", version: 0 });
@@ -372,9 +372,9 @@ describe("refusals at finish", () => {
     ["a slide that is not a JPEG", { "slide-02.jpg": { bytes: Buffer.alloc(3000, 9) } }, /slide-02\.jpg is not a JPEG/],
     ["a thumb that is not a JPEG", { "thumb.jpg": { bytes: Buffer.alloc(3000, 9) } }, /thumb\.jpg is not a JPEG/],
     ["a slide whose size cannot be read", { "slide-01.jpg": { bytes: jpeg(1080, 1350, { noSize: true }) } }, /size of slide-01\.jpg could not be read/],
-    ["a ratio too tall", { "slide-01.jpg": { bytes: jpeg(1080, 1920) }, "slide-02.jpg": { bytes: jpeg(1080, 1920) } }, /slide-01\.jpg is 1080 by 1920, which is outside Instagram's range/],
-    ["a ratio too wide", { "slide-01.jpg": { bytes: jpeg(2000, 1000) }, "slide-02.jpg": { bytes: jpeg(2000, 1000) } }, /slide-01\.jpg is 2000 by 1000, which is outside Instagram's range/],
-    ["slides of different sizes", { "slide-02.jpg": { bytes: jpeg(1080, 1080) } }, /slide-02\.jpg is 1080 by 1080 but slide-01\.jpg is 1080 by 1350/],
+    ["a side over 4096", { "slide-01.jpg": { bytes: jpeg(1080, 4200) }, "slide-02.jpg": { bytes: jpeg(1080, 4200) } }, /slide-01\.jpg is 1080 by 4200, which does not fit the portrait post \(1080 by 1350\)\. Each picture must be at least 1080 wide and at least 1350 tall, with no side over 4096\./],
+    ["a ratio too wide that does not cover the frame", { "slide-01.jpg": { bytes: jpeg(2000, 1000) }, "slide-02.jpg": { bytes: jpeg(2000, 1000) } }, /slide-01\.jpg is 2000 by 1000, which does not fit the portrait post/],
+    ["slides of different sizes, one too short", { "slide-02.jpg": { bytes: jpeg(1080, 1080) } }, /slide-02\.jpg is 1080 by 1080, which does not fit the portrait post/],
   ] as Array<[string, Record<string, { bytes: Buffer }>, RegExp]>)("%s", async (_label, over, message) => {
     const { started } = await begin(2, over);
     await expectNothingWritten(started.cutRef, finish(started.cutRef), message);
@@ -462,5 +462,26 @@ describe("slide text sent as settings", () => {
     expect(await db.select().from(schema.reelCuts)).toHaveLength(0);
     const tool = text(await startCarouselUpload.handler({ brand: a.slug, title: "T", slide_sizes: [1000, 1000], slide_text: [{ slide: 2, text: "Two" }] } as never, ctxOf(a)));
     expect((await rowOf(String(tool.cut_ref))).pending).toMatchObject({ slideText: { "slide-02.jpg": { text: "Two" } } });
+  });
+});
+
+describe("whole pictures", () => {
+  const sized = (sizes: Array<[number, number]>) => Object.fromEntries(sizes.map(([w, h], i) => [`slide-0${i + 1}.jpg`, { bytes: jpeg(w, h, { pad: 3000 + i }) }]));
+  it("takes slides of different sizes that each cover the portrait frame, and keeps a focus as a first frame", async () => {
+    const { finished } = await done(3, sized([[1080, 1350], [1080, 1440], [2400, 1350]]), { focus: [{ x: 0.2, y: 0.2 }, null, { x: 0.7, y: 0.9 }] });
+    const row = await rowOf(finished.cutRef);
+    expect(row.cut.postFrame).toEqual({ width: 1080, height: 1350 });
+    expect(row.cut.slides!.map((s) => [s.width, s.height])).toEqual([[1080, 1350], [1080, 1440], [2400, 1350]]);
+    // Slide 1 fills the frame (nothing to move), slide 3 has room across only.
+    expect(row.cut.slideFrame).toEqual({ "slide-03.jpg": { zoom: 1, x: 0.7, y: 0.5 } });
+  });
+  it("an older editor's same-size slides keep their shape; a shape asked for is used and its commands match", async () => {
+    const legacy = await done(2, sized([[1080, 1080], [1080, 1080]]));
+    expect((await rowOf(legacy.finished.cutRef)).cut.postFrame).toEqual({ width: 1080, height: 1080 });
+    const square = await begin(2, sized([[1440, 1080], [1080, 1080]]), { cutId: "post-sq", shape: "square" });
+    expect(square.started.prepare[0]).toContain('-vf "scale=1080:1080:force_original_aspect_ratio=increase,crop=');
+    expect(square.started.prepare[2]).toContain("scale=512:512:force_original_aspect_ratio=increase,crop=512:512");
+    await finishPictureUpload(accessOf(a), square.started.cutRef, deps, { focus: [{ x: 1, y: 0 }] });
+    expect((await rowOf(square.started.cutRef)).cut).toMatchObject({ postFrame: { width: 1080, height: 1080 }, slideFrame: { "slide-01.jpg": { zoom: 1, x: 0.625, y: 0.5 } } });
   });
 });

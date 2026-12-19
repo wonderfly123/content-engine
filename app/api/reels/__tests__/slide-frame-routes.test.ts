@@ -35,7 +35,7 @@ vi.stubGlobal("fetch", worker.fetch);
 
 import { signWorkerBody } from "@/lib/media/worker-signature";
 import { POST as renderCallback } from "@/app/api/media/render/route";
-import { PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_RENDERING } from "@/lib/reels/picture-render-rules";
+import { PICTURES_FIT_NEEDS_NEW_SERVICE, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_RENDERING } from "@/lib/reels/picture-render-rules";
 import { POST as acceptRoute } from "../accept/route";
 import { GET as mediaRoute } from "../media/route";
 import { POST as picturesRoute } from "../slide-pictures/route";
@@ -219,5 +219,36 @@ describe("Accept with a zoom on the slides", () => {
     expect(row.cut.stage).toBe("cut_review");
     expect(row.cut.slides!.every((s) => !s.burned)).toBe(true);
     expect(row.cut.lastPictureRender).toMatchObject({ ok: false, error: PICTURES_FRAME_NEEDS_NEW_SERVICE });
+  });
+});
+
+describe("a whole picture of another shape", () => {
+  const wide = { ...slide(2), width: 2400, height: 1350 };
+  beforeEach(async () => { await setCut({ postFrame: { width: 1080, height: 1350 }, slides: [slide(1), wide, slide(3)] }); });
+
+  it("a move at zoom 1 is kept on a picture with room to move, and not on one that fills the frame", async () => {
+    expect((await setFrame("slide-02.jpg", frame(1, { x: 0.1, y: 0.9 }))).status).toBe(200);
+    expect((await setFrame("slide-01.jpg", frame(1, { x: 0.1 }))).status).toBe(200);
+    expect((await rowOf()).cut.slideFrame).toEqual({ "slide-02.jpg": { zoom: 1, x: 0.225, y: 0.5 } });
+  });
+
+  it("Accept cuts it to the frame with its picture size; the copy lands only from a service that says it fitted", async () => {
+    await setFrame("slide-02.jpg", frame(1, { x: 0.7 }));
+    expect((await accept()).status).toBe(200);
+    const job = lastJob();
+    expect(job.height).toBe(1350);
+    expect(job.slides).toHaveLength(1);
+    expect(job.slides[0]).toMatchObject({ url: `https://r2.test/get/${wide.key}`, crop: { zoom: 1, x: 0.7, y: 0.5 }, picture: { width: 2400, height: 1350 } });
+    // A service from before whole pictures answers without `fitted`: nothing lands.
+    await callback({ jobId: job.jobId, kind: "pictures", ok: true, pictures: [pic({ cropped: true })], computeSeconds: 1 });
+    let row = await rowOf();
+    expect(row.cut.stage).toBe("cut_review");
+    expect(row.cut.lastPictureRender).toMatchObject({ ok: false, error: PICTURES_FIT_NEEDS_NEW_SERVICE });
+    await accept();
+    await callback({ jobId: lastJob().jobId, kind: "pictures", ok: true, pictures: [pic({ cropped: true, fitted: true })], computeSeconds: 1 });
+    row = await rowOf();
+    expect(row.cut.stage).toBe("final_review");
+    expect(await served("slide-02.jpg")).toBe(`https://r2.test/get/${row.cut.slides![1].burned!.key}`);
+    expect(await served("slide-02.jpg", true)).toBe(`https://r2.test/get/${wide.key}`);
   });
 });

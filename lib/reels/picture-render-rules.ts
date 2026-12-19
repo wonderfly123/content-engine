@@ -3,10 +3,11 @@
  * storage and render service): which slides need burning, when a render in flight counts as failed, and the cut after
  * a render lands or fails. Every burn is made from the clean picture (`slide.key`), so text and zoom never compound; the
  * copy goes on the slide as `slide.burned` with the text and frame it carries, and a slide whose text and frame are
- * unchanged keeps its copy. A slide is burned when it has text or a zoom.
+ * unchanged keeps its copy. A slide is burned when it has text, a zoom, or a clean picture that is not the post frame's
+ * shape (a whole picture: it is always cut to the frame before it is posted, even centred with no text).
  */
 import { RENDER_TIMEOUT_MS } from "./cloud-clips";
-import { isFramed, sameSlideFrame, type SlideFrame } from "./slide-frame";
+import { fillsFrame, hasFrame, isFramed, postFrameOf, sameSlideFrame, type PictureSize, type SlideFrame } from "./slide-frame";
 import { sameSlideText, type SlideTextBlock } from "./slide-text";
 import { coverFromFirst, postedKey } from "./slide-order";
 import { inFirstReview } from "./stores/refusals";
@@ -18,12 +19,14 @@ export const PICTURES_ACCEPT_IN = "Your accept is already in. The pictures move 
 export const PICTURES_TEXT_CHANGED = "The text changed meanwhile. Accept again.";
 export const PICTURES_NEED_NEW_SERVICE = "The render service needs its new version before it can put text on pictures. Remove the text to accept now, or try again later.";
 export const PICTURES_FRAME_NEEDS_NEW_SERVICE = "The render service needs its new version before it can zoom pictures. Reset the zoom to accept now, or try again later.";
+export const PICTURES_FIT_NEEDS_NEW_SERVICE = "The render service needs its new version before it can fit whole pictures to the post, so nothing was posted cropped wrong. Try again after it is updated.";
 
-/** One slide to burn: its text and/or its zoom (at least one). */
+/** One slide to burn: its text, its frame, and its clean picture's size when that is not the frame's shape (`fit`); at least one. */
 export interface BurnItem {
   file: string;
   text?: SlideTextBlock;
   frame?: SlideFrame;
+  fit?: PictureSize;
 }
 
 /** The picture render in flight that still counts (less than 30 minutes old), or null. */
@@ -47,17 +50,25 @@ export function pictureRenderState(cut: Pick<UploadedCut, "pictureRender" | "las
 
 /** The slide's text when it has words, else undefined. */
 const wordsOf = (cut: Pick<UploadedCut, "slideText">, file: string): SlideTextBlock | undefined => (cut.slideText?.[file]?.text ? cut.slideText[file] : undefined);
-/** The slide's frame when it is zoomed in, else undefined. */
-const zoomOf = (cut: Pick<UploadedCut, "slideFrame">, file: string): SlideFrame | undefined => (isFramed(cut.slideFrame?.[file]) ? cut.slideFrame![file] : undefined);
+type FrameCut = Pick<UploadedCut, "slides" | "slideFrame" | "postFrame">;
+/** The clean picture's size when it is not the post frame's shape (it must be cut to the frame before it is posted), else undefined. */
+export const fitOf = (cut: FrameCut, s: Pick<SlideFile, "width" | "height">): PictureSize | undefined =>
+  fillsFrame(s, postFrameOf(cut)) ? undefined : { width: s.width, height: s.height };
+/** The slide's frame when it is zoomed in, or moved on a picture that is not the frame's shape; else undefined. */
+const frameOf = (cut: FrameCut, s: Pick<SlideFile, "file" | "width" | "height">): SlideFrame | undefined => {
+  const f = cut.slideFrame?.[s.file];
+  return isFramed(f) || (hasFrame(f) && fitOf(cut, s)) ? f : undefined;
+};
 
-/** The slides whose text or zoom is not in a burned copy yet (new, moved, resized, recoloured, retyped, zoomed or reframed), in slide order. */
-export function slidesToBurn(cut: Pick<UploadedCut, "slides" | "slideText" | "slideFrame">): BurnItem[] {
+/** The slides whose text, frame or fit is not in a burned copy yet (new, moved, resized, recoloured, retyped, zoomed, reframed, or a whole picture never cut), in slide order. */
+export function slidesToBurn(cut: Pick<UploadedCut, "slides" | "slideText" | "slideFrame" | "postFrame">): BurnItem[] {
   const out: BurnItem[] = [];
   for (const s of cut.slides ?? []) {
     const text = wordsOf(cut, s.file);
-    const frame = zoomOf(cut, s.file);
-    if (!text && !frame) continue;
-    if (!sameSlideText(text, s.burned?.text) || !sameSlideFrame(frame, s.burned?.frame) || burnedIsStale(s)) out.push({ file: s.file, ...(text ? { text } : {}), ...(frame ? { frame } : {}) });
+    const frame = frameOf(cut, s);
+    const fit = fitOf(cut, s);
+    if (!text && !frame && !fit) continue;
+    if (!s.burned || !sameSlideText(text, s.burned.text) || !sameSlideFrame(frame, s.burned.frame) || burnedIsStale(s)) out.push({ file: s.file, ...(text ? { text } : {}), ...(frame ? { frame } : {}), ...(fit ? { fit } : {}) });
   }
   return out;
 }
@@ -67,14 +78,14 @@ export const burnedIsStale = (s: Pick<SlideFile, "key" | "burned">): boolean => 
 
 /** The same slides with the same text: what Accept read is still what the row holds. */
 export const sameBurnPlan = (a: ReadonlyArray<BurnItem>, b: ReadonlyArray<BurnItem>): boolean =>
-  a.length === b.length && a.every((x, i) => x.file === b[i].file && sameSlideText(x.text, b[i].text) && sameSlideFrame(x.frame, b[i].frame));
+  a.length === b.length && a.every((x, i) => x.file === b[i].file && sameSlideText(x.text, b[i].text) && sameSlideFrame(x.frame, b[i].frame) && x.fit?.width === b[i].fit?.width && x.fit?.height === b[i].fit?.height);
 
-/** Slides that no longer have text or a zoom, or whose copy was made from an older picture, go back to their clean picture (the cover follows the first slide). */
+/** Slides that no longer have text, a frame or a fit, or whose copy was made from an older picture, go back to their clean picture (the cover follows the first slide). */
 export function dropUnwantedBurns(cut: UploadedCut): void {
   if (!cut.slides) return;
   const firstBefore = cut.slides[0] ? postedKey(cut.slides[0]) : null;
   cut.slides = cut.slides.map((s) => {
-    if (!s.burned || ((wordsOf(cut, s.file) || zoomOf(cut, s.file)) && !burnedIsStale(s))) return s;
+    if (!s.burned || ((wordsOf(cut, s.file) || frameOf(cut, s) || fitOf(cut, s)) && !burnedIsStale(s))) return s;
     const { burned: _gone, ...clean } = s;
     return clean;
   });

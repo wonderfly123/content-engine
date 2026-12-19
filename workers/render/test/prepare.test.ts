@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { prepareCallbackSchema } from "@/lib/media/render-worker";
 import { callbackBody, validateJob, type PrepareJob } from "../src/contract.ts";
-import { exifOrientation, orientationFilter, prepareArgs, sniffImage } from "../src/prepare.ts";
+import { exifOrientation, orientationFilter, prepareArgs, preparedSizeOk, sniffImage } from "../src/prepare.ts";
 import { cleanResult } from "../src/result.ts";
 
 const GET = "https://acct.r2.cloudflarestorage.com/b/ws/reels/r/incoming-u.heic?X-Amz-Signature=abc";
@@ -100,6 +100,26 @@ describe("prepareArgs", () => {
     expect(args.join(" ")).not.toMatch(/https?:/);
     const wide = prepareArgs("in.png", { width: 1080, height: 566, focus: { x: 0.5, y: 1 / 3 } }, 1, "out.jpg");
     expect(wide[wide.indexOf("-vf") + 1]).toBe("scale=1080:566:force_original_aspect_ratio=increase,crop=1080:566:(iw-1080)*0.5:(ih-566)*0.3333,setsar=1,format=yuvj420p");
+  });
+});
+
+describe("prepare with `whole`", () => {
+  it("is kept only when true and refused when it is anything else", () => {
+    expect((validateJob(job({ whole: true })) as { job: PrepareJob }).job.whole).toBe(true);
+    expect("whole" in (validateJob(job()) as { job: PrepareJob }).job).toBe(false);
+    expect(error(job({ whole: "yes" }))).toBe('"whole" must be true when it is sent.');
+  });
+  it("keeps the whole picture, scaled to cover the frame, a side past 4096 cut from the centre (even sizes)", () => {
+    const args = prepareArgs("/tmp/j/source", { width: 1080, height: 1350, focus: { x: 0.25, y: 0.5 }, whole: true }, 6, "/tmp/j/slide.jpg");
+    expect(args[args.indexOf("-vf") + 1]).toBe("transpose=1,scale=1080:1350:force_original_aspect_ratio=increase,crop='trunc(min(iw,4096)/2)*2':'trunc(min(ih,4096)/2)*2',setsar=1,format=yuvj420p");
+    expect(args).toEqual(expect.arrayContaining(["-map_metadata", "-1", "-noautorotate"]));
+  });
+  it("checks the made size: exactly the frame, or (whole) covering it with no side over 4096", () => {
+    expect(preparedSizeOk({ width: 1080, height: 1350 }, 1080, 1350)).toBe(true);
+    expect(preparedSizeOk({ width: 1080, height: 1350 }, 1080, 1440)).toBe(false);
+    expect(preparedSizeOk({ width: 1080, height: 1350, whole: true }, 2400, 1350)).toBe(true);
+    expect(preparedSizeOk({ width: 1080, height: 1350, whole: true }, 1080, 1080)).toBe(false);
+    expect(preparedSizeOk({ width: 1080, height: 1350, whole: true }, 4098, 1350)).toBe(false);
   });
 });
 
