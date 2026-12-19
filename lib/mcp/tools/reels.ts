@@ -47,7 +47,7 @@ export const hookOf = (args: { hook?: string; hook_seconds?: number; hook_pos?: 
 });
 
 /** The caller and the brand their switch was checked against: the only brand these tools touch. */
-function access(ctx: ToolContext) {
+export function access(ctx: ToolContext) {
   if (!ctx.brand) throw new Error("A brand-scoped tool ran without a brand.");
   return { workspaceId: ctx.brand.workspaceId, brandId: ctx.brand.id, userId: ctx.user.userId };
 }
@@ -219,7 +219,8 @@ export const listCutsTool = defineTool({
     "(`captions`: on, style, and every line with asset_id, from, to in the asset's own seconds and the reviewer's current text). " +
     "A carousel or single picture post shows `slideCount` instead of `seconds` and has no trim or clips; for those make the change the note asks for and send the pictures again with start_carousel_upload, same job and cut_id. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +
-    "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted.",
+    "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted. " +
+    "A cut in Final review that has a posting plan shows it as `plan` (date, time, place, collaborators, user_tags); plans are set with set_cut_plans or fill_plan.",
   feature: "reels",
   mode: "read",
   brandScoped: true,

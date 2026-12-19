@@ -57,8 +57,8 @@ export interface PlanDay {
 }
 
 /**
- * Every day from today (or the first planned date, if earlier) to the last, plus `after` more days to drop onto. With nothing planned:
- * `emptyDays` days from tomorrow (none by default).
+ * Every day from today (or the first planned date, if earlier) to the last, plus `after` more days to drop onto, and at
+ * least `emptyDays` days in all (so with nothing planned: `emptyDays` days from today; none by default).
  */
 export function planDays(cuts: readonly Planned[], today: string, opts: { after?: number; emptyDays?: number } = {}): PlanDay[] {
   return spanDays(cuts.map((c) => c.plan.date), today, opts);
@@ -68,8 +68,9 @@ export function planDays(cuts: readonly Planned[], today: string, opts: { after?
 export function spanDays(dates: readonly string[], today: string, { after = 0, emptyDays = 0 }: { after?: number; emptyDays?: number } = {}): PlanDay[] {
   const sorted = [...dates].sort();
   if (sorted.length === 0 && emptyDays === 0) return [];
-  const first = sorted.length ? (sorted[0]! < today ? sorted[0]! : today) : addDays(today, 1);
-  const count = sorted.length ? daysBetween(first, sorted[sorted.length - 1]!) + 1 + after : emptyDays;
+  // Always from today (or earlier), and never fewer than `emptyDays`: planning the first post must not move or shrink the columns.
+  const first = sorted.length && sorted[0]! < today ? sorted[0]! : today;
+  const count = Math.max(sorted.length ? daysBetween(first, sorted[sorted.length - 1]!) + 1 + after : 0, emptyDays);
   return Array.from({ length: count }, (_, i) => {
     const date = addDays(first, i);
     const weekday = new Date(toUtc(date)).getUTCDay();
@@ -184,4 +185,24 @@ export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { use
     return { ok: true, plan: { date, time: "17:00", mode: "trial-manual", collaborators: [], ...tags } };
   }
   return { ok: true, plan: { date, time: feedTime(date), mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3), ...tags } };
+}
+
+/**
+ * The plan a cut gets when dropped on `date` in `lane`: a planned cut is moved (movePlan), a cut from the strip is newly
+ * planned (newPlan). The drop and the ghost shown while dragging both read this, so they cannot disagree.
+ */
+export function dropPlan(
+  cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[]; plan?: CutPlan },
+  date: string,
+  lane: Lane,
+): { ok: true; plan: CutPlan; droppedCollabs: boolean } | { ok: false; problem: string } {
+  if (cut.plan) return movePlan(cut.plan, date, lane, isPictureCut(cut));
+  const made = newPlan(cut, date, lane);
+  return made.ok ? { ok: true, plan: made.plan, droppedCollabs: false } : made;
+}
+
+/** Where a post at `time` lands among a cell's posts (already sorted as dayLanes sorts them: by time, then ref). */
+export function stackIndex(items: readonly { ref: string; plan: { time: string } }[], ref: string, time: string): number {
+  const i = items.findIndex((x) => (x.plan.time.localeCompare(time) || x.ref.localeCompare(ref)) > 0);
+  return i === -1 ? items.length : i;
 }

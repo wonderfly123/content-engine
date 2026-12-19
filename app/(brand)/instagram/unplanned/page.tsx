@@ -1,6 +1,6 @@
-import { UnplannedView } from "@/components/organic/plan/unplanned-view";
+import { redirect } from "next/navigation";
 
-// A static route, so it wins over /instagram/[stage] and "unplanned" is never read as a stage.
+// Kept so old links work: the cuts with no plan are now the strip on the Plan page. A static route, so "unplanned" is never read as a [stage].
 export default function UnplannedPage() {
-  return <UnplannedView />;
+  redirect("/instagram/plan");
 }
