@@ -25,6 +25,7 @@ import { effectiveStage, postStates } from "./stores/cloud";
 import type { PieceKind } from "./stores/types";
 import { isPictureKind } from "./stores/types";
 import { reviewUrl } from "./uploads";
+import { shownPlan, type ShownPlan } from "./plan-place";
 
 export type UploadedCutStatus = "waiting for review" | "changes requested" | "approved" | "scheduled" | "posted";
 
@@ -103,6 +104,8 @@ export interface ListedUploadedCut {
   opening_text?: ListedOpeningText | null;
   /** A cut uploaded with clips and captions: the lines with the reviewer's corrections. Absent otherwise. */
   captions?: ListedCaptions;
+  /** The posting plan pencilled on a cut in Final review (set with set_cut_plans or fill_plan); absent when it has none. */
+  plan?: ShownPlan;
   scheduledFor: string | null;
   createdAt: string;
   updatedAt: string;
@@ -194,6 +197,7 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       clips: r.cut.clips?.list.length ? listedClips(r.cut.clips.list) : null,
       ...(r.cut.clips?.list.length && !picture ? { opening_text: listedOpeningText(cut, palette) } : {}),
       ...(listedCaptions(cut, palette) ? { captions: listedCaptions(cut, palette) } : {}),
+      ...(stage === "final_review" && r.cut.plan ? { plan: shownPlan(r.cut.plan) } : {}),
       scheduledFor: stage === "scheduled" || stage === "posted" ? r.cut.scheduledFor ?? null : null,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString(),

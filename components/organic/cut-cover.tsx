@@ -23,34 +23,85 @@ function useNear<T extends Element>(margin = "300px"): [React.RefObject<T | null
   return [ref, near];
 }
 
+/** True when a handful of sampled pixels are all pure black, which is what drawing a frame the browser has not decoded gives. Unreadable (a tainted canvas) counts as not black. */
+function looksBlank(c: HTMLCanvasElement): boolean {
+  try {
+    const ctx = c.getContext("2d");
+    if (!ctx) return false;
+    for (const fx of [0.2, 0.5, 0.8]) {
+      for (const fy of [0.2, 0.5, 0.8]) {
+        const d = ctx.getImageData(Math.floor(c.width * fx), Math.floor(c.height * fy), 1, 1).data;
+        if (d[0] || d[1] || d[2]) return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const MAX_GRABS = 3;
+
 /**
  * One frame of a video, `at` seconds in, as a still. The video loads just enough to show that frame, the frame is drawn
  * onto a canvas, and the video is then let go. A browser keeps only so many videos open at once (Chrome about 75), and
  * a page of covers made of live <video> elements ran past that: the ones past the limit stayed blank. A still costs nothing.
+ * A background tab decodes no frames, so a draw then comes out black: nothing is taken while the page is hidden (the
+ * video waits and seeks again when it is shown), and a draw that is all black is tried again a few times before it is kept.
  */
 function VideoFrame({ src, at, className }: { src: string; at: number; className: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const [still, setStill] = useState(false);
   const [failed, setFailed] = useState(false);
   const target = useRef(Math.max(0, at));
+  const grabs = useRef(0);
+  const latched = useRef(false);
+
   const grab = (v: HTMLVideoElement) => {
     const c = canvas.current;
-    if (still || !c || !v.videoWidth) return;
+    if (latched.current || !c || !v.videoWidth) return;
+    if (document.visibilityState !== "visible") return; // taken on visibilitychange instead
+    if (v.readyState < 2) return; // seeked early: loadeddata / canplay will call again
     c.width = v.videoWidth;
     c.height = v.videoHeight;
     try {
       c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
-      setStill(true);
     } catch {
-      // Could not draw (an odd browser): the video stays and shows the frame itself.
+      return; // Could not draw (an odd browser): the video stays and shows the frame itself.
     }
+    grabs.current += 1;
+    if (grabs.current < MAX_GRABS && looksBlank(c)) {
+      // Not decoded yet: look again on the next painted frame (or shortly after, where there is no frame callback).
+      if (typeof v.requestVideoFrameCallback === "function") v.requestVideoFrameCallback(() => grab(v));
+      else window.setTimeout(() => grab(v), 150);
+      return;
+    }
+    latched.current = true;
+    setStill(true);
   };
+
+  useEffect(() => {
+    if (still) return;
+    const onVisible = () => {
+      const v = video.current;
+      if (document.visibilityState !== "visible" || !v || latched.current) return;
+      grabs.current = 0;
+      if (v.readyState >= 1) v.currentTime = target.current; // seek again so `seeked` fires with the page showing
+      window.setTimeout(() => { if (video.current && !latched.current) grab(video.current); }, 400);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [still]);
+
   if (failed) return <span className={cn("flex items-center justify-center bg-muted text-muted-foreground", className)}><Film className="h-5 w-5" aria-hidden="true" /></span>;
   return (
     <>
       <canvas ref={canvas} className={cn(className, !still && "hidden")} aria-hidden="true" />
       {!still && (
         <video
+          ref={video}
           src={src}
           muted
           playsInline
@@ -64,6 +115,7 @@ function VideoFrame({ src, at, className }: { src: string; at: number; className
           }}
           onSeeked={(e) => grab(e.currentTarget)}
           onLoadedData={(e) => { if (Math.abs(e.currentTarget.currentTime - target.current) < 0.05) grab(e.currentTarget); }}
+          onCanPlay={(e) => { if (Math.abs(e.currentTarget.currentTime - target.current) < 0.05) grab(e.currentTarget); }}
           onError={() => setFailed(true)}
         />
       )}

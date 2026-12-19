@@ -8,6 +8,7 @@ import { HoverTip } from "@/components/ui/hover-tip";
 import type { StatusMark } from "@/lib/calendar/post-view";
 import { hasBlocker, type PlaceMark, type PlanProblem } from "@/lib/reels/plan-layout";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { useDraggedRef } from "./plan-drag";
 
 export { markLabel } from "@/components/organic/place-mark";
 
@@ -25,7 +26,7 @@ export function LazyCover({ cut }: { cut: ReelCutView }) {
  * a mark when something is wrong or it failed. The hover card names it and shows the start of its caption.
  */
 export function TimelineTile({
-  cover, name, mark, time, caption, collabs = 0, status = null, problems = [], selected, draggable = false, onSelect, onDragStart, onDragEnd,
+  cover, name, mark, time, caption, collabs = 0, status = null, problems = [], selected, draggable = false, dimmed = false, onSelect, onDragStart, onDragEnd,
 }: {
   cover: React.ReactNode;
   name: string;
@@ -37,6 +38,8 @@ export function TimelineTile({
   problems?: PlanProblem[];
   selected: boolean;
   draggable?: boolean;
+  /** Being dragged: drawn faint while its ghost shows where it will land. */
+  dimmed?: boolean;
   onSelect: () => void;
   onDragStart?: (e: React.DragEvent) => void;
   onDragEnd?: () => void;
@@ -84,6 +87,7 @@ export function TimelineTile({
           "relative block aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-md bg-muted",
           LIFT,
           draggable && "active:cursor-grabbing",
+          dimmed && "opacity-40",
           selected && "shadow-[0_0_0_2px_rgb(249_115_22)]",
           status === "failed" && "ring-2 ring-inset ring-destructive",
         )}
@@ -125,6 +129,7 @@ export function PlanTile({
   onDragStart: (e: React.DragEvent) => void;
   onDragEnd: () => void;
 }) {
+  const dragged = useDraggedRef();
   return (
     <TimelineTile
       cover={<CutCover cut={cut} />}
@@ -136,6 +141,7 @@ export function PlanTile({
       problems={problems}
       selected={selected}
       draggable={draggable}
+      dimmed={dragged === cut.ref}
       onSelect={onSelect}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}

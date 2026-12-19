@@ -34,7 +34,16 @@ export function DayTimeline<T>({
   keyOf: (item: T) => string;
   renderTile: (item: T, drag: TileDrag | null) => React.ReactNode;
   /** The drag's data type and what a drop does; left out, the timeline is read-only. */
-  drop?: { type: string; onDrop: (key: string, date: string, lane: Lane) => void };
+  drop?: {
+    type: string;
+    onDrop: (key: string, date: string, lane: Lane) => void;
+    /** Extra work when a tile starts to be dragged (for example a smaller drag image). */
+    onDragStart?: (key: string, e: React.DragEvent) => void;
+    /** Called when a drag ends or lands. */
+    onDragEnd?: () => void;
+    /** A preview of the dropped post in the cell it would land in: the node and its place among `items` (null: none). */
+    renderGhost?: (date: string, lane: Lane, items: T[]) => { node: React.ReactNode; index: number } | null;
+  };
   label?: string;
 }) {
   const [over, setOver] = useState<string | null>(null);
@@ -44,8 +53,8 @@ export function DayTimeline<T>({
   const sticky = "sticky left-0 z-20 bg-background";
   const dragOf = (item: T): TileDrag | null => drop
     ? {
-      onDragStart: (e) => { e.dataTransfer.setData(drop.type, keyOf(item)); e.dataTransfer.effectAllowed = "move"; setDragging(true); },
-      onDragEnd: () => { setDragging(false); setOver(null); },
+      onDragStart: (e) => { e.dataTransfer.setData(drop.type, keyOf(item)); e.dataTransfer.effectAllowed = "move"; drop.onDragStart?.(keyOf(item), e); setDragging(true); },
+      onDragEnd: () => { setDragging(false); setOver(null); drop.onDragEnd?.(); },
     }
     : null;
 
@@ -71,6 +80,9 @@ export function DayTimeline<T>({
             {days.map((d, i) => {
               const id = `${d.date}:${lane}`;
               const items = lanes.get(d.date)?.[lane] ?? [];
+              const ghost = over === id ? drop?.renderGhost?.(d.date, lane, items) ?? null : null;
+              const children = items.map((item) => <Fragment key={keyOf(item)}>{renderTile(item, dragOf(item))}</Fragment>);
+              if (ghost) children.splice(ghost.index, 0, <div key="ghost" className="pointer-events-none">{ghost.node}</div>);
               return (
                 <div
                   key={id}
@@ -80,19 +92,20 @@ export function DayTimeline<T>({
                     d.weekend && "bg-muted/50",
                     d.today && "bg-orange-50 dark:bg-orange-950/40",
                     dragging && "transition-colors motion-reduce:transition-none",
-                    over === id && "bg-orange-100 ring-2 ring-inset ring-orange-400 dark:bg-orange-900/50",
+                    over === id && "bg-orange-100/70 dark:bg-orange-900/40",
                   )}
                   onDragOver={drop ? (e) => { if (!e.dataTransfer.types.includes(drop.type)) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== id) setOver(id); } : undefined}
-                  onDragLeave={drop ? () => setOver((o) => (o === id ? null : o)) : undefined}
+                  onDragLeave={drop ? (e) => { if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return; setOver((o) => (o === id ? null : o)); } : undefined}
                   onDrop={drop ? (e) => {
                     e.preventDefault();
                     setOver(null);
                     setDragging(false);
+                    drop.onDragEnd?.();
                     const key = e.dataTransfer.getData(drop.type);
                     if (key) drop.onDrop(key, d.date, lane);
                   } : undefined}
                 >
-                  {items.map((item) => <Fragment key={keyOf(item)}>{renderTile(item, dragOf(item))}</Fragment>)}
+                  {children}
                 </div>
               );
             })}

@@ -88,6 +88,10 @@ person using it. They may change it to fit how they work, and the way to do that
 - Never post, schedule or approve anything. Never touch the originals.
 - A cut or a carousel is not finished until it is uploaded. Upload every finished piece and every revision for
   review without being asked, and give the person the `review_url`. Skip the upload only if the person says to keep it on this computer.
+- Files: write only in the job folder, `~/nekter-jobs/_learned/` and (setup's tools) `~/.cache/nekter/`. Scratch
+  files go in the job's `work/`, never the home folder, Desktop, Downloads, `/tmp` or the folder Claude started in.
+  Skill files change only under "Make it yours". Before creating, changing, moving or renaming a file anywhere
+  else, say which file and why, and wait for a yes. Remove or tidy files only by `cleanup.md`.
 - Ask before installing software. Never put the person's footage anywhere except the connector's upload links.
 - The media drive is read only: never write, move or delete on it, never browse it for footage, never copy files
   off it, and never touch its key (`media-drive.md`). Invent no facts in hooks, slide text or captions: only the

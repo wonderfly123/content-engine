@@ -13,14 +13,16 @@ import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey 
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
 import {
-  dayLanes, isPictureCut, localDay, movePlan, newPlan, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
+  dayLanes, dropPlan, localDay, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
 } from "@/lib/reels/plan-layout";
 import { FinalReviewTabs } from "../final-review-tabs";
+import { ClaudePlanPrompt } from "./claude-plan-prompt";
 import { PlanGrid } from "./plan-grid";
 import { PlanPanel } from "./plan-panel";
+import { PlanTray } from "./plan-tray";
 import { PlanTimeline } from "./plan-timeline";
 import { ScheduleAll } from "./schedule-all";
-import { useSetPlan } from "./use-plan";
+import { useAddToPlan, useSetPlan } from "./use-plan";
 
 /** Days after the last planned one, to drag a post onto; and the days shown when nothing is planned yet. */
 const ROOM_AFTER = 7;
@@ -28,7 +30,7 @@ const EMPTY_DAYS = 21;
 
 /**
  * The Plan page: many cuts from Final review laid out on dates before anything is scheduled. The timeline is the main
- * picture; under it the grid as of a chosen day and the selected post. Cuts with no plan yet are on the Not planned tab.
+ * picture; under it the grid as of a chosen day and the selected post. Cuts with no plan yet are the strip above the timeline.
  * Schedule all puts the plan on the calendar.
  */
 export function PlanView() {
@@ -46,6 +48,7 @@ export function PlanView() {
   const postsQ = useQuery({ queryKey: postsKey(brandId), queryFn: () => fetchPosts(brandId!), enabled: Boolean(brandId), refetchInterval: 60_000 });
   const gridQ = useQuery(gridQueryOptions(brandId));
   const setPlan = useSetPlan(brand?.slug);
+  const addToPlan = useAddToPlan(brand?.slug);
 
   const today = localDay();
   const cuts = useMemo(() => cutsQ.data ?? [], [cutsQ.data]);
@@ -68,10 +71,11 @@ export function PlanView() {
   }, [router, pathname, search, planned]);
 
   const save = (ref: string, plan: CutPlan | null) => setPlan.mutate({ ref, plan });
+  const removeFromPlan = (ref: string) => { save(ref, null); if (ref === selectedRef) select(null); };
   const drop = (ref: string, date: string, lane: Lane) => {
     const cut = cuts.find((c) => c.ref === ref);
     if (!cut) return;
-    const moved = cut.plan ? movePlan(cut.plan, date, lane, isPictureCut(cut)) : newPlan(cut, date, lane);
+    const moved = dropPlan(cut, date, lane);
     if (!moved.ok) { toast.error(moved.problem); return; }
     if ("droppedCollabs" in moved && moved.droppedCollabs) toast("Collaborators taken off: a trial Reel can't have them.");
     save(ref, moved.plan);
@@ -88,9 +92,10 @@ export function PlanView() {
         <div>
           <Link href="/organic" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Organic social</Link>
           <h1 className="text-2xl font-semibold">Final review</h1>
-          <FinalReviewTabs active="plan" unplannedCount={tray.length} />
+          <FinalReviewTabs active="plan" />
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {canEdit && <ClaudePlanPrompt brandName={brand?.name ?? "this brand"} />}
           {planned.length + tray.length > 0 && (
             <p className="text-sm text-muted-foreground">
               <span className="font-medium tabular-nums text-foreground">{planned.length}</span> of{" "}
@@ -109,13 +114,17 @@ export function PlanView() {
         <>
           {planned.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              Nothing is planned for {brand?.name ?? "this brand"} yet. Add cuts from the <Link href="/instagram/unplanned" className="underline underline-offset-2">Not planned</Link> tab.
+              {tray.length > 0
+                ? `Nothing is planned for ${brand?.name ?? "this brand"} yet. Drag a cut from the strip onto a day, or press Plan all.`
+                : `There are no cuts in Final review for ${brand?.name ?? "this brand"} yet.`}
             </p>
           )}
+          <PlanTray cuts={tray} planned={planned} canEdit={canEdit} onAdd={(c) => addToPlan(c, planned)} onRemove={removeFromPlan} />
           <PlanTimeline
             days={days}
             weeks={planWeeks(days, planned)}
             lanes={dayLanes(planned)}
+            cuts={cuts}
             problemsOf={(ref) => problems.get(ref) ?? []}
             selectedRef={selectedRef}
             canEdit={canEdit}
@@ -146,7 +155,7 @@ export function PlanView() {
                 canEdit={canEdit}
                 canApprove={canApprove}
                 onSave={(plan) => save(selected.ref, plan)}
-                onRemove={() => { save(selected.ref, null); select(null); }}
+                onRemove={() => removeFromPlan(selected.ref)}
               />
             ) : (
               <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">

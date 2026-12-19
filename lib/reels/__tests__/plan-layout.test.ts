@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CutPlan } from "../plan";
 import {
-  addDays, newPlan, dayLanes, hasBlocker, movePlan, nextFreeFeedDay, placeMark, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Planned, type PlanCut,
+  addDays, dropPlan, newPlan, stackIndex, dayLanes, hasBlocker, movePlan, nextFreeFeedDay, placeMark, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Planned, type PlanCut,
 } from "../plan-layout";
 
 const plan = (over: Partial<CutPlan> = {}): CutPlan => ({ date: "2026-12-10", time: "11:00", mode: "normal", collaborators: [], ...over });
@@ -31,9 +31,14 @@ describe("planDays", () => {
     expect(days.map((d) => d.date)).toEqual(["2026-12-11", "2026-12-12"]);
     expect(days[0]?.today).toBe(true);
   });
-  it("adds room after the last day, and shows days from tomorrow when nothing is planned", () => {
+  it("adds room after the last day, and shows days from today when nothing is planned", () => {
     expect(planDays(planned(cut("a", { date: "2026-12-11" })), "2026-12-09", { after: 2 }).map((d) => d.date)).toEqual(["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
-    expect(planDays([], "2026-12-09", { emptyDays: 3 }).map((d) => d.date)).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
+    expect(planDays([], "2026-12-09", { emptyDays: 3 }).map((d) => d.date)).toEqual(["2026-12-09", "2026-12-10", "2026-12-11"]);
+  });
+  it("keeps the same first day and at least as many days once the first post is planned", () => {
+    const empty = planDays([], "2026-12-09", { after: 2, emptyDays: 6 });
+    const one = planDays(planned(cut("a", { date: "2026-12-10" })), "2026-12-09", { after: 2, emptyDays: 6 });
+    expect(one.map((d) => d.date)).toEqual(empty.map((d) => d.date));
   });
   it("crosses a month and a year", () => {
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
@@ -126,5 +131,21 @@ describe("newPlan", () => {
     expect(newPlan({ kind: "carousel" }, "2026-12-20", "feed")).toMatchObject({ ok: true, plan: { mode: "normal", collaborators: [] } });
     expect(newPlan({ kind: "video", collaborators: ["a"] }, "2026-12-20", "trial")).toEqual({ ok: true, plan: { date: "2026-12-20", time: "17:00", mode: "trial-manual", collaborators: [] } });
     expect(newPlan({ kind: "image" }, "2026-12-20", "trial")).toMatchObject({ ok: false });
+  });
+});
+
+describe("dropPlan / stackIndex", () => {
+  it("plans a strip cut like newPlan and moves a planned cut like movePlan", () => {
+    expect(dropPlan({ kind: "video" }, "2026-12-21", "feed")).toMatchObject({ ok: true, plan: { time: "11:00", date: "2026-12-21" } });
+    expect(dropPlan({ kind: "video", plan: plan({ time: "13:30" }) }, "2026-12-21", "feed")).toMatchObject({ ok: true, plan: { time: "13:30", date: "2026-12-21" } });
+    expect(dropPlan({ kind: "image" }, "2026-12-21", "trial")).toMatchObject({ ok: false });
+  });
+  it("puts a post among a cell's posts by time, then ref", () => {
+    const items = [{ ref: "a", plan: { time: "09:00" } }, { ref: "c", plan: { time: "11:00" } }, { ref: "e", plan: { time: "17:00" } }];
+    expect(stackIndex(items, "x", "08:00")).toBe(0);
+    expect(stackIndex(items, "x", "11:00")).toBe(2);
+    expect(stackIndex(items, "b", "11:00")).toBe(1);
+    expect(stackIndex(items, "x", "18:00")).toBe(3);
+    expect(stackIndex([], "x", "11:00")).toBe(0);
   });
 });

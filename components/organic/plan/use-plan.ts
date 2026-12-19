@@ -39,7 +39,7 @@ export function useSetPlan(slug: string | undefined) {
 }
 
 /**
- * "Add to plan" for one cut: puts it on the next feed day nobody has taken yet. Shared by the Not planned page; a
+ * "Add to plan" for one cut: puts it on the next feed day nobody has taken yet. Used by the strip on the Plan page; a
  * refusal (for example a cut that cannot be planned) shows the reason instead.
  */
 export function useAddToPlan(slug: string | undefined) {
