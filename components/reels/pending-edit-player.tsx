@@ -73,7 +73,7 @@ export function PendingEditPlayer({ cut, hook, muted = false }: Props) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative w-full" style={{ containerType: "inline-size" }}>
+      <div className="relative mx-auto w-full max-w-[calc(70dvh*9/16)]" style={{ containerType: "inline-size" }}>
         <div className="relative aspect-[9/16] w-full cursor-pointer overflow-hidden rounded-md bg-black" onClick={player.toggle} role="presentation">
           <video ref={player.videoA} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover" />
           <video ref={player.videoB} muted playsInline preload="auto" className="absolute inset-0 h-full w-full object-cover opacity-0" />

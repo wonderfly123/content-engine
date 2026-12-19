@@ -49,7 +49,7 @@ export function Split({ video, children, footer }: { video: React.ReactNode; chi
 /** `children` are drawn over the video (the opening text), scaled with the frame via container query units. */
 export function Player({ cut, file, videoRef, children }: { cut: ReelCutView; file: string; videoRef?: React.RefObject<HTMLVideoElement | null>; children?: React.ReactNode }) {
   return (
-    <div className="relative w-full" style={{ containerType: "inline-size" }}>
+    <div className="relative mx-auto w-full max-w-[calc(70dvh*9/16)]" style={{ containerType: "inline-size" }}>
       <video
         ref={videoRef}
         src={mediaUrl(cut, file)}
