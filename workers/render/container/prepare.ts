@@ -1,12 +1,12 @@
 /**
  * The `prepare` job in the container: one picture downloaded from its link, checked to be a JPEG, PNG, HEIC/HEIF or
  * WebP by its first bytes, a HEIC decoded upright with heif-convert, then turned upright, scaled, cropped around the
- * focus and written without metadata by ffmpeg (src/prepare.ts), checked for its size and PUT to its output link.
+ * focus (or kept whole) and written without metadata by ffmpeg (src/prepare.ts), checked for its size and PUT to its output link.
  * Errors that come back never include a link.
  */
 import { open, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { exifOrientation, heifConvertArgs, prepareArgs, sniffImage, PREPARE_MAX_SOURCE_BYTES, type PrepareJob } from "../src/prepare.ts";
+import { exifOrientation, heifConvertArgs, prepareArgs, preparedSizeOk, sniffImage, PREPARE_MAX_SOURCE_BYTES, type PrepareJob } from "../src/prepare.ts";
 import { pictureCheckArgs } from "../src/pictures.ts";
 import type { PicturesResult } from "../src/pictures.ts";
 import { JobError, run } from "./exec.ts";
@@ -83,7 +83,7 @@ export async function prepare(job: PrepareJob, ctx: Ctx): Promise<Omit<PicturesR
   const probed = JSON.parse((await ffprobe(ctx, pictureCheckArgs(file))).stdout) as { streams?: Array<{ width?: number; height?: number }> };
   const width = Number(probed.streams?.[0]?.width);
   const height = Number(probed.streams?.[0]?.height);
-  if (width !== job.width || height !== job.height) throw new JobError(`The picture came out ${width}x${height} instead of ${job.width}x${job.height}.`);
+  if (!preparedSizeOk(job, width, height)) throw new JobError(`The picture came out ${width}x${height} instead of ${job.whole ? "covering " : ""}${job.width}x${job.height}.`);
   await putFile(ctx, job.output.url, file, job.output.contentType);
   return { ok: true, pictures: [{ sizeBytes: (await stat(file)).size, width, height }] };
 }

@@ -23,7 +23,7 @@ import type { StoredCutMusic } from "@/lib/editor/manifest";
 import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions";
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
-import type { SlideFrame } from "@/lib/reels/slide-frame"; import type { SlideTextBlock } from "@/lib/reels/slide-text";
+import type { PictureSize, PostShape, SlideFrame } from "@/lib/reels/slide-frame"; import type { SlideTextBlock } from "@/lib/reels/slide-text";
 import type { CutPlan } from "@/lib/reels/plan";
 
 /** What a request about a cut names: its row id. */
@@ -40,10 +40,7 @@ export interface CutScope {
 export const MEDIA_FILES = ["preview", "final"] as const;
 export type MediaFile = (typeof MEDIA_FILES)[number];
 
-/**
- * The sound a cloud-clips cut's live preview plays under its shots, read through the media route: `audio` is what a
- * render lays under the shots (the bed, else the uploaded video's audio), `voice` the voice-over in it.
- */
+/** The sound a cloud-clips cut's live preview plays under its shots (media route): `audio` the bed, else the video's audio; `voice` the voice-over in it. */
 export const PLAYBACK_AUDIO = ["audio", "voice"] as const;
 export type PlaybackAudio = (typeof PLAYBACK_AUDIO)[number];
 
@@ -118,6 +115,8 @@ export interface SlidePrepare {
   uploadKey?: string;
   /** The library asset the picture came from. */
   assetId?: string;
+  /** Where the framing dialog put the picture (0 to 1 of its overflow): the slide's first frame when it is kept whole. */
+  focus?: { x: number; y: number };
 }
 
 /** A new picture on its way, as the browser sees it: no keys. */
@@ -134,8 +133,8 @@ export interface PictureRender {
   jobId: string;
   requestedAt: string;
   by: string;
-  /** The slides being burned: each one's file name, where its copy goes (never leaves the server), its text and its frame (at least one). */
-  slides: Array<{ file: string; key: string; text?: SlideTextBlock; frame?: SlideFrame }>;
+  /** The slides being burned: file name, where its copy goes (never leaves the server), its text and frame; `fitted` when cut from a whole picture of another shape. */
+  slides: Array<{ file: string; key: string; text?: SlideTextBlock; frame?: SlideFrame; fitted?: true }>;
 }
 
 /** A local file as it was when last uploaded to R2: a sync compares these to see whether the file changed. */
@@ -159,10 +158,7 @@ export interface LocalFiles {
   uploaded?: { preview?: FileStamp; final?: FileStamp };
 }
 
-/**
- * Set when a new local preview or final could not be uploaded to R2: the local change stands, the row keeps
- * the older cloud file, and `reel:sync push` (or the next local change) retries.
- */
+/** Set when a new local preview or final could not be uploaded to R2: the local change stands, the row keeps the older cloud file, and `reel:sync push` retries. */
 export interface CloudStale {
   preview?: boolean;
   final?: boolean;
@@ -248,10 +244,7 @@ export interface CloudRender {
   accept?: true;
 }
 
-/**
- * An Accept made while a clip edit was rendering, whose choices that render does not carry (lib/reels/accept-queue.ts).
- * When the render `afterJob` lands, the accept render starts with these (lib/reels/cloud-accept-queue.ts).
- */
+/** An Accept made while a clip edit was rendering, whose choices that render does not carry (lib/reels/accept-queue.ts); started when `afterJob` lands. */
 export interface QueuedAccept {
   /** The clip edit render it waits for. */
   afterJob: string;
@@ -329,8 +322,10 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   captions?: CutCaptions;
   /** A picture piece's text, at most one block per slide, keyed by the slide's file name (lib/reels/slide-text.ts). */
   slideText?: Record<string, SlideTextBlock>;
-  /** A picture piece's zoom and place per slide file name, only for slides zoomed in (lib/reels/slide-frame.ts). */
+  /** A picture piece's zoom and place per slide file name, only for slides framed (lib/reels/slide-frame.ts). */
   slideFrame?: Record<string, SlideFrame>;
+  /** A picture piece's post frame (1080 x 566..1350). Absent on older rows: worked out from slide 1 (slide-frame.ts postFrameOf). */
+  postFrame?: PictureSize;
   /** A render putting that text on the pictures, in flight, or null. One older than 30 minutes counts as failed. */
   pictureRender?: PictureRender | null;
   /** How the last picture render ended. */
@@ -341,10 +336,7 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   slidePrepares?: SlidePrepare[];
   /** How the last new picture ended: the view shows a failure's sentence. */
   lastSlidePrepare?: { at: string; jobId: string; ok: boolean; error?: string };
-  /**
-   * The posting plan pencilled on a cut in Final review (the Plan page, set_plan): date, time, where it goes and
-   * collaborators. Not a schedule: "Schedule all" turns it into a post, and scheduling drops it. The view carries it as is.
-   */
+  /** The posting plan pencilled on a cut in Final review (Plan page, set_plan): not a schedule; "Schedule all" turns it into a post. The view carries it as is. */
   plan?: CutPlan;
   /**
    * A video's cover photo: a library photo (an image asset of the cut's brand) used as the Reel's cover instead of the
@@ -386,7 +378,7 @@ export interface PendingEdit {
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "slideFrame" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare"> {
+export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "slideFrame" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare" | "postFrame"> {
   /** The cut's captions, or null when it has none. */
   captions: CaptionsView | null;
   /** video, carousel or image. */
@@ -395,10 +387,13 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   slides: string[];
   /** A picture piece's text per slide file name (empty for a video, and for a piece with its text burned in on upload). */
   slideText: Record<string, SlideTextBlock>;
-  /** A picture piece's zoom and place per slide file name (empty for a video; only slides zoomed in). */
+  /** A picture piece's zoom and place per slide file name (empty for a video; only slides framed). */
   slideFrame: Record<string, SlideFrame>;
-  /** The pictures' size in pixels (all slides are the same size), or null for a video. */
+  /** The post's frame in pixels (1080 x 566..1350), or null for a video. */
   slideSize: { width: number; height: number } | null;
+  /** Each slide's clean picture size, and the slides shown and posted as a burned copy (which fills the frame). */
+  pictureSizes?: Record<string, PictureSize>;
+  burnedSlides?: string[];
   /** A short stamp per slide file that changes when its picture does, so the browser loads a replaced picture again. */
   slideStamps?: Record<string, string>;
   /** New pictures on their way into the piece (added or replacing a slide). */
@@ -429,10 +424,7 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   textBurned: boolean;
   /** Since when a saved edit has been rendering (ISO time), or null. */
   rendering: string | null;
-  /**
-   * Accepted and being finished in the background: the render in flight was accepted, or an accept is queued on it
-   * (lib/reels/accept-queue.ts). It shows in Final review, and cannot be opened there until the video lands.
-   */
+  /** Accepted and being finished in the background (render in flight accepted, or an accept queued on it): shows in Final review, not openable until the video lands. */
   finishing: boolean;
   /** While `rendering`: the shots being rendered, played live from the library footage; otherwise null. */
   pendingClips: PendingClip[] | null;
@@ -482,6 +474,9 @@ export interface PendingUpload {
   hookOptions?: string[];
   /** A picture upload's text per slide file name (start_carousel_upload `slide_text`); finish makes it the cut's `slideText`. */
   slideText?: Record<string, SlideTextBlock>;
+  /** A picture upload's post shape and each slide's point to keep in view (start_carousel_upload `shape`, `focus`). */
+  postShape?: PostShape;
+  slideFocus?: Array<{ x: number; y: number } | null>;
   /** The sound bed declared at start, uploaded next to the video; checked and kept (with a clip list) at finish. */
   bed?: CutBed;
   /** The opening text suggested at start; finish keeps it (with a clip list) as the reviewer's starting choice. */

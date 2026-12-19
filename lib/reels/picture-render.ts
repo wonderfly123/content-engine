@@ -23,10 +23,11 @@ import { buildReelSlideKey } from "@/lib/storage/keys";
 import { headObject, presignGet, presignPut } from "@/lib/storage/r2";
 import {
   clearPictureTimeout, clearReviewState, dropUnwantedBurns, failPictures, landPictures, livePictureRender, sameBurnPlan, slidesToBurn,
-  PICTURES_ACCEPT_IN, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_NEED_NEW_SERVICE, PICTURES_TEXT_CHANGED, type BurnItem,
+  PICTURES_ACCEPT_IN, PICTURES_FIT_NEEDS_NEW_SERVICE, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_NEED_NEW_SERVICE, PICTURES_TEXT_CHANGED, type BurnItem,
 } from "./picture-render-rules";
+import { postFrameOf } from "./slide-frame";
 import { livePrepares, PICTURES_ADDING } from "./slide-pictures";
-import { pictureFrameHeight, type SlideTextBlock } from "./slide-text";
+import type { SlideTextBlock } from "./slide-text";
 import { updateUploadedCut, type ReelCutRow } from "./stores/cloud";
 import { inFirstReview } from "./stores/refusals";
 import { isPictureKind, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
@@ -44,6 +45,16 @@ function refuseAccept(c: UploadedCut, now: Date): void {
 
 /** The job's text: the colour name becomes its hex here, on the server. */
 export const jobSlideText = (t: SlideTextBlock, brand?: string | null) => ({ value: t.text, x: t.x, y: t.y, sizePct: t.size, widthPct: t.width, color: colorHex(t.color, textPalette(brand)) });
+
+/**
+ * How a slide is framed in the job: `crop` only for a zoomed slide of the frame's shape (exactly as before, so an older
+ * service still takes it); a whole picture of another shape always sends `crop` (centred at zoom 1 when it has no frame)
+ * and `picture`, its clean size, so the crop is cut from the whole picture.
+ */
+export function jobSlideFrame(b: Pick<BurnItem, "frame" | "fit">): { crop?: { zoom: number; x: number; y: number }; picture?: { width: number; height: number } } {
+  if (b.fit) return { crop: { zoom: b.frame?.zoom ?? 1, x: b.frame?.x ?? 0.5, y: b.frame?.y ?? 0.5 }, picture: { width: b.fit.width, height: b.fit.height } };
+  return b.frame ? { crop: { zoom: b.frame.zoom, x: b.frame.x, y: b.frame.y } } : {};
+}
 
 /** Accept for a picture piece (extras were already refused). */
 export async function acceptPictures(scope: CutScope, ref: string, row: ReelCutRow, ctx: { by: string; origin?: string | null }, admin: boolean): Promise<ReelCutView> {
@@ -78,9 +89,9 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
   const job: PicturesJob = {
     kind: "pictures",
     jobId,
-    height: pictureFrameHeight(row.cut.slides?.[0]),
-    // `crop` is sent only for a zoomed slide, `text` only for one with words: a slide needs at least one.
-    slides: slides.map((s) => ({ url: presignGet(s.clean, RENDER_LINK_SECONDS), ...(s.text ? { text: jobSlideText(s.text, scope.slug) } : {}), ...(s.frame ? { crop: { zoom: s.frame.zoom, x: s.frame.x, y: s.frame.y } } : {}), output: { url: presignPut(s.key, RENDER_LINK_SECONDS), contentType: "image/jpeg" } })),
+    height: postFrameOf(row.cut).height,
+    // `crop` is sent only for a zoomed or fitted slide, `text` only for one with words: a slide needs at least one.
+    slides: slides.map((s) => ({ url: presignGet(s.clean, RENDER_LINK_SECONDS), ...(s.text ? { text: jobSlideText(s.text, scope.slug) } : {}), ...jobSlideFrame(s), output: { url: presignPut(s.key, RENDER_LINK_SECONDS), contentType: "image/jpeg" } })),
     callbackUrl,
   };
 
@@ -89,10 +100,10 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
     clearPictureTimeout(c, at);
     refuseAccept(c, at);
     if (!sameBurnPlan(slidesToBurn(c), burn)) throw new Error(PICTURES_TEXT_CHANGED);
-    if (slides.some((s) => c.slides?.find((x) => x.file === s.file)?.key !== s.clean)) throw new Error(PICTURES_TEXT_CHANGED);
+    if (slides.some((s) => c.slides?.find((x) => x.file === s.file)?.key !== s.clean) || postFrameOf(c).height !== job.height) throw new Error(PICTURES_TEXT_CHANGED);
     dropUnwantedBurns(c);
     clearReviewState(c);
-    c.pictureRender = { jobId, requestedAt: at.toISOString(), by: ctx.by, slides: slides.map((s) => ({ file: s.file, key: s.key, ...(s.text ? { text: s.text } : {}), ...(s.frame ? { frame: s.frame } : {}) })) };
+    c.pictureRender = { jobId, requestedAt: at.toISOString(), by: ctx.by, slides: slides.map((s) => ({ file: s.file, key: s.key, ...(s.text ? { text: s.text } : {}), ...(s.frame ? { frame: s.frame } : {}), ...(s.fit ? { fitted: true as const } : {}) })) };
   }, admin);
 
   const sent = await postRenderJob(target, job);
@@ -103,7 +114,7 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
   // A render service from before pictures existed refuses the kind it does not know; one from before the zoom
   // refuses a zoomed slide that has no text (it still wanted "text"), and takes one that has text without zooming it
   // (the callback tells: applyPicturesResult).
-  if (burn.some((b) => b.frame && !b.text) && /needs "text"/.test(sent.error)) throw new Error(PICTURES_FRAME_NEEDS_NEW_SERVICE);
+  if (burn.some((b) => (b.frame || b.fit) && !b.text) && /needs "text"/.test(sent.error)) throw new Error(burn.some((b) => b.fit) ? PICTURES_FIT_NEEDS_NEW_SERVICE : PICTURES_FRAME_NEEDS_NEW_SERVICE);
   throw new Error(refusedAsOldService(sent.error) ? PICTURES_NEED_NEW_SERVICE : sent.error);
 }
 
@@ -131,7 +142,9 @@ export async function applyPicturesResult(r: PicturesCallback): Promise<{ status
     }
   }
   // A render service from before the zoom drops `crop` and answers without `cropped`: the copy is unzoomed, so it must not land.
+  // One from before whole pictures drops `picture` and answers without `fitted`: the copy was cropped from the centre, so it must not land either.
   if (r.ok && failure === null && render.slides.some((s, i) => s.frame && r.pictures[i].cropped !== true)) failure = PICTURES_FRAME_NEEDS_NEW_SERVICE;
+  if (r.ok && failure === null && render.slides.some((s, i) => s.fitted && r.pictures[i].fitted !== true)) failure = PICTURES_FIT_NEEDS_NEW_SERVICE;
   const compute = r.computeSeconds ?? null;
 
   return db.transaction(async (tx) => {

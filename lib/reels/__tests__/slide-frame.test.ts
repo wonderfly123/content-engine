@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampZoom, cropRect, dropFrame, frameBox, frameCss, isFramed, parseSlideFrame, sameSlideFrame } from "../slide-frame";
+import { adjustBoxes, canMove, clampZoom, coversFrame, cropRect, dropFrame, fillsFrame, frameBox, frameCss, frameFromFocus, hasFrame, isCropped, isFramed, parseSlideFrame, postFrameOf, sameSlideFrame, shownShare, slideCrop } from "../slide-frame";
 
 describe("parseSlideFrame", () => {
   it("clamps zoom to the slider's steps (1 to 3) and the centre to where the picture still fills the slide", () => {
@@ -37,7 +37,10 @@ describe("isFramed and sameSlideFrame", () => {
     expect(sameSlideFrame(f, { ...f, x: 0.5 })).toBe(false);
     expect(sameSlideFrame(f, null)).toBe(false);
     expect(sameSlideFrame(undefined, null)).toBe(true);
-    expect(sameSlideFrame({ zoom: 1, x: 0.2, y: 0.2 }, undefined)).toBe(true);
+    expect(sameSlideFrame({ zoom: 1, x: 0.5, y: 0.5 }, undefined)).toBe(true);
+    // A frame at zoom 1 off the centre is a moved whole picture (only those are stored at zoom 1), not "no frame".
+    expect(sameSlideFrame({ zoom: 1, x: 0.2, y: 0.2 }, undefined)).toBe(false);
+    expect(sameSlideFrame({ zoom: 1, x: 0.2, y: 0.5 }, { zoom: 1, x: 0.2, y: 0.5 })).toBe(true);
   });
 });
 
@@ -88,5 +91,75 @@ describe("dropFrame", () => {
     dropFrame(cut, "slide-03.jpg");
     dropFrame(cut, "slide-02.jpg");
     expect(cut.slideFrame).toBeUndefined();
+  });
+});
+
+describe("a whole picture of another shape in the post's frame", () => {
+  const F = { width: 1080, height: 1350 };
+  const P34 = { width: 1080, height: 1440 };
+  const P169 = { width: 2400, height: 1350 };
+
+  it("tells a picture that fills the frame (within 2%) from one with room on a side", () => {
+    expect(fillsFrame({ width: 1080, height: 1350 }, F)).toBe(true);
+    expect(fillsFrame({ width: 2160, height: 2700 }, F)).toBe(true);
+    expect(fillsFrame({ width: 1080, height: 1364 }, F)).toBe(true);
+    expect(fillsFrame(P34, F)).toBe(false);
+    expect(fillsFrame(P169, F)).toBe(false);
+    expect(fillsFrame(null, F)).toBe(true);
+    expect(coversFrame(P169, F)).toBe(true);
+    expect(coversFrame({ width: 1080, height: 1080 }, F)).toBe(false);
+    expect(coversFrame({ width: 5000, height: 1350 }, F)).toBe(false);
+  });
+
+  it("works out the post's frame as before when none is stored, else the stored one", () => {
+    expect(postFrameOf({ slides: [{ width: 2160, height: 1132 }] })).toEqual({ width: 1080, height: 566 });
+    expect(postFrameOf({ slides: [] })).toEqual(F);
+    expect(postFrameOf({ postFrame: { width: 1080, height: 1080 }, slides: [P169] })).toEqual({ width: 1080, height: 1080 });
+  });
+
+  it("a 3:4 portrait at zoom 1: centred by default, movable up and down only, and stored only when moved", () => {
+    expect(cropRect(null, 1080, 1440, F)).toEqual({ left: 0, top: 46, w: 1080, h: 1350 });
+    expect(parseSlideFrame({ zoom: 1, x: 0.5, y: 0.5 }, P34, F)).toBeNull();
+    expect(parseSlideFrame({ zoom: 1, x: 0.9, y: 0.52 }, P34, F)).toEqual({ zoom: 1, x: 0.5, y: 0.52 });
+    expect(parseSlideFrame({ zoom: 1, x: 0.5, y: 0.3 }, P34, F)).toEqual({ zoom: 1, x: 0.5, y: 0.4688 });
+    expect(cropRect({ zoom: 1, x: 0.5, y: 0.52 }, 1080, 1440, F)).toEqual({ left: 0, top: 74, w: 1080, h: 1350 });
+    expect(cropRect({ zoom: 1, x: 0.5, y: 0.4688 }, 1080, 1440, F)).toEqual({ left: 0, top: 0, w: 1080, h: 1350 });
+    expect(cropRect({ zoom: 2, x: 0.5, y: 0.5 }, 1080, 1440, F)).toEqual({ left: 270, top: 382, w: 540, h: 676 });
+  });
+
+  it("a 16:9 landscape at zoom 1: centred by default, movable across, and zoomed from the frame's shape", () => {
+    expect(cropRect(null, 2400, 1350, F)).toEqual({ left: 660, top: 0, w: 1080, h: 1350 });
+    expect(parseSlideFrame({ zoom: 1, x: 0.1, y: 0.8 }, P169, F)).toEqual({ zoom: 1, x: 0.225, y: 0.5 });
+    expect(parseSlideFrame({ zoom: 1, x: 0.7, y: 0.5 }, P169, F)).toEqual({ zoom: 1, x: 0.7, y: 0.5 });
+    expect(cropRect({ zoom: 1, x: 0.7, y: 0.5 }, 2400, 1350, F)).toEqual({ left: 1140, top: 0, w: 1080, h: 1350 });
+    expect(cropRect({ zoom: 1, x: 0.225, y: 0.5 }, 2400, 1350, F)).toEqual({ left: 0, top: 0, w: 1080, h: 1350 });
+    expect(parseSlideFrame({ zoom: 1.5, x: 0.3, y: 0.6 }, P169, F)).toEqual({ zoom: 1.5, x: 0.3, y: 0.6 });
+    expect(cropRect({ zoom: 1.5, x: 0.3, y: 0.6 }, 2400, 1350, F)).toEqual({ left: 360, top: 360, w: 720, h: 900 });
+  });
+
+  it("a picture that fills the frame gives exactly the numbers it always did, whatever its own pixel size", () => {
+    const f = { zoom: 2, x: 0.5, y: 0.5 };
+    expect(slideCrop(f, { width: 2160, height: 2700 }, F)).toEqual({ space: F, rect: cropRect(f, 1080, 1350) });
+    expect(slideCrop(f, F)).toEqual({ space: F, rect: { left: 270, top: 338, w: 540, h: 676 } });
+    expect(frameCss(f, F, F)).toEqual(frameCss(f, F));
+    expect(parseSlideFrame({ zoom: 1, x: 0.2, y: 0.2 }, F, F)).toBeNull();
+    expect(isCropped(null, F, F)).toBe(false);
+    expect(canMove(null, F, F)).toBe(false);
+  });
+
+  it("the preview CSS shows the same rectangle, and adjusting shows the whole picture with the window on it", () => {
+    expect(isCropped(null, P169, F)).toBe(true);
+    expect(frameCss(null, P169, F)).toEqual({ width: `${(100 * 2400) / 1080}%`, height: "100%", left: `${(-100 * 660) / 1080}%`, top: "0%" });
+    expect(adjustBoxes(null, P169, F)).toEqual({ picture: { left: 0, top: 27.5, width: 100, height: 45 }, window: { left: 27.5, top: 27.5, width: 45, height: 45 } });
+    expect(adjustBoxes(null, F, F).picture).toEqual({ left: 0, top: 0, width: 100, height: 100 });
+    expect(shownShare(null, P169, F)).toEqual({ x: 0.45, y: 1 });
+    expect(canMove(null, P34, F)).toBe(true);
+  });
+
+  it("the framing dialog's focus (object-position) becomes the centre of what shows", () => {
+    expect(frameFromFocus({ x: 0, y: 0.5 }, P169, F)).toEqual({ zoom: 1, x: 0.225, y: 0.5 });
+    expect(frameFromFocus({ x: 0.5, y: 1 }, P34, F)).toEqual({ zoom: 1, x: 0.5, y: 0.53125 });
+    expect(hasFrame({ zoom: 1, x: 0.5, y: 0.5 })).toBe(false);
+    expect(hasFrame({ zoom: 1, x: 0.4, y: 0.5 })).toBe(true);
   });
 });

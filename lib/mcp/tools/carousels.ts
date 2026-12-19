@@ -6,7 +6,8 @@
  * tool is brand-scoped behind the `reels` switch.
  */
 import { z } from "zod";
-import { MAX_SLIDE_BYTES, finishPictureUpload, startPictureUpload } from "@/lib/reels/picture-uploads";
+import { MAX_SLIDE_BYTES, finishPictureUpload, startPictureUpload, wholePictureFilter } from "@/lib/reels/picture-uploads";
+import { PICTURE_MAX_SIDE, POST_SHAPES } from "@/lib/reels/slide-frame";
 import { SLIDE_TEXT_MAX_CHARS } from "@/lib/reels/slide-text";
 import { MAX_SLIDES } from "@/lib/reels/stores/types";
 import { defineTool } from "../registry";
@@ -14,6 +15,11 @@ import type { ToolContext } from "../run-tool";
 
 const UUID = z.string().uuid("That id is not valid. Use the cut_ref start_carousel_upload returned.");
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+const FOCUS = z
+  .array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().nullable())
+  .max(MAX_SLIDES)
+  .optional()
+  .describe("Optional, one per slide in order: the point of the picture to keep in view, x and y from 0 to 1 across and down (null or left out = the centre). It is where the post's frame starts on that picture; the reviewer can still move it.");
 
 /** The caller and the brand their switch was checked against: the only brand these tools touch. */
 function access(ctx: ToolContext) {
@@ -27,14 +33,18 @@ export const startCarouselUpload = defineTool({
   description:
     "Step 1 of sending finished pictures to the app's Review and edit page, where a person looks at them, sends them back with a note, or accepts them; accepted pieces move to Final review, where they confirm the caption and pick a time. " +
     "One picture makes a single picture post and two to ten make a carousel. A piece is never approved or posted by this tool, and a new upload is refused while the piece is scheduled or posted. " +
-    "Pass `slide_sizes`: the exact size in bytes of each prepared JPEG, in slide order, so prepare the slides BEFORE calling this, one ffmpeg command per picture: " +
-    "ffmpeg -y -i <picture> -map_metadata -1 -frames:v 1 -vf \"scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350\" -q:v 2 -update 1 <dir>/slide-01.jpg (then slide-02.jpg, ...). " +
-    "That crops each slide to 4:5 (1080 by 1350) and removes ALL metadata (location, camera, Exif, XMP, IPTC), which finish_carousel_upload checks and refuses if any is left. " +
-    "The same commands come back as `prepare` (<image-NN> is the original picture for slide NN, <dir> the work folder); its last line makes thumb.jpg, which you still have to run. " +
+    "Send each picture WHOLE, not cropped: the reviewer chooses what shows in the post's frame in the app, and the app cuts it to the frame when they accept. " +
+    "Pass `shape` for the post's frame: portrait (1080 by 1350, the default), square (1080 by 1080) or landscape (1080 by 566). " +
+    "Pass `slide_sizes`: the exact size in bytes of each prepared JPEG, in slide order, so prepare the slides BEFORE calling this, one ffmpeg command per picture (portrait shown; use 1080:1080 for square, 1080:566 for landscape): " +
+    `ffmpeg -y -i <picture> -map_metadata -1 -frames:v 1 -vf "${wholePictureFilter(POST_SHAPES.portrait)}" -q:v 2 -update 1 <dir>/slide-01.jpg (then slide-02.jpg, ...). ` +
+    `That scales each picture to just cover the frame and keeps the whole picture (a side longer than ${PICTURE_MAX_SIDE} pixels, such as a panorama's, is cut down to ${PICTURE_MAX_SIDE} from the centre), and removes ALL metadata (location, camera, Exif, XMP, IPTC), which finish_carousel_upload checks and refuses if any is left. ` +
+    "Pass `focus` to keep a subject in view when the picture is wider or taller than the frame. " +
+    "The same commands come back as `prepare` for the shape you passed (<image-NN> is the original picture for slide NN, <dir> the work folder); its last line makes thumb.jpg, which you still have to run. " +
     "Check each slide-NN.jpg is exactly its slide_sizes entry (use `stat`), then run the returned `upload` curl lines (the links work for one hour) and call finish_carousel_upload with the returned cut_ref. " +
     "Pass `job` and `cut_id`: sending the same job and cut_id again replaces the earlier version in review (its note is cleared), but the kind cannot change on a later upload: " +
     "a single picture post takes exactly one picture, a carousel takes two or more, and a cut that is a video cannot be replaced by pictures. " +
-    `Limits: JPEG only, at most ${MAX_SLIDES} pictures, each at most ${MAX_SLIDE_BYTES / (1024 * 1024)} MB, all the same size and between 4:5 and 1.91:1. Nothing is visible in the app until finish_carousel_upload succeeds.`,
+    `Limits: JPEG only, at most ${MAX_SLIDES} pictures, each at most ${MAX_SLIDE_BYTES / (1024 * 1024)} MB, each at least 1080 wide and at least as tall as the frame (1350 portrait, 1080 square, 566 landscape), with no side over ${PICTURE_MAX_SIDE}. ` +
+    "Without `shape`, slides that are all the same size and between 4:5 and 1.91:1 set the post's shape themselves (the older way, kept for editors that crop); pass `shape` to be sure. Nothing is visible in the app until finish_carousel_upload succeeds.",
   feature: "reels",
   mode: "write",
   minRole: "editor",
@@ -67,6 +77,8 @@ export const startCarouselUpload = defineTool({
       .max(MAX_SLIDES)
       .optional()
       .describe("Words to show on slides, as settings the reviewer can change (never burned into the uploaded pictures). Slide 1's line is the hook: the first of hook_options."),
+    shape: z.enum(["portrait", "square", "landscape"]).optional().describe("The post's frame: portrait 1080 by 1350 (default), square 1080 by 1080, landscape 1080 by 566."),
+    focus: FOCUS,
   },
   handler: async (args, ctx) => {
     const r = await startPictureUpload(access(ctx), {
@@ -77,6 +89,8 @@ export const startCarouselUpload = defineTool({
       cutId: args.cut_id,
       hookOptions: args.hook_options,
       slideText: args.slide_text,
+      shape: args.shape,
+      focus: args.focus,
     });
     return {
       cut_ref: r.cutRef,
@@ -96,15 +110,16 @@ export const finishCarouselUpload = defineTool({
   title: "Finish a carousel or picture post upload",
   description:
     "Step 2 of sending pictures: after the upload lines from start_carousel_upload have all completed, call this with the cut_ref it returned. " +
-    "It checks every file arrived whole, each slide is the declared size, each file is a real JPEG with no embedded metadata, and every slide is the same size and inside 4:5 to 1.91:1; " +
-    "nothing is saved unless all of that passes. Then it puts the piece on Review and edit (replacing the earlier version of the same piece), never approved or posted, and returns the link to share. Safe to call again.",
+    "It checks every file arrived whole, each slide is the declared size, each file is a real JPEG with no embedded metadata, and each slide covers the post's frame: " +
+    `at least 1080 wide and at least as tall as the frame (1350 portrait, 1080 square, 566 landscape), with no side over ${PICTURE_MAX_SIDE} (slides from an older editor that are all the same size inside 4:5 to 1.91:1, sent without a shape, keep that size as the shape); ` +
+    "nothing is saved unless all of that passes. `focus` here replaces the one sent at start. Then it puts the piece on Review and edit (replacing the earlier version of the same piece), never approved or posted, and returns the link to share. Safe to call again.",
   feature: "reels",
   mode: "write",
   minRole: "editor",
   brandScoped: true,
-  input: { cut_ref: UUID.describe("From start_carousel_upload.") },
+  input: { cut_ref: UUID.describe("From start_carousel_upload."), focus: FOCUS },
   handler: async (args, ctx) => {
-    const r = await finishPictureUpload(access(ctx), args.cut_ref);
+    const r = await finishPictureUpload(access(ctx), args.cut_ref, undefined, args.focus === undefined ? {} : { focus: args.focus });
     return {
       cut_ref: r.cutRef,
       version: r.version,

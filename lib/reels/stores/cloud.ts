@@ -23,6 +23,7 @@ import { acceptFinishing, hasCloudClips, liveRender, renderState, toClip } from 
 import { pictureRenderState } from "@/lib/reels/picture-render-rules";
 import { preparingView, slideStamp } from "@/lib/reels/slide-pictures";
 import { postedKey } from "@/lib/reels/slide-order";
+import { postFrameOf } from "@/lib/reels/slide-frame";
 import { presignGet } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { HOUSE_PALETTE, type TextPalette } from "@/lib/reels/text-style";
@@ -105,7 +106,7 @@ export function captionsView(cut: UploadedCut, palette: TextPalette = HOUSE_PALE
 export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Capability = NO_LOCAL, copies?: Map<string, WebCopyStatus>, palette: TextPalette = HOUSE_PALETTE): ReelCutView {
   const {
     preview: _preview, final, mediaId: _mediaId, finalMediaId: _finalMediaId, music: _music, local, cloudStale, clips: cloud, kind, slides, thumb: _thumb, captions: _captions,
-    slideText, slideFrame, pictureRender: _pictureRender, lastPictureRender: _lastPictureRender, pictureUploads: _uploads, slidePrepares: _prepares, lastSlidePrepare: _lastPrepare, ...rest
+    slideText, slideFrame, postFrame, pictureRender: _pictureRender, lastPictureRender: _lastPictureRender, pictureUploads: _uploads, slidePrepares: _prepares, lastSlidePrepare: _lastPrepare, ...rest
   } = row.cut;
   const cloudClips = hasCloudClips(row.cut);
   const picture = isPictureKind(kind);
@@ -131,7 +132,8 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     slides: (slides ?? []).map((s) => s.file),
     slideText: picture ? { ...(slideText ?? {}) } : {},
     slideFrame: picture ? { ...(slideFrame ?? {}) } : {},
-    slideSize: picture && slides?.[0] ? { width: slides[0].width, height: slides[0].height } : null,
+    slideSize: picture && slides?.[0] ? postFrameOf({ postFrame, slides }) : null,
+    ...(picture ? { pictureSizes: Object.fromEntries((slides ?? []).map((s) => [s.file, { width: s.width, height: s.height }])), burnedSlides: (slides ?? []).filter((s) => s.burned).map((s) => s.file) } : {}),
     ...(picture ? { slideStamps: Object.fromEntries((slides ?? []).map((s) => [s.file, slideStamp(s)])), ...preparingView(row.cut, now) } : {}),
     ...(final ? { final: "final" } : {}),
     stage: stage ?? row.cut.stage,

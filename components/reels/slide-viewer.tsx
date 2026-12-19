@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { moveItem } from "@/lib/reels/slide-order";
 import { slideAlt, slideAspect, slideUrl, stepSlide } from "./picture-logic";
-import { FrameDragLayer, framedImageStyle } from "./slide-frame-panel";
+import { adjustImageStyle, FrameDragLayer, framedImageStyle } from "./slide-frame-panel";
 import type { SlideFrameDraft } from "./use-slide-frame";
 import type { SlidePictures } from "./use-slide-pictures";
 
@@ -21,7 +21,7 @@ interface SlideViewerProps {
   onCurrent?: (file: string) => void;
   /** Adding, replacing and removing pictures (Review and edit): an × on each thumbnail, picture files dropped on a thumbnail replace it, on the strip add them. */
   pictures?: SlidePictures;
-  /** Each slide's zoom (Review and edit, with `clean`): the clean picture is drawn zoomed, and dragging it moves it unless `frameLocked`. Not for burned copies, which already have it. */
+  /** Each slide's frame (Review and edit, with `clean`): the clean picture is drawn framed; unless `frameLocked`, dragging moves it and a double-click adjusts it. Burned copies already have it. */
   frame?: SlideFrameDraft;
   frameLocked?: boolean;
 }
@@ -29,7 +29,7 @@ interface SlideViewerProps {
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
 
 /**
- * A carousel's pictures in a fixed frame of their own shape (4:5 unless the cut says otherwise; nothing cropped), with previous / next, "2 / 5" and thumbnails. A single picture shows no pager.
+ * A carousel's pictures in a fixed frame of the post's shape (4:5 unless the cut says otherwise; a whole picture shows only the part that posts), with previous / next, "2 / 5" and thumbnails. A single picture shows no pager.
  * With `onReorder` (and more than one picture) the thumbnails can be dragged into a new order, or moved with Alt/Option + Left/Right;
  * the new order shows at once and goes back if `onReorder` rejects. The picture on show stays the same picture after a move.
  */
@@ -60,8 +60,19 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
     const t = pictures?.sending.find((x) => x.target.action === "replace" && x.target.file === file);
     return t ? { url: t.url } : null;
   };
-  // Zoomed pictures: only the clean ones are drawn framed (a burned copy has its zoom in the picture).
-  const framedOf = (file: string) => (clean && frame ? frame.of(file) : null);
+  // A burned copy is already framed (it fills the post's frame); a clean picture is drawn with its frame, so a whole
+  // picture of another shape shows only what will post. Review and edit draws the frames being edited.
+  const burned = (file: string) => !clean && Boolean(cut.burnedSlides?.includes(file));
+  const framedOf = (file: string) => (burned(file) ? null : clean ? (frame ? frame.of(file) : null) : cut.slideFrame[file] ?? null);
+  const sizeOf = (file: string) => (burned(file) ? null : cut.pictureSizes?.[file] ?? null);
+  const styleOf = (file: string) => framedImageStyle(framedOf(file), sizeOf(file), cut.slideSize);
+  // The slide being adjusted: its whole picture shows contained in the box, the text is hidden.
+  const canFrame = Boolean(frame && clean && !frameLocked && current && !replacing(current));
+  const adjusting = canFrame && frame?.adjusting === current ? current : null;
+  // Leaving the slide (or the frame becoming locked) stops adjusting it.
+  useEffect(() => {
+    if (frame?.adjusting && (frame.adjusting !== current || !canFrame)) frame.adjust(null);
+  }, [frame, current, canFrame]);
   // The small pictures are 4:5 boxes: the same crop fits them only for 4:5 slides.
   const thumbsFramed = Math.abs(slideAspect(cut) - 0.8) < 0.005;
   const showStrip = pager || pendingAdds.length > 0 || canChange;
@@ -165,12 +176,12 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
             alt={slideAlt(i, total, cut.title)}
             loading={i === at ? "eager" : "lazy"}
             draggable={false}
-            className={`${framedOf(file) ? "object-fill" : "absolute inset-0 h-full w-full object-contain"} ${i === at ? "" : "hidden"}`}
-            style={framedImageStyle(framedOf(file), cut.slideSize)}
+            className={`${file === adjusting || styleOf(file) ? "object-fill" : "absolute inset-0 h-full w-full object-contain"} ${i === at ? "" : "hidden"}`}
+            style={file === adjusting ? adjustImageStyle(framedOf(file), sizeOf(file), cut.slideSize) : styleOf(file)}
           />
         ))}
-        {frame && clean && !frameLocked && current ? <FrameDragLayer file={current} draft={frame} /> : null}
-        {overlay && current ? overlay(current) : null}
+        {canFrame && frame && current ? <FrameDragLayer file={current} index={at} draft={frame} picture={sizeOf(current)} post={cut.slideSize} /> : null}
+        {overlay && current && !adjusting ? overlay(current) : null}
         {current && replacing(current) && <Pending url={replacing(current)!.url} label="Getting the new picture ready" />}
       </div>
       {pager && (
@@ -219,8 +230,8 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={slideUrl(cut, file, clean)} alt="" loading="lazy" draggable={false}
-                    className={framedOf(file) && thumbsFramed ? "object-fill" : "h-full w-full object-cover"}
-                    style={thumbsFramed ? framedImageStyle(framedOf(file), cut.slideSize) : undefined}
+                    className={thumbsFramed && styleOf(file) ? "object-fill" : "h-full w-full object-cover"}
+                    style={thumbsFramed ? styleOf(file) : undefined}
                   />
                   {replacing(file) && <Pending url={replacing(file)!.url} label={`Getting a new picture ready for slide ${i + 1}`} small />}
                 </button>

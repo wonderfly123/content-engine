@@ -4,12 +4,17 @@
  * carousel (`kind: "carousel"`). It is an ordinary `reel_cuts` row (same row per brand, job and cut id, same
  * versions, same history) whose `cut` also carries `kind`, `slides` and `thumb`; there is no schema change.
  *
- *   start   { title, slideSizes, caption?, job?, cutId?, hookOptions?, slideText? } -> cut_ref + one-hour links for slide-01.jpg ...
+ *   start   { title, slideSizes, caption?, job?, cutId?, hookOptions?, slideText?, shape?, focus? } -> cut_ref + one-hour links for slide-01.jpg ...
  *                                                                          and thumb.jpg, and the exact commands that make and send the files
+ *
+ * The pictures are sent WHOLE: each scaled to cover the post's frame (portrait 1080x1350 by default, or the `shape`
+ * asked for), never cropped to it, so the reviewer can move what shows on Review and edit (lib/reels/slide-frame.ts);
+ * `focus` gives a slide's first frame. Accept cuts each slide to the frame. Older editors that still crop every slide to
+ * one size inside 4:5..1.91:1 and send no `shape` keep that size as the post's shape, exactly as before.
  *
  * The pictures are sent CLEAN: words on a slide come as settings (`slideText`, at most one block per slide) that the
  * reviewer can move, resize, recolour and retype, and Accept burns them into copies (lib/reels/picture-render.ts).
- *   finish  { cutRef }                                                    -> checks every file, then shows the piece on Review and edit
+ *   finish  { cutRef, focus? }                                            -> checks every file, then shows the piece on Review and edit
  *
  * Safety properties:
  *   - It lands in stage `cut_review` and nowhere else. Nothing here approves, schedules, posts or deletes a
@@ -20,8 +25,9 @@
  *     whole upload; the pending upload sits on the row, and `finish` takes the cut_ref, so another brand's or
  *     workspace's ref reads as missing.
  *   - `finish` checks EVERYTHING before it writes anything: each file arrived, each slide is the declared size,
- *     each file is a real JPEG with no Exif, XMP or IPTC (location must never be stored), each slide is inside
- *     Instagram's range and the same size as slide 1. A refusal leaves the row and `media_objects` untouched.
+ *     each file is a real JPEG with no Exif, XMP or IPTC (location must never be stored), each slide covers the post's
+ *     frame with no side over 4096 (or, for an older editor's same-size slides inside Instagram's range, that size is
+ *     the frame). A refusal leaves the row and `media_objects` untouched.
  *   - The write is one transaction on the locked row, which re-checks that this upload is still the pending
  *     one and that the cut has not been scheduled or posted meanwhile.
  * Every refusal is an AccessError with a plain sentence: the connector shows its message as is.
@@ -34,7 +40,8 @@ import { startSchema, withStorage, type BrandAccess } from "@/lib/editor/externa
 import { storageRoom } from "@/lib/limits/storage";
 import { buildReelSlideKey } from "@/lib/storage/keys";
 import { StorageRequestError, headObject, presignGet, presignPut } from "@/lib/storage/r2";
-import { JPEG_SCAN_BYTES, PICTURE_RATIO, jpegMetadataMarkers, jpegSize, ratioInRange } from "./picture-scan";
+import { JPEG_SCAN_BYTES, jpegMetadataMarkers, jpegSize, ratioInRange } from "./picture-scan";
+import { coversFrame, frameBox, parseSlideFrame, PICTURE_MAX_SIDE, POST_SHAPES, type PictureSize, type PostShape } from "./slide-frame";
 import { brandTextPalette } from "./brand-text-color";
 import { slideTextSchema, slideTextMap } from "./picture-upload-text";
 import { type ReelCutRow } from "./stores/cloud";
@@ -49,6 +56,12 @@ export const THUMB_BOUNDS = { min: 256, max: 2 * 1024 * 1024 } as const;
 export const PICTURE_CONTENT_TYPE = "image/jpeg";
 const THUMB_ROOM_BYTES = THUMB_BOUNDS.max;
 
+/** Each slide's point to keep in view (0 to 1 across and down), in slide order; null for the centre. */
+const unit = z.number().min(0, "focus x and y are from 0 to 1.").max(1, "focus x and y are from 0 to 1.");
+export const focusSchema = z
+  .array(z.object({ x: unit, y: unit }).strict().nullable(), { message: "focus must be a list with one point (or null) per slide." })
+  .max(MAX_SLIDES, `A carousel has at most ${MAX_SLIDES} pictures.`);
+
 export const pictureSchema = z.object({
   title: startSchema.shape.title,
   slideSizes: z
@@ -62,6 +75,8 @@ export const pictureSchema = z.object({
   cutId: name("cut_id").optional(),
   hookOptions: startSchema.shape.hookOptions,
   slideText: slideTextSchema.optional(),
+  shape: z.enum(["portrait", "square", "landscape"], { message: "shape must be portrait, square or landscape." }).optional(),
+  focus: focusSchema.optional(),
 });
 export type StartPictureUploadInput = z.input<typeof pictureSchema>;
 
@@ -105,12 +120,20 @@ export async function readStoredHead(key: string, bytes: number): Promise<Buffer
 }
 const realDeps: PictureDeps = { readHead: readStoredHead };
 
-/** The commands the editor's machine runs: one per slide (cropped to 4:5 at 1080x1350, no metadata), then the thumbnail made from picture 1. */
-export function prepareCommands(slideCount: number): string[] {
+/** The filter that keeps a whole picture, scaled to cover the frame, a side past 4096 cut down to it from the centre (both sides even). */
+export const wholePictureFilter = (frame: PictureSize): string =>
+  `scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase,crop='trunc(min(iw,${PICTURE_MAX_SIDE})/2)*2':'trunc(min(ih,${PICTURE_MAX_SIDE})/2)*2'`;
+
+/**
+ * The commands the editor's machine runs: one per slide (the whole picture scaled to cover the post's frame, no
+ * metadata), then the thumbnail: picture 1 cut to the frame's shape from the centre, 512 wide.
+ */
+export function prepareCommands(slideCount: number, frame: PictureSize = POST_SHAPES.portrait): string[] {
   const base = "ffmpeg -hide_banner -loglevel error -y";
   const source = (n: number) => `"<image-${String(n).padStart(2, "0")}>"`;
-  const slides = Array.from({ length: slideCount }, (_, i) => `${base} -i ${source(i + 1)} -map_metadata -1 -frames:v 1 -vf "scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350" -q:v 2 -update 1 "<dir>/${slideFile(i)}"`);
-  return [...slides, `${base} -i ${source(1)} -map_metadata -1 -frames:v 1 -vf "scale='min(512,iw)':-2" -q:v 4 -update 1 "<dir>/${THUMB_FILE}"`];
+  const slides = Array.from({ length: slideCount }, (_, i) => `${base} -i ${source(i + 1)} -map_metadata -1 -frames:v 1 -vf "${wholePictureFilter(frame)}" -q:v 2 -update 1 "<dir>/${slideFile(i)}"`);
+  const th = Math.round((512 * frame.height) / frame.width / 2) * 2;
+  return [...slides, `${base} -i ${source(1)} -map_metadata -1 -frames:v 1 -vf "scale=512:${th}:force_original_aspect_ratio=increase,crop=512:${th}" -q:v 4 -update 1 "<dir>/${THUMB_FILE}"`];
 }
 
 export const uploadLine = (file: string, url: string): string => `curl -fsS -X PUT --upload-file "<dir>/${file}" -H "Content-Type: ${PICTURE_CONTENT_TYPE}" "${url}"`;
@@ -140,6 +163,7 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
   const kind = kindForSlides(d.slideSizes.length);
   const total = d.slideSizes.reduce((sum, n) => sum + n, 0);
   const slideText = d.slideText?.length ? slideTextMap(d.slideText, d.slideSizes.length, await brandTextPalette(access.brandId)) : null;
+  if (d.focus && d.focus.length > d.slideSizes.length) throw refuse(`focus has ${d.focus.length} points but you are sending ${d.slideSizes.length} pictures. Send one point (or null) per slide, in order.`);
 
   const room = await storageRoom(access.workspaceId);
   if (room.full || room.usedBytes + total + THUMB_ROOM_BYTES > room.limitBytes) {
@@ -181,6 +205,8 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
       thumbKey: keyOf(THUMB_FILE),
       ...(d.hookOptions.length ? { hookOptions: d.hookOptions } : {}),
       ...(slideText ? { slideText } : {}),
+      ...(d.shape ? { postShape: d.shape } : {}),
+      ...(d.focus?.some(Boolean) ? { slideFocus: d.focus } : {}),
     };
     // A row with nothing finished yet is only a placeholder: it takes this upload's kind and title.
     await tx
@@ -196,7 +222,7 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
     version,
     kind,
     files: links.map((l) => ({ ...l, uploadHeaders: { "Content-Type": PICTURE_CONTENT_TYPE } })),
-    prepare: prepareCommands(d.slideSizes.length),
+    prepare: prepareCommands(d.slideSizes.length, POST_SHAPES[d.shape ?? "portrait"]),
     upload: links.map((l) => uploadLine(l.file, l.uploadUrl)),
     expiresAt: new Date(Date.now() + UPLOAD_LINK_SECONDS * 1000).toISOString(),
   };
@@ -212,8 +238,28 @@ interface Checked {
   height: number;
 }
 
-/** Everything about the uploaded files that can be checked without writing: the files arrived whole, are real JPEGs with no metadata, and fit Instagram. */
-async function checkFiles(pending: PendingUpload, deps: PictureDeps): Promise<{ slides: Checked[]; thumb: Checked }> {
+/**
+ * The post's frame for these slides, or the sentence that refuses one. With no `shape` asked for and every slide the same
+ * size inside Instagram's range (an older editor that crops), that size is the shape, as it always was. Otherwise the
+ * shape asked for (portrait by default), and every slide must cover it with no side over 4096.
+ */
+export function postFrameFor(slides: ReadonlyArray<{ file: string; width: number; height: number }>, shape: PostShape | undefined): { frame: PictureSize } | { error: string } {
+  const legacy = !shape && slides.every((s) => ratioInRange(s) && s.width === slides[0].width && s.height === slides[0].height);
+  if (legacy) return { frame: frameBox(slides[0]) };
+  const name = shape ?? "portrait";
+  const frame = POST_SHAPES[name];
+  for (const s of slides) {
+    if (!coversFrame(s, frame)) {
+      return {
+        error: `${s.file} is ${s.width} by ${s.height}, which does not fit the ${name} post (${frame.width} by ${frame.height}). Each picture must be at least ${frame.width} wide and at least ${frame.height} tall, with no side over ${PICTURE_MAX_SIDE}.`,
+      };
+    }
+  }
+  return { frame: { width: frame.width, height: frame.height } };
+}
+
+/** Everything about the uploaded files that can be checked without writing: the files arrived whole, are real JPEGs with no metadata, and fit the post. */
+async function checkFiles(pending: PendingUpload, deps: PictureDeps): Promise<{ slides: Checked[]; thumb: Checked; frame: PictureSize }> {
   const declared = pending.slides ?? [];
   const entries = [...declared.map((s) => ({ ...s, declaredSize: s.sizeBytes as number | null })), { file: THUMB_FILE, key: pending.thumbKey ?? "", sizeBytes: 0, declaredSize: null }];
   const heads: Array<{ file: string; key: string; size: number }> = [];
@@ -241,22 +287,30 @@ async function checkFiles(pending: PendingUpload, deps: PictureDeps): Promise<{ 
     out.push({ ...h, width: size?.width ?? 0, height: size?.height ?? 0 });
   }
   const slides = out.slice(0, -1);
-  for (const s of slides) {
-    if (!ratioInRange(s)) {
-      throw refuse(`${s.file} is ${s.width} by ${s.height}, which is outside Instagram's range (${PICTURE_RATIO.min} to ${PICTURE_RATIO.max} wide for its height, from 4:5 to 1.91:1). ${REDO}`);
-    }
-    if (s.width !== slides[0].width || s.height !== slides[0].height) {
-      throw refuse(`${s.file} is ${s.width} by ${s.height} but slide-01.jpg is ${slides[0].width} by ${slides[0].height}. Instagram crops a whole carousel to its first picture, so every slide must be the same size. ${REDO}`);
-    }
-  }
-  return { slides, thumb: out[out.length - 1] };
+  const framed = postFrameFor(slides, pending.postShape);
+  if ("error" in framed) throw refuse(`${framed.error} ${REDO}`);
+  return { slides, thumb: out[out.length - 1], frame: framed.frame };
+}
+
+/** Each slide's first frame from its point to keep in view (zoom 1; only a picture with room to move keeps one). */
+function firstFrames(slides: SlideFile[], frame: PictureSize, focus: PendingUpload["slideFocus"]): UploadedCut["slideFrame"] | null {
+  const out: NonNullable<UploadedCut["slideFrame"]> = {};
+  slides.forEach((s, i) => {
+    const p = focus?.[i];
+    const f = p ? parseSlideFrame({ zoom: 1, x: p.x, y: p.y }, s, frame) : null;
+    if (f) out[s.file] = f;
+  });
+  return Object.keys(out).length ? out : null;
 }
 
 /**
  * Confirms every file arrived whole and clean and puts this version in review, replacing the one before. Calling it
- * again after it worked returns the same answer without changing anything.
+ * again after it worked returns the same answer without changing anything. `focus` (one point or null per slide)
+ * replaces the one sent at start.
  */
-export async function finishPictureUpload(access: BrandAccess, cutRef: string, deps: PictureDeps = realDeps): Promise<PictureUploadFinished> {
+export async function finishPictureUpload(access: BrandAccess, cutRef: string, deps: PictureDeps = realDeps, opts: { focus?: z.input<typeof focusSchema> } = {}): Promise<PictureUploadFinished> {
+  const focusIn = opts.focus === undefined ? undefined : focusSchema.safeParse(opts.focus);
+  if (focusIn && !focusIn.success) throw refuse(focusIn.error.issues[0]?.message ?? "focus is not valid.");
   const scope = and(eq(reelCuts.id, cutRef.toLowerCase()), eq(reelCuts.brandId, access.brandId), eq(reelCuts.workspaceId, access.workspaceId));
   const [row] = await db.select().from(reelCuts).where(scope).limit(1);
   if (!row) throw notFound();
@@ -276,6 +330,8 @@ export async function finishPictureUpload(access: BrandAccess, cutRef: string, d
   if (Date.now() - Date.parse(pending.startedAt) > FINISH_WITHIN_MS) throw refuse("That upload was started more than a day ago. Start a new one with start_carousel_upload.");
 
   const checked = await checkFiles(pending, deps);
+  const focus = focusIn?.data ?? pending.slideFocus;
+  if (focus && focus.length > checked.slides.length) throw refuse(`focus has ${focus.length} points but the upload has ${checked.slides.length} pictures. Send one point (or null) per slide, in order.`);
 
   return db.transaction(async (tx) => {
     const [locked] = await tx.select().from(reelCuts).where(scope).for("update");
@@ -323,6 +379,7 @@ export async function finishPictureUpload(access: BrandAccess, cutRef: string, d
     const hookOptions = pending.hookOptions;
     // The text sent with this upload replaces the earlier version's (none sent: no text).
     const slideText = pending.slideText && Object.keys(pending.slideText).length ? pending.slideText : null;
+    const slideFrame = firstFrames(slides, checked.frame, focus);
     // A fresh start in review: no note, trim, approval or schedule carries over. The caption the reviewer already edited stays unless the upload brings a new one.
     const cut: UploadedCut = {
       id: locked.cutId,
@@ -342,6 +399,8 @@ export async function finishPictureUpload(access: BrandAccess, cutRef: string, d
       slides,
       thumb,
       ...(slideText ? { slideText } : {}),
+      postFrame: checked.frame,
+      ...(slideFrame ? { slideFrame } : {}),
       updatedAt: now.toISOString(),
     };
     await tx.update(reelCuts).set({ cut, version, status: "ready", pending: null, history, uploadedBy: pending.startedBy, updatedAt: now }).where(eq(reelCuts.id, locked.id));

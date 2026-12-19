@@ -1,5 +1,5 @@
 /**
- * The `pictures` job in the container: each clean slide read from its link, zoomed and its text drawn (src/pictures.ts), the JPEG
+ * The `pictures` job in the container: each clean slide read from its link, framed and its text drawn (src/pictures.ts), the JPEG
  * checked for its size and PUT to its output link. One slide at a time (a picture takes well under a second). Errors that
  * come back never include a link.
  */
@@ -22,7 +22,7 @@ export async function pictures(job: PicturesJob, ctx: Ctx): Promise<Omit<Picture
     if (layout) await Promise.all(layout.lines.map((line, l) => writeFile(files[l], line.text)));
     const file = join(ctx.dir, `picture${n}.jpg`);
     try {
-      await ffmpeg(ctx, pictureArgs(slide.url, job.height, layout && { layout, files, fontFile: process.env.RENDER_FONT_FILE || FONT_FILE, shotStart: 0 }, file, slide.crop));
+      await ffmpeg(ctx, pictureArgs(slide.url, job.height, layout && { layout, files, fontFile: process.env.RENDER_FONT_FILE || FONT_FILE, shotStart: 0 }, file, slide.crop, slide.picture));
     } catch (e) {
       if (e instanceof JobError && /failed:/.test(e.message)) throw new JobError(`Picture ${i + 1} could not be read or drawn. ${e.message}`);
       throw e;
@@ -32,7 +32,7 @@ export async function pictures(job: PicturesJob, ctx: Ctx): Promise<Omit<Picture
     const height = Number(probed.streams?.[0]?.height);
     if (width !== PICTURE_WIDTH || height !== job.height) throw new JobError(`Picture ${i + 1} came out ${width}x${height} instead of ${PICTURE_WIDTH}x${job.height}.`);
     await putFile(ctx, slide.output.url, file, slide.output.contentType);
-    out.push({ sizeBytes: (await stat(file)).size, width, height, ...(slide.crop ? { cropped: true } : {}) });
+    out.push({ sizeBytes: (await stat(file)).size, width, height, ...(slide.crop ? { cropped: true } : {}), ...(slide.picture ? { fitted: true } : {}) });
   }
   return { ok: true, pictures: out };
 }

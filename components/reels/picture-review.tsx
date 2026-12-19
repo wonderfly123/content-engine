@@ -97,7 +97,7 @@ export function PictureReview({ cut, onDone, onSentBack }: { cut: ReelCutView; o
       {cut.renderError && !rendering && <p className="text-sm text-destructive" role="alert">{cut.renderError}</p>}
       {!canEdit ? <p className="text-sm text-muted-foreground">{VIEWER_READ_ONLY}</p> : <>
       {file && <SlidePicturesPanel cut={cut} pics={pictures} file={file} index={index} disabled={busy} />}
-      {file && <SlideFramePanel file={file} index={index} draft={frame} disabled={busy} />}
+      {file && <SlideFramePanel cut={cut} file={file} index={index} draft={frame} disabled={busy} />}
       {file && <SlideTextPanel cut={cut} file={file} index={index} draft={text} disabled={busy} />}
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Caption</h3>
