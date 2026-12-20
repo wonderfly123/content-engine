@@ -11,6 +11,7 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { RequestedChanges } from "./clip-notes";
+import { DownloadPictures } from "./download-cut";
 import { clearAccepting, markAccepting } from "@/lib/reels/pending-accepts";
 import { pictureAcceptForm } from "./picture-logic";
 import { SlidePicturesPanel } from "./slide-pictures-panel";
@@ -90,8 +91,8 @@ export function PictureReview({ cut, onDone, onSentBack }: { cut: ReelCutView; o
   const blocked = caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : adding ? "New pictures are still being added. Accept when they are ready." : null;
 
   return (
-    <Split video={<SlideViewer cut={cut} onReorder={rendering ? undefined : reorder} clean onCurrent={onCurrent} pictures={pictures} frame={frame} frameLocked={!canEdit || busy}
-      overlay={(f) => <SlideTextOverlay cut={cut} file={f} draft={text} box={boxes} disabled={!canEdit || busy} />} />}>
+    <Split video={<><SlideViewer cut={cut} onReorder={rendering ? undefined : reorder} clean onCurrent={onCurrent} pictures={pictures} frame={frame} frameLocked={!canEdit || busy}
+      overlay={(f) => <SlideTextOverlay cut={cut} file={f} draft={text} box={boxes} disabled={!canEdit || busy} />} /><DownloadPictures cut={cut} /></>}>
       <RequestedChanges cut={cut} />
       {rendering && <p className="text-sm text-muted-foreground" role="status">Putting the text and zoom on your pictures…</p>}
       {cut.renderError && !rendering && <p className="text-sm text-destructive" role="alert">{cut.renderError}</p>}

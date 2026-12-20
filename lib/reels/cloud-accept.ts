@@ -103,7 +103,7 @@ export interface CloudAcceptInput {
  * when the video already has what the reviewer chose (accept then goes on as before).
  */
 /** The opening text the reviewer chose as the render would burn it (null for none), with its placement and look, and the brand's palette. */
-async function wantedText(scope: CutScope, row: ReelCutRow, input: CloudAcceptInput) {
+async function wantedText(scope: CutScope, row: ReelCutRow, input: Pick<CloudAcceptInput, "hook" | "placement" | "style">) {
   const placement = parseHookPlacement(input.placement, row.cut.seconds) ?? placementOf(row.cut, row.cut.seconds);
   const palette: TextPalette = await brandTextPalette(scope.brandId, scope.slug);
   const stored = hookStyleOf(row.cut, palette);
@@ -127,7 +127,7 @@ function keepChoice(c: UploadedCut, input: CloudAcceptInput, placement: { second
 }
 
 /** The recording the browser uploaded for this cut, checked on R2 (whole and the size it said), as a render plays it. */
-async function checkedRecording(cut: UploadedCut): Promise<CutVoice> {
+export async function checkedRecording(cut: UploadedCut): Promise<CutVoice> {
   const upload = cut.clips?.voiceUpload;
   if (!upload) throw new Error(RECORDING_MISSING);
   const head = await headObject(upload.key);
@@ -181,8 +181,24 @@ export async function acceptDuringRender(scope: CutScope, ref: string, row: Reel
   }, admin);
 }
 
-export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView | null> {
-  if (input.audio) throw new Error(RECORDING_IN_FORM);
+/** What Accept would render for a cut with cloud clips (acceptPlan): the reviewer's text with its placement and look, the captions, and whether the video differs from that at all. */
+export interface AcceptPlan {
+  placement: { seconds: number; x: number; y: number };
+  palette: TextPalette;
+  style: { size: number; color: string; width: number };
+  /** The opening text to burn in, or null for none. */
+  wanted: CutText | null;
+  /** The cut's saved captions worked out for its current clips, or null for none. */
+  captions: ReturnType<typeof resolveCaptions>;
+  /** The current video lacks something of it (text, voice-over in or out, captions): accepting renders. */
+  needed: boolean;
+}
+
+/**
+ * What Accept renders for the reviewer's choices, decided once for Accept (acceptCloudCut) and for Download
+ * (lib/reels/cloud-download.ts), so the two can never differ.
+ */
+export async function acceptPlan(scope: CutScope, row: ReelCutRow, input: Pick<CloudAcceptInput, "voice" | "hook" | "placement" | "style">): Promise<AcceptPlan> {
   const { placement, palette, style, wanted } = await wantedText(scope, row, input);
   const textChange = textDiffers(wanted, burnedTextOf(row.cut));
   // A voice-over already in the video is taken out by accepting with No voice-over.
@@ -190,7 +206,13 @@ export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutR
   // The captions as they are saved now, on the current clips, against the ones in the video (none on an uploaded video).
   const captions = resolveCaptions(row.cut.captions, row.cut.clips!.list, palette);
   const captionsChange = !sameCaptions(captions, row.cut.clips?.burnedCaptions);
-  if (!textChange && !voiceChange && !captionsChange) return null;
+  return { placement, palette, style, wanted, captions, needed: textChange || voiceChange || captionsChange };
+}
+
+export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView | null> {
+  if (input.audio) throw new Error(RECORDING_IN_FORM);
+  const { placement, palette, style, wanted, captions, needed } = await acceptPlan(scope, row, input);
+  if (!needed) return null;
   if (input.keep) throw new Error(TRIM_WITH_EXTRAS);
 
   const voice = input.voice ? await checkedRecording(row.cut) : null;

@@ -156,6 +156,43 @@ export interface RenderStart {
   change: (cut: UploadedCut, at: Date) => void;
 }
 
+/** What a render job is made of: the cut (for its sound), the shots and their originals, and what it burns in or plays. */
+export interface RenderInput {
+  cut: Pick<UploadedCut, "clips" | "preview">;
+  list: CloudClip[];
+  originals: Map<string, string>;
+  text: CutText | null;
+  voice: CutVoice | null;
+  captions: ResolvedCaptions | null;
+}
+
+/**
+ * The one place a cut's render job body is built, from stored settings only (startRender, and the side render a
+ * Download makes, lib/reels/cloud-download.ts). Links are presigned here for the job and never stored; the output goes
+ * to `key`.
+ */
+export function renderJobFor(input: RenderInput, out: { jobId: string; key: string; callbackUrl: string }): RenderJob {
+  const { list, text, voice, captions } = input;
+  // The bed, else the uploaded video's audio: never a later render's (lib/reels/cloud-clips.ts renderAudioKey).
+  const audioKey = renderAudioKey(input.cut);
+  const original = (assetId: string) => {
+    const k = input.originals.get(assetId.toLowerCase());
+    if (!k) throw new Error("A clip is no longer in this brand's library, so the cut cannot be rendered. Send it back with a note instead.");
+    return k;
+  };
+  return {
+    kind: "render",
+    jobId: out.jobId,
+    clips: list.map((c) => ({ url: presignGet(original(c.assetId), RENDER_LINK_SECONDS), in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, sound: Boolean(c.sound), ...(c.lut ? { lut: { url: presignGet(lutKey(c.lut), RENDER_LINK_SECONDS) } } : {}) })),
+    audio: audioKey ? { url: presignGet(audioKey, RENDER_LINK_SECONDS) } : null,
+    output: { url: presignPut(out.key, RENDER_LINK_SECONDS), contentType: "video/mp4" },
+    callbackUrl: out.callbackUrl,
+    ...(text ? { text: jobText(text) } : {}),
+    ...(voice ? { voice: { url: presignGet(voice.key, RENDER_LINK_SECONDS) } } : {}),
+    ...(captions ? { captions: jobCaptions(captions) } : {}),
+  };
+}
+
 /**
  * Records `clips.render` under the row lock and sends the job. Every link is made before anything is recorded (a
  * storage problem refuses first) and none is stored. If the container does not take the job the render is cleared and
@@ -171,24 +208,7 @@ export async function startRender(scope: CutScope, ref: string, start: RenderSta
 
   const jobId = randomUUID();
   const key = buildReelCutKey({ workspaceId: row.workspaceId, rowId: row.id, version: row.version + 1 });
-  // The bed, else the uploaded video's audio: never a later render's (lib/reels/cloud-clips.ts renderAudioKey).
-  const audioKey = renderAudioKey(row.cut);
-  const original = (assetId: string) => {
-    const k = start.originals.get(assetId.toLowerCase());
-    if (!k) throw new Error("A clip is no longer in this brand's library, so the cut cannot be rendered. Send it back with a note instead.");
-    return k;
-  };
-  const job: RenderJob = {
-    kind: "render",
-    jobId,
-    clips: list.map((c) => ({ url: presignGet(original(c.assetId), RENDER_LINK_SECONDS), in: c.in, dur: c.dur, speed: c.speed, cropX: c.cropX ?? null, sound: Boolean(c.sound), ...(c.lut ? { lut: { url: presignGet(lutKey(c.lut), RENDER_LINK_SECONDS) } } : {}) })),
-    audio: audioKey ? { url: presignGet(audioKey, RENDER_LINK_SECONDS) } : null,
-    output: { url: presignPut(key, RENDER_LINK_SECONDS), contentType: "video/mp4" },
-    callbackUrl,
-    ...(text ? { text: jobText(text) } : {}),
-    ...(voice ? { voice: { url: presignGet(voice.key, RENDER_LINK_SECONDS) } } : {}),
-    ...(captions ? { captions: jobCaptions(captions) } : {}),
-  };
+  const job = renderJobFor({ cut: row.cut, list, originals: start.originals, text, voice, captions }, { jobId, key, callbackUrl });
   const render: CloudRender = {
     jobId,
     requestedAt: "",

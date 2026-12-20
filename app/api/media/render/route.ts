@@ -1,6 +1,6 @@
 /**
  * POST /api/media/render — the render container's callback (workers/render on Cloudflare), for its jobs:
- * `render` (a cut's clip edit, lib/reels/cloud-render.ts), `proxy` (a library video's web copy,
+ * `render` (a cut's clip edit, lib/reels/cloud-render.ts, or a video made for Download, lib/reels/cloud-download.ts), `proxy` (a library video's web copy,
  * lib/assets/web-copy.ts), `pictures` (a carousel's text burned into its slides, lib/reels/picture-render.ts) and
  * `prepare` (a picture the reviewer added made into a clean slide, lib/reels/slide-pictures-server.ts).
  *
@@ -14,6 +14,7 @@ import { applyProxyResult } from "@/lib/assets/web-copy";
 import { withStorage } from "@/lib/media/http";
 import { picturesCallbackSchema, prepareCallbackSchema, renderCallbackSchema, withRenderSignature } from "@/lib/media/render-worker";
 import { startQueuedAcceptFor } from "@/lib/reels/cloud-accept-queue";
+import { applyDownloadResult } from "@/lib/reels/cloud-download";
 import { applyRenderResult } from "@/lib/reels/cloud-render";
 import { applyPicturesResult } from "@/lib/reels/picture-render";
 import { applyPrepareResult } from "@/lib/reels/slide-pictures-server";
@@ -38,6 +39,9 @@ export const POST = withRenderSignature(async (_req, body) =>
     const parsed = renderCallbackSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: "invalid" }, { status: 400 });
     if (parsed.data.kind === "render") {
+      // A video made for Download (a side render): only that cut's download changes. Any other job goes on below.
+      const download = await applyDownloadResult(parsed.data);
+      if (download) return NextResponse.json(download.body, { status: download.status });
       const { status, body: answer, queued } = await applyRenderResult(parsed.data);
       // A clip edit landed with an Accept queued on it: its accept render starts now (failures are recorded on the cut).
       if (queued) await startQueuedAcceptFor(queued);

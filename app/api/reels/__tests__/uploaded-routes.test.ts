@@ -25,11 +25,12 @@ vi.mock("@/lib/db", async () => {
   return { ...actual, db: await makeTestDb() };
 });
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => state.current }));
-const r2 = vi.hoisted(() => ({ presignGet: vi.fn((key: string, expires?: number) => `https://r2.test/get/${key}?exp=${expires}`) }));
+const r2 = vi.hoisted(() => ({ presignGet: vi.fn((key: string, expires?: number, opts?: { downloadAs?: string }) => `https://r2.test/get/${key}?exp=${expires}${opts?.downloadAs ? `&response-content-disposition=${encodeURIComponent(`attachment; filename="${opts.downloadAs}"`)}` : ""}`) }));
 vi.mock("@/lib/storage/r2", async () => ({ ...(await vi.importActual<typeof import("@/lib/storage/r2")>("@/lib/storage/r2")), ...r2 }));
 
 import { DELETE as unscheduleRoute, POST as scheduleRoute } from "../schedule/route";
 import { POST as acceptRoute } from "../accept/route";
+import { downloadName } from "@/lib/reels/download-name";
 import { pictureAcceptForm } from "@/components/reels/picture-logic";
 import { GET as clipsRoute } from "../clips/route";
 import { GET as mediaRoute } from "../media/route";
@@ -198,6 +199,25 @@ describe("a ref is checked against the row's brand", () => {
     expect((await mediaRoute(get(`/api/reels/media?ref=${ref}&file=../x`))).status).toBe(400);
   });
 
+  it("download=1 redirects to an attachment link named from the row; without it the link has no content-disposition", async () => {
+    const row = await rowOf();
+    const res = await mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview&download=1`));
+    expect(res.status).toBe(302);
+    const url = new URL(res.headers.get("location")!);
+    expect(url.searchParams.get("response-content-disposition")).toBe(`attachment; filename="${downloadName({ title: row.cut.title, version: row.version, file: "preview" })}"`);
+    expect(url.searchParams.get("response-content-disposition")).toMatch(/^attachment; filename="[^"]+ v\d+\.mp4"$/);
+    const plain = await mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview`));
+    expect(plain.headers.get("location")).not.toContain("content-disposition");
+    // Only the exact value 1 turns it on.
+    expect((await mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview&download=true`))).headers.get("location")).not.toContain("content-disposition");
+  });
+
+  it("download=1 is 400 for footage, sound and the cover photo", async () => {
+    for (const q of ["footage=1&file=preview", "file=audio", "file=voice", "file=cover-photo"]) {
+      expect((await mediaRoute(get(`/api/reels/media?ref=${ref}&${q}&download=1`))).status).toBe(400);
+    }
+  });
+
   it("answers a clear 400 where an uploaded cut has nothing to offer: Edit clips needs a clip list stored with the upload", async () => {
     // Uploaded without `clips`: no cloud clip list, so no Edit clips (a cut uploaded with one: cloud-routes.test.ts).
     expect((await rowOf()).cut.clips).toBeUndefined();
@@ -214,6 +234,7 @@ describe("a ref is checked against the row's brand", () => {
     const attempts = () => [
       patchRoute(json("/api/reels", "PATCH", { ref, action: "save_caption", caption: "taken over" })),
       mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview`)),
+      mediaRoute(get(`/api/reels/media?ref=${ref}&file=preview&download=1`)),
       clipsRoute(get(`/api/reels/clips?ref=${ref}`)),
       unscheduleRoute(json("/api/reels/schedule", "DELETE", { ref })),
     ];

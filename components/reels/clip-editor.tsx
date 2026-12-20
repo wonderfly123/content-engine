@@ -16,6 +16,7 @@ import { CaptionsOverlay, type CaptionsDraft } from "./captions-step";
 import { ClipEditorTextPanel } from "./clip-editor-text-panel";
 import { ClipTimeline } from "./clip-timeline";
 import { HookOverlay } from "./hook-overlay";
+import { DownloadCut, type DownloadSettings } from "./download-cut";
 import { footageUrl, mediaUrl, thumbUrl } from "./shared";
 import { useTextBoxSelection } from "./text-box";
 import { useClipPlayer } from "./use-clip-player";
@@ -42,6 +43,9 @@ interface ClipEditorProps {
   onHookText?: (text: string) => void;
   /** The cut's caption lines and the reviewer's draft of them: drawn over the clips where they will show, as the clips change. */
   captions?: { lines: CaptionLine[]; draft: CaptionsDraft };
+  /** The review dialog's choices for Download (with them it gives the video as Accept would make it), and why it cannot download now. */
+  downloadSettings?: () => Promise<DownloadSettings>;
+  downloadBlock?: string;
 }
 
 /** What the editor body draws over the clips besides the picture. */
@@ -66,7 +70,7 @@ interface ClipsAnswer {
 const playing = (a: ClipsAnswer) => (a.footage ?? []).filter((f) => a.clips.some((c) => c.file === f.id));
 const waiting = (a: ClipsAnswer) => playing(a).filter((f) => !f.ready);
 
-export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement, hookStyle = DEFAULT_HOOK_STYLE, onHookStyle, onHookText, captions }: ClipEditorProps) {
+export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPlacement, hookStyle = DEFAULT_HOOK_STYLE, onHookStyle, onHookText, captions, downloadSettings, downloadBlock }: ClipEditorProps) {
   const clipsQ = useQuery({
     queryKey: ["reel-clips", cut.ref, cut.version, cut.updatedAt],
     queryFn: async (): Promise<ClipsAnswer> => {
@@ -95,7 +99,7 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
       >
         <DialogDescription className="sr-only">Trim, extend, reorder, split and delete the clips in this cut.</DialogDescription>
         {clipsQ.data && preparing === 0 ? (
-          <EditorBody cut={cut} initial={clipsQ.data.clips} onClose={onClose} onSaved={onSaved} overlays={{ hook, placement, onPlacement, hookStyle, onHookStyle, onHookText, captions }} />
+          <EditorBody cut={cut} initial={clipsQ.data.clips} onClose={onClose} onSaved={onSaved} overlays={{ hook, placement, onPlacement, hookStyle, onHookStyle, onHookText, captions }} download={{ settings: downloadSettings, block: downloadBlock }} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-background">
             <DialogTitle className="text-base">Edit clips · {cut.title}</DialogTitle>
@@ -116,7 +120,7 @@ export function ClipEditor({ cut, open, onClose, onSaved, hook, placement, onPla
 
 interface History { past: CutState[]; present: CutState; future: CutState[] }
 
-function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void; overlays: Overlays }) {
+function EditorBody({ cut, initial, onClose, onSaved, overlays, download }: { cut: ReelCutView; initial: EditorClip[]; onClose: () => void; onSaved: () => void; overlays: Overlays; download: { settings?: () => Promise<DownloadSettings>; block?: string } }) {
   const { placement, onPlacement, hookStyle, onHookStyle, onHookText, captions } = overlays;
   const hook = overlays.hook.trim();
   const [hist, setHist] = useState<History>({ past: [], present: { main: initial, over: [] }, future: [] });
@@ -265,6 +269,7 @@ function EditorBody({ cut, initial, onClose, onSaved, overlays }: { cut: ReelCut
     <>
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <DialogTitle className="mr-auto text-base">Edit clips · {cut.title}</DialogTitle>
+        <DownloadCut cut={cut} file={cut.preview} disabledReason={dirty ? "Save your clip changes first. Download gives the saved video." : cut.rendering ? "Your edit is still rendering. Download is ready when the new video lands." : download.block} settings={download.settings} />
         {cut.edited && !dirty && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ revert: true })}>Back to the original cut</Button>}
         <Button size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{dirty ? "Discard clip changes" : "Close"}</Button>
         <Button size="sm" disabled={!dirty || save.isPending} onClick={saveClips}>{save.isPending ? (cut.cloudClips ? "Saving…" : "Rendering…") : "Save"}</Button>

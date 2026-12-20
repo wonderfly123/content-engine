@@ -226,6 +226,9 @@ export const routes: RouteAttack[] = [
   { route: "app/api/reels/voice/route.ts", method: "POST", name: "uploaded cut, a link for a recording", build: (victim) => ({ body: { ref: uploaded(victim), contentType: "audio/webm", sizeBytes: 1000 } }) },
   { route: "app/api/reels/accept/route.ts", method: "POST", name: "cloud clips, voice-over and opening text", build: (victim) => ({ form: { ref: cloud(victim).cut, voice: "1", hook: "taken over" } }) },
   { route: "app/api/reels/accept/route.ts", method: "POST", name: "cloud clips, opening text", build: (victim) => ({ form: { ref: cloud(victim).cut, voice: "0", hook: "taken over" } }) },
+  // Download with the reviewer's choices (a side render) and its ready file, checked against the row's brand.
+  { route: "app/api/reels/download/route.ts", method: "POST", name: "cloud clips, a download with opening text", build: (victim) => ({ body: { ref: cloud(victim).cut, voice: false, hook: "taken over", placement: null, style: null, start: true } }) },
+  { route: "app/api/reels/download/route.ts", method: "GET", name: "cloud clips, a ready download", build: (victim) => ({ query: { ref: cloud(victim).cut, fp: "0".repeat(32) } }), skipOwnerControl: "no download is ready in the seeded world, so the owner gets 404 too" },
   { route: "app/api/reels/media/route.ts", method: "GET", name: "cloud clips, web copy of a shot", build: (victim) => ({ query: { ref: cloud(victim).cut, footage: "1", file: cloud(victim).asset } }) },
   {
     route: "app/api/reels/media/route.ts",

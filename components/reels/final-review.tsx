@@ -24,6 +24,7 @@ import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { CoverPhotoChosen, UsePhotoButton } from "./cover-photo-choice";
 import { PostSummary, PostTabs } from "./post-tabs";
+import { DownloadCut } from "./download-cut";
 import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
@@ -40,7 +41,7 @@ export function Scheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => voi
     onError: (e) => toast.error((e as Error).message),
   });
   return (
-    <Split video={<Player cut={cut} file={cut.final ?? cut.preview} />}>
+    <Split video={<><Player cut={cut} file={cut.final ?? cut.preview} /><DownloadCut cut={cut} file={cut.final ?? cut.preview} /></>}>
       <Badge className="w-fit">Scheduled</Badge>
       <p className="text-sm text-muted-foreground">
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {placementLabel(cut)}. See the Calendar.
@@ -258,7 +259,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   ) : null;
 
   return (
-    <Split video={<><Player cut={cut} file={file} videoRef={videoRef} />{cover}</>} footer={footer}>
+    <Split video={<><Player cut={cut} file={file} videoRef={videoRef} /><DownloadCut cut={cut} file={file} />{cover}</>} footer={footer}>
       <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab} changes={changesTab}
         problems={{ post: !!storyNote || errTab === "post", caption: (!story && !caption.trim()) || errTab === "caption", people: errTab === "people" }} />
     </Split>

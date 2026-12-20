@@ -162,6 +162,17 @@ export function buildReelCutKey({ workspaceId, rowId, version }: { workspaceId: 
   return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/v${version}-${randomUUID()}.mp4`;
 }
 
+/**
+ * A cut's video made for Download with the reviewer's current choices (lib/reels/cloud-download.ts), never a version of
+ * the cut: `ws/<workspaceId>/reels/<rowId>/download-<uuid>.mp4`. Derived here, never taken from the browser.
+ */
+export function buildReelDownloadKey({ workspaceId, rowId }: { workspaceId: string; rowId: string }): string {
+  for (const [label, value] of [["workspace", workspaceId], ["cut", rowId]] as const) {
+    if (typeof value !== "string" || !UUID.test(value)) throw new InvalidMediaKeyError(`Invalid ${label} id.`);
+  }
+  return `ws/${workspaceId.toLowerCase()}/reels/${rowId.toLowerCase()}/download-${randomUUID()}.mp4`;
+}
+
 /** The audio types a cut's sound bed may be uploaded as, and the file extension each is stored with. */
 export const BED_CONTENT_TYPES = { "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav" } as const;
 export type BedContentType = keyof typeof BED_CONTENT_TYPES;

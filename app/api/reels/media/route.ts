@@ -8,6 +8,7 @@ import { assetIdsOf, hasCloudClips, playbackAudioKey } from "@/lib/reels/cloud-c
 import { MEDIA_LINK_SECONDS, getUploadedRow, isPictureFile, uploadedMediaUrl, type ReelCutRow } from "@/lib/reels/stores/cloud";
 import { capabilityOf, readsLocalReels } from "@/lib/reels/stores/local-files";
 import { COVER_PHOTO_FILE, MEDIA_FILES, PLAYBACK_AUDIO, type MediaFile, type PlaybackAudio } from "@/lib/reels/stores/types";
+import { downloadName } from "@/lib/reels/download-name";
 import { coverPhotoViewUrl } from "@/lib/reels/cover-photo";
 import { StorageNotConfiguredError, presignGet } from "@/lib/storage/r2";
 
@@ -30,10 +31,10 @@ export const dynamic = "force-dynamic";
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".jpg": "image/jpeg" };
 
 /** A redirect to a link to R2 that works for a few minutes, made for this request. The storage key never comes from or goes to the browser. */
-async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: string, clean = false): Promise<Response> {
+async function cloudMedia(access: Parameters<typeof uploadedMediaUrl>[0], ref: string, file: string, clean = false, downloadAs?: string): Promise<Response> {
   let url: string | null;
   try {
-    url = await uploadedMediaUrl(access, ref, file, { clean });
+    url = await uploadedMediaUrl(access, ref, file, { clean, downloadAs });
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return new Response("file storage is not set up", { status: 503 });
     throw err;
@@ -86,31 +87,37 @@ function cloudSound(row: ReelCutRow, which: PlaybackAudio): Response {
  * instead (cloudFootage). `file=audio` and `file=voice` give a cloud-clips cut's sound for its live preview (cloudSound).
  * A picture piece's `file=slide-NN.jpg` is the slide with its text burned in when it has a copy, else as uploaded;
  * `clean=1` always gives it as uploaded.
+ * `download=1` (a cut's own video or a picture file, never footage) answers with an attachment named from the row's title and
+ * version (lib/reels/download-name.ts), so the browser saves it; the name never comes from the request. Any other file is 400.
  */
 export const GET = guard(async (req: NextRequest): Promise<Response> => {
   const ref = req.nextUrl.searchParams.get("ref");
   const access = await requireOwned(schema.reelCuts, ref);
   const file = req.nextUrl.searchParams.get("file") ?? "";
   const footage = req.nextUrl.searchParams.get("footage") === "1";
+  const download = req.nextUrl.searchParams.get("download") === "1";
   if (!footage && file === COVER_PHOTO_FILE) {
+    if (download) return new Response("bad request", { status: 400 });
     const row = await getUploadedRow(access, ref as string);
     return row ? coverPhoto(row) : new Response("not found", { status: 404 });
   }
   const picture = !footage && isPictureFile(file);
   const sound = !footage && (PLAYBACK_AUDIO as readonly string[]).includes(file);
   if (!footage && !picture && !sound && !(MEDIA_FILES as readonly string[]).includes(file)) return new Response("bad request", { status: 400 });
+  if (download && (footage || sound || !(picture || (MEDIA_FILES as readonly string[]).includes(file)))) return new Response("bad request", { status: 400 });
   const row = await getUploadedRow(access, ref as string);
   if (!row) return new Response("not found", { status: 404 });
+  const downloadAs = download ? downloadName({ title: row.cut.title, version: row.version, file }) : undefined;
   // A picture of a picture piece is only ever served from the key stored on the row (a picture name on a video row is 404).
   // `clean=1`: a slide as uploaded, without the text burned into its copy (Review and edit draws the text over it).
-  if (picture) return cloudMedia(access, row.id, file, req.nextUrl.searchParams.get("clean") === "1");
+  if (picture) return cloudMedia(access, row.id, file, req.nextUrl.searchParams.get("clean") === "1", downloadAs);
   if (sound) return cloudSound(row, file as PlaybackAudio);
   if (footage && hasCloudClips(row.cut)) return cloudFootage(row, file);
   // A cut's video with a current copy in R2 plays from there, even where its local files are on this server:
   // streaming from the footage drive through the app is much slower, and the review page loads many at once.
-  if (!footage && row.cut[file as MediaFile] && !row.cut.cloudStale?.[file as MediaFile]) return cloudMedia(access, row.id, file as MediaFile);
+  if (!footage && row.cut[file as MediaFile] && !row.cut.cloudStale?.[file as MediaFile]) return cloudMedia(access, row.id, file as MediaFile, false, downloadAs);
   const cap = await capabilityOf(row, await readsLocalReels());
-  if (!cap.local) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);
+  if (!cap.local) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile, false, downloadAs);
 
   const relative = footage ? file : row.cut.local?.[file as MediaFile];
   let full: string;
@@ -118,17 +125,17 @@ export const GET = guard(async (req: NextRequest): Promise<Response> => {
     if (!relative) throw new Error("no local file");
     full = footage ? resolveInJob(row.job, relative) : resolveInCuts(row.job, relative);
   } catch {
-    return footage ? new Response("bad path", { status: 400 }) : cloudMedia(access, row.id, file as MediaFile);
+    return footage ? new Response("bad path", { status: 400 }) : cloudMedia(access, row.id, file as MediaFile, false, downloadAs);
   }
   const ext = full.slice(full.lastIndexOf(".")).toLowerCase();
   // Phone footage is .MOV; browsers are happier playing it when it is labelled as mp4.
   const type = footage ? (ext === ".mov" || ext === ".mp4" || ext === ".m4v" ? "video/mp4" : undefined) : TYPES[ext];
   const stat = await fs.stat(full).catch(() => null);
-  if (!type || !stat?.isFile()) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile);
-  return streamFile(full, stat.size, type, req.headers.get("range"));
+  if (!type || !stat?.isFile()) return footage ? new Response("not found", { status: 404 }) : cloudMedia(access, row.id, file as MediaFile, false, downloadAs);
+  return streamFile(full, stat.size, type, req.headers.get("range"), downloadAs);
 });
 
-function streamFile(full: string, size: number, type: string, rangeHeader: string | null): Response {
+function streamFile(full: string, size: number, type: string, rangeHeader: string | null, downloadAs?: string): Response {
   const range = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader ?? "");
   let start = 0;
   let end = size - 1;
@@ -176,6 +183,7 @@ function streamFile(full: string, size: number, type: string, rangeHeader: strin
       "Content-Length": String(end - start + 1),
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
+      ...(downloadAs ? { "Content-Disposition": `attachment; filename="${downloadAs}"` } : {}),
       ...(range ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
     },
   });
