@@ -309,7 +309,7 @@ export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; o
         {burnedIn && <p className="text-xs text-muted-foreground">This text is already in the video.</p>}
         {hook.trim() && !burnedIn && (
           <p className="text-xs text-muted-foreground">
-            {cloud ? "Click the text on the video, then drag it to move it or drag a corner to resize it. Double-click to change the words." : `Drag the text on the video to move it. ${HOOK_STYLE_LOCKED_NOTE}`} Shows for {placement.seconds.toFixed(1)}s.
+            {cloud ? "Click the text on the video, then drag it to move it, drag a corner or press the − and + buttons to resize it. Double-click to change the words." : `Drag the text on the video to move it. ${HOOK_STYLE_LOCKED_NOTE}`} Shows for {placement.seconds.toFixed(1)}s.
           </p>
         )}
       </Step>}

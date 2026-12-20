@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CORNERS, SIDES, barBelow, isCorner, keepInFrame, movedTo, nudgeOf, pastSlop, resized, widestLinePct, type BoxDragStart, type BoxHandle } from "@/lib/reels/text-box";
+import { CORNERS, SIDES, barBelow, isCorner, keepInFrame, movedTo, nudgeOf, pastSlop, resized, sizeLabel, steppedSize, widestLinePct, type BoxDragStart, type BoxHandle } from "@/lib/reels/text-box";
 import { previewLayout } from "@/lib/reels/text-layout";
 import { colorHex, textPalette } from "@/lib/reels/text-style";
 import { HoverTip } from "@/components/ui/hover-tip";
@@ -191,6 +191,12 @@ export function TextBox(props: TextBoxProps) {
       e.stopPropagation();
       onSelect(true);
       props.onMove(axis === "y" ? x : x + n.dx, y + n.dy);
+    } else if (onStyle && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "-" || e.key === "=" || e.key === "+")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = steppedSize(size, e.key === "-" ? -1 : 1);
+      if (next !== size) onStyle({ size: next });
+      props.onDone?.();
     } else if (e.key === "Enter" && onEditText) {
       e.preventDefault();
       e.stopPropagation();
@@ -213,7 +219,7 @@ export function TextBox(props: TextBoxProps) {
       data-text-box=""
       role="group"
       tabIndex={0}
-      aria-label={`${what[0].toUpperCase()}${what.slice(1)}. ${onStyle ? "Drag to move it, drag a corner to resize it, a side to fit more or fewer words on a line." : "Drag to move it."}${onEditText ? " Double-click or press Enter to change the words." : ""}`}
+      aria-label={`${what[0].toUpperCase()}${what.slice(1)}. ${onStyle ? "Drag to move it, drag a corner or press the minus and plus buttons to resize it, drag a side to fit more or fewer words on a line. Minus and plus keys also resize it." : "Drag to move it."}${onEditText ? " Double-click or press Enter to change the words." : ""}`}
       onPointerDown={editing ? undefined : (e) => drag(e, null)}
       onClick={(e) => e.stopPropagation()}
       onFocus={(e) => { if (e.target === box.current && !selected) onSelect(true); }}
@@ -261,7 +267,17 @@ export function TextBox(props: TextBoxProps) {
       )}
       {/* Sides after corners, so above them: on a one-line box the side grab points are kept short enough to leave the corner dots free. */}
       {handles && [...CORNERS, ...SIDES].map((h) => <Handle key={h} handle={h} onPointerDown={(e) => drag(e, h)} />)}
-      {handles && <ColourBar color={color} brand={brand} what={what} below={barBelow(y)} onPick={(c) => { onStyle?.({ color: c }); props.onDone?.(); }} />}
+      {handles && (
+        <StyleBar
+          color={color}
+          size={size}
+          brand={brand}
+          what={what}
+          below={barBelow(y)}
+          onPick={(c) => { onStyle?.({ color: c }); props.onDone?.(); }}
+          onStep={(d) => { onStyle?.({ size: steppedSize(size, d) }); props.onDone?.(); }}
+        />
+      )}
     </div>
   );
 }
@@ -298,29 +314,35 @@ function Handle({ handle, onPointerDown }: { handle: BoxHandle; onPointerDown: (
   );
 }
 
-/** The colours of the brand's palette, floating next to the selected box. Nothing else is on it. */
-function ColourBar({ color, brand, what, below, onPick }: { color: string; brand?: string; what: string; below: boolean; onPick: (name: string) => void }) {
+/** Floating next to the selected box: the brand's colours, then a size stepper (smaller, the size in pixels, bigger). */
+function StyleBar({ color, size, brand, what, below, onPick, onStep }: { color: string; size: number; brand?: string; what: string; below: boolean; onPick: (name: string) => void; onStep: (direction: 1 | -1) => void }) {
+  const step = "flex h-6 w-6 items-center justify-center rounded-full text-base font-bold leading-none text-white hover:bg-white/20 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent";
   return (
     <div
-      role="radiogroup"
-      aria-label={`Colour of the ${what}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      className="absolute left-1/2 z-20 flex -translate-x-1/2 gap-1.5 rounded-full bg-black/75 px-2 py-1.5 shadow-md"
+      className="absolute left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/75 px-2 py-1.5 shadow-md"
       style={below ? { top: "calc(100% + 16px)" } : { bottom: "calc(100% + 16px)" }}
     >
-      {textPalette(brand).colors.map((c) => (
-        <HoverTip content={c.label}><button
-          key={c.name}
-          type="button"
-          role="radio"
-          aria-checked={color === c.name}
-          aria-label={c.label}
-          onClick={() => onPick(c.name)}
-          className={`h-6 w-6 rounded-full border border-white/70 ${color === c.name ? "ring-2 ring-white ring-offset-2 ring-offset-black/75" : ""}`}
-          style={{ backgroundColor: c.hex }}
-        /></HoverTip>
-      ))}
+      <div role="radiogroup" aria-label={`Colour of the ${what}`} className="flex gap-1.5">
+        {textPalette(brand).colors.map((c) => (
+          <HoverTip key={c.name} content={c.label}><button
+            type="button"
+            role="radio"
+            aria-checked={color === c.name}
+            aria-label={c.label}
+            onClick={() => onPick(c.name)}
+            className={`h-6 w-6 rounded-full border border-white/70 ${color === c.name ? "ring-2 ring-white ring-offset-2 ring-offset-black/75" : ""}`}
+            style={{ backgroundColor: c.hex }}
+          /></HoverTip>
+        ))}
+      </div>
+      <div aria-hidden="true" className="h-4 w-px bg-white/30" />
+      <div role="group" aria-label={`Size of the ${what}`} className="flex items-center">
+        <HoverTip content="Smaller"><button type="button" aria-label={`Make the ${what} smaller`} disabled={steppedSize(size, -1) === size} onClick={() => onStep(-1)} className={step}>&minus;</button></HoverTip>
+        <span aria-live="polite" className="w-7 text-center text-xs font-medium text-white tabular-nums">{sizeLabel(size)}</span>
+        <HoverTip content="Bigger"><button type="button" aria-label={`Make the ${what} bigger`} disabled={steppedSize(size, 1) === size} onClick={() => onStep(1)} className={step}>+</button></HoverTip>
+      </div>
     </div>
   );
 }
