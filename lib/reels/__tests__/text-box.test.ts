@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barBelow, movedTo, nudgeOf, pastSlop, resized, sizeFromCorner, widthFromSide, type BoxDragStart } from "../text-box";
+import { barBelow, movedTo, nudgeOf, pastSlop, resized, sizeFromCorner, sizeLabel, steppedSize, widthFromSide, type BoxDragStart } from "../text-box";
 import { previewLayout } from "../text-layout";
 
 // A 360 x 640 preview; a box centred at (180, 128) = 50%, 20%; 7% words in an 88% box. The corner grabbed is 100 px right and 30 px down of the centre.
@@ -77,5 +77,25 @@ describe("keys and the colour bar", () => {
   it("puts the bar under a box near the top", () => {
     expect(barBelow(10)).toBe(true);
     expect(barBelow(50)).toBe(false);
+  });
+});
+
+describe("the size buttons", () => {
+  it("steps by 0.5 up and down", () => {
+    expect(steppedSize(7, 1)).toBe(7.5);
+    expect(steppedSize(7, -1)).toBe(6.5);
+  });
+
+  it("stops at 3 and 14", () => {
+    expect(steppedSize(14, 1)).toBe(14);
+    expect(steppedSize(3, -1)).toBe(3);
+    expect(steppedSize(13.8, 1)).toBe(14);
+    expect(steppedSize(3.2, -1)).toBe(3);
+  });
+
+  it("labels the size in pixels on the 1080 px frame", () => {
+    expect(sizeLabel(7)).toBe(76);
+    expect(sizeLabel(10)).toBe(108);
+    expect(sizeLabel(3)).toBe(32);
   });
 });

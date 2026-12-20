@@ -70,7 +70,7 @@ export function SlideTextPanel({ cut, file, index, draft, disabled }: { cut: Ree
               /></HoverTip>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">Drag the text on the picture to move it. Drag a corner to resize it. Double-click it to change the words.</p>
+          <p className="text-xs text-muted-foreground">Drag the text on the picture to move it. Drag a corner, or press the − and + buttons, to resize it. Double-click it to change the words.</p>
         </>
       )}
     </section>

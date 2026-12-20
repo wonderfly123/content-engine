@@ -68,6 +68,12 @@ export function resized(s: BoxDragStart, handle: BoxHandle, px: number, py: numb
   return isCorner(handle) ? { size: sizeFromCorner(s, px, py) } : { width: widthFromSide(s, handle as "w" | "e", px) };
 }
 
+/** The size one step bigger (1) or smaller (-1): 0.5 a step, kept from 3 to 14 like a corner drag, so it stops at the limits. */
+export const steppedSize = (size: number, direction: 1 | -1): number => clampTextSize(size + direction * 0.5, size);
+
+/** The size as the reviewer reads it: pixels on the 1080-wide frame. */
+export const sizeLabel = (size: number): number => Math.round(size * 10.8);
+
 /** An arrow key's nudge of the selected box, percent of the frame: 0.5 a press, 2 with Shift. Null for any other key. */
 export function nudgeOf(key: string, shift: boolean): { dx: number; dy: number } | null {
   const step = shift ? 2 : 0.5;
