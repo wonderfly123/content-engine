@@ -8,6 +8,7 @@ import { BarChart3, ExternalLink, FileText, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PostSummary, PostTabs } from "@/components/reels/post-tabs";
+import { DownloadCut, DownloadPictures } from "@/components/reels/download-cut";
 import { Player, cutIds, send } from "@/components/reels/shared";
 import { SlideViewer } from "@/components/reels/slide-viewer";
 import { isPicture, pictureSubtitle } from "@/components/reels/picture-logic";
@@ -151,6 +152,7 @@ export function ScheduledPanel({
               <Link href={`/analytics/post/${post.id}`}><BarChart3 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Analytics</Link>
             </Button>
           )}
+          {cut && (isPicture(cut) ? <DownloadPictures cut={cut} className="min-h-9" /> : <DownloadCut cut={cut} file={cut.final ?? cut.preview} className="min-h-9" />)}
           {post.externalUrl && (
             <Button asChild variant="outline" size="sm" className="min-h-9">
               <a href={post.externalUrl} target="_blank" rel="noreferrer"><ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />On Instagram</a>

@@ -20,6 +20,7 @@ import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
 import { HookOverlay } from "./hook-overlay";
+import { DownloadCut, type DownloadSettings } from "./download-cut";
 import { PendingEditPlayer } from "./pending-edit-player";
 import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
 import { useTextBoxSelection } from "./text-box";
@@ -201,6 +202,18 @@ export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; o
     if (edit.accept || cut.finishing) return "You accepted this cut. It is being finished in the background.";
     return voice && !take ? "Record your voice-over, or choose No voice-over." : null;
   };
+  // Download gives what the player shows: unsaved captions are saved first and a cloud cut's take is sent to storage
+  // (once per take), then the server renders the same choices Accept would (lib/reels/cloud-download.ts).
+  const sentTake = useRef<Blob | null>(null);
+  const downloadSettings = cut.cloudExtras && !local ? async (): Promise<DownloadSettings> => {
+    await captions.save();
+    if (cloud && voice && take && sentTake.current !== take) {
+      await uploadTake(cut, take);
+      sentTake.current = take;
+    }
+    return { voice: cloud && voice, hook: extras ? hook.trim() : cut.hookBurned ?? "", placement, style: cloud ? hookStyle : null };
+  } : undefined;
+  const downloadBlock = pending || cut.rendering ? "Your edit is still rendering. Download is ready when the new video lands." : cloud && voice && !take ? "Record your voice-over, or choose No voice-over, to download." : recording ? "Finish recording to download." : undefined;
   const blocked = cut.rendering ? (renderBlock() ?? (caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null)) : duration <= 0 ? "Loading the video…" : keep.length === 0 ? "Nothing is left of the video." : voice && !take ? (method === "ai" ? "Generate the AI voice-over, or choose No voice-over." : "Record your voice-over, or choose No voice-over.") : caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : null;
 
   const choose = (on: boolean, how: "record" | "ai" = method) => {
@@ -249,6 +262,7 @@ export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; o
           )}
         </Player>
         </div>
+        <DownloadCut cut={cut} file={cut.preview} disabledReason={downloadBlock} settings={downloadSettings} />
         {!canEdit ? null : cut.clips ? (
           <>
             {/* While rendering, the player above says so (PendingEditPlayer); editing waits for the new video. */}
@@ -267,7 +281,8 @@ export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; o
               </p>
             )}
             <ClipEditor cut={cut} open={editingClips} onClose={() => setEditingClips(false)} onSaved={onDone} hook={hook} placement={placement} onPlacement={setPlacement} hookStyle={hookStyle}
-              onHookStyle={cloud ? changeHookStyle : undefined} onHookText={extras ? setHook : undefined} captions={cut.captions ? { lines: cut.captions.lines, draft: captions } : undefined} />
+              onHookStyle={cloud ? changeHookStyle : undefined} onHookText={extras ? setHook : undefined} captions={cut.captions ? { lines: cut.captions.lines, draft: captions } : undefined}
+              downloadSettings={downloadSettings} downloadBlock={downloadBlock} />
           </>
         ) : (
           <TrimEditor videoRef={videoRef} time={time} duration={duration} keep={keep} trim={trim} onChange={setTrim} locked={takeLocksEdit} />

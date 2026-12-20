@@ -2,6 +2,7 @@
 
 import { Badge } from "@/components/ui/badge";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DownloadCut, DownloadPictures } from "@/components/reels/download-cut";
 import { FinalReview, Scheduled } from "@/components/reels/final-review";
 import { PictureFinal, PictureScheduled } from "@/components/reels/picture-final";
 import { PictureReview } from "@/components/reels/picture-review";
@@ -43,7 +44,7 @@ function editorStatus(cut: ReelCutView): string {
   return todo.length ? `Waiting for ${todo.join(", ")}.` : "Waiting for the finished file and caption.";
 }
 
-const media = (cut: ReelCutView) => (isPicture(cut) ? <SlideViewer cut={cut} /> : <Player cut={cut} file={cut.preview} />);
+const media = (cut: ReelCutView) => (isPicture(cut) ? <><SlideViewer cut={cut} /><DownloadPictures cut={cut} /></> : <><Player cut={cut} file={cut.preview} /><DownloadCut cut={cut} file={cut.preview} /></>);
 
 /**
  * One cut opened for review: its header and the review UI for the stage it is in (Claude queue, Review and edit,

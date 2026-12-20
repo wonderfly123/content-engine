@@ -4,7 +4,7 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Archive, Heart } from "lucide-react";
+import { Archive, Download, Heart } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { KindIcon, KIND_LABEL } from "@/components/assets/kind-icon";
@@ -172,6 +172,14 @@ export default function AssetDetailPage({ params }: { params: Promise<{ id: stri
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-3">
           <Preview asset={asset} />
+          {/* Everyone who can see the asset can download it; the server answers 404 for anything without a stored file. */}
+          {!posted && (
+            <Button asChild variant="outline" size="sm" className="w-fit">
+              <a href={`/api/assets/${asset.id}/download`} download>
+                <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Download
+              </a>
+            </Button>
+          )}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <Fact label="Type">
               <span className="inline-flex items-center gap-1.5">

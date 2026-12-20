@@ -25,6 +25,7 @@ import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
 import type { PictureSize, PostShape, SlideFrame } from "@/lib/reels/slide-frame"; import type { SlideTextBlock } from "@/lib/reels/slide-text";
 import type { CutPlan } from "@/lib/reels/plan";
+import type { CloudDownload } from "@/lib/reels/download-plan";
 
 /** What a request about a cut names: its row id. */
 export type CutRef = { ref: string };
@@ -294,6 +295,8 @@ export interface CloudClips {
   queuedAccept?: QueuedAccept | null;
   /** How the last render ended, and what it cost in container seconds. */
   lastRender?: { at: string; jobId: string; ok: boolean; computeSeconds: number | null; error?: string };
+  /** The video Download made with the reviewer's current choices (lib/reels/cloud-download.ts): a side render that never changes the cut. */
+  download?: CloudDownload | null;
 }
 
 /** A cut as stored in `reel_cuts.cut`: review state, R2 keys, and the optional local-file attachment. */

@@ -132,6 +132,7 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: MIXED,
   },
   { route: "app/api/assets/[id]/route.ts", method: "GET", build: assetParam },
+  { route: "app/api/assets/[id]/download/route.ts", method: "GET", build: assetParam, skipOwnerControl: "the seeded asset is an outside link, not a stored file, so its owner gets 404 too" },
   {
     route: "app/api/assets/[id]/route.ts",
     method: "PATCH",

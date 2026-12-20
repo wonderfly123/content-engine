@@ -21,6 +21,7 @@ import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-lo
 import { SlideViewer } from "./slide-viewer";
 import { useSlideReorder } from "./use-slide-reorder";
 import { DeleteCut } from "./delete-cut";
+import { DownloadPictures } from "./download-cut";
 import { PostSummary, PostTabs } from "./post-tabs";
 import { Split, cutIds, patch, send } from "./shared";
 
@@ -38,7 +39,7 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
     onError: (e) => toast.error((e as Error).message),
   });
   return (
-    <Split video={<SlideViewer cut={cut} />}>
+    <Split video={<><SlideViewer cut={cut} /><DownloadPictures cut={cut} /></>}>
       <Badge className="w-fit">Scheduled</Badge>
       <p className="text-sm text-muted-foreground">
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {pictureTypeLabel(cut)}. See the Calendar.
@@ -149,7 +150,7 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   ) : null;
 
   return (
-    <Split video={<SlideViewer cut={cut} onReorder={reorder} />} footer={footer}>
+    <Split video={<><SlideViewer cut={cut} onReorder={reorder} /><DownloadPictures cut={cut} /></>} footer={footer}>
       <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab} changes={changesTab}
         problems={{ caption: !caption.trim() || errTab === "caption", people: errTab === "people", post: errTab === "post" }} />
     </Split>

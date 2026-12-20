@@ -21,7 +21,7 @@ vi.mock("@/lib/db", async () => {
   return { ...actual, db: await makeTestDb() };
 });
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => state.current }));
-const r2 = vi.hoisted(() => ({ presignGet: vi.fn((key: string, expires?: number) => `https://r2.test/get/${key}?exp=${expires}`) }));
+const r2 = vi.hoisted(() => ({ presignGet: vi.fn((key: string, expires?: number, opts?: { downloadAs?: string }) => `https://r2.test/get/${key}?exp=${expires}${opts?.downloadAs ? `&name=${encodeURIComponent(opts.downloadAs)}` : ""}`) }));
 vi.mock("@/lib/storage/r2", async () => ({ ...(await vi.importActual<typeof import("@/lib/storage/r2")>("@/lib/storage/r2")), ...r2 }));
 
 import { GET as mediaRoute } from "../media/route";
@@ -92,6 +92,14 @@ describe("GET /api/reels/media for a picture piece", () => {
     expect((await get(videoRef, "thumb.jpg")).status).toBe(404);
     expect((await get(videoRef, "preview")).status).toBe(302);
     expect((await get(videoRef, "final")).status).toBe(302);
+  });
+
+  it("download=1 names a slide from the row's title, and is 404 for another workspace", async () => {
+    const res = await mediaRoute(new NextRequest(`http://localhost/api/reels/media?ref=${pictureRef}&file=slide-02.jpg&download=1`));
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get("Location")!).searchParams.get("name")).toBe("Pics 02.jpg");
+    as(b.user);
+    expect((await mediaRoute(new NextRequest(`http://localhost/api/reels/media?ref=${pictureRef}&file=slide-02.jpg&download=1`))).status).toBe(404);
   });
 
   it("is 404 for a member of another workspace", async () => {

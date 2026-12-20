@@ -263,15 +263,17 @@ export const isPictureFile = (file: string): boolean => SLIDE_FILE.test(file) ||
  * A slide is its copy with the text burned in when it has one (what Final review shows and what posts); `clean` asks
  * for the picture as uploaded, which Review and edit draws the text over.
  */
-export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile | string, opts: { clean?: boolean } = {}): Promise<string | null> {
+export async function uploadedMediaUrl(scope: CutScope, ref: string, file: MediaFile | string, opts: { clean?: boolean; downloadAs?: string } = {}): Promise<string | null> {
   const row = await getUploadedRow(scope, ref);
   if (!row) return null;
+  // A plain view link is signed exactly as before; only a download carries a name.
+  const link = (key: string) => (opts.downloadAs ? presignGet(key, MEDIA_LINK_SECONDS, { downloadAs: opts.downloadAs }) : presignGet(key, MEDIA_LINK_SECONDS));
   if (isPictureFile(file)) {
     if (!isPictureKind(row.cut.kind)) return null;
     const slide = row.cut.slides?.find((s) => s.file === file);
     const key = file === THUMB_FILE ? row.cut.thumb?.key : slide && (opts.clean ? slide.key : postedKey(slide));
-    return key ? presignGet(key, MEDIA_LINK_SECONDS) : null;
+    return key ? link(key) : null;
   }
   const key = file === "final" ? row.cut.final : file === "preview" ? row.cut.preview : undefined;
-  return key ? presignGet(key, MEDIA_LINK_SECONDS) : null;
+  return key ? link(key) : null;
 }

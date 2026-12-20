@@ -16,6 +16,9 @@ export const cutIds = (cut: ReelCutView): Record<string, string> => ({ ref: cut.
  */
 export const mediaUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), file, v: String(cut.version) }).toString()}`;
 
+/** The same link as `mediaUrl`, answered as a download: the server names the file from the cut's title and version. */
+export const downloadUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), file, download: "1", v: String(cut.version) }).toString()}`;
+
 /** A clip's source footage (clip editor): the local file where the cut's local files are, or a library video's web copy (`file` = asset id). */
 export const footageUrl = (cut: ReelCutView, file: string) => `/api/reels/media?${new URLSearchParams({ ...cutIds(cut), footage: "1", file }).toString()}`;
 
