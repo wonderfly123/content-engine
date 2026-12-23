@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db, rowsOf } from "@/lib/db";
 import { assetEvents, assetPeople, assets, brandPeople, draftAssets } from "@/lib/db/schema";
-import type { TagVocabulary } from "./tag-vocabulary";
+import type { PanelConfig, TagVocabulary } from "./tag-vocabulary";
 import type { ListAssetsQuery } from "./types";
 import { FINISHED_SECTION_VALUE, POSTED_SOURCE } from "./posted";
 import { assetColumns, type AssetData } from "./columns";
@@ -227,6 +227,8 @@ export interface Facets extends FacetLists {
   posted: number;
   /** How many assets (of the other filters) need review: the "Needs review" row shows only when this is above 0. */
   needsTagging: number;
+  /** The brand's filter panel changes; null for the standard panel. */
+  panel: PanelConfig | null;
 }
 
 const TOP_TAGS = 60;
@@ -336,7 +338,7 @@ export async function facetCounts(q: ListQuery, vocabulary?: TagVocabulary): Pro
       .leftJoin(assetEvents, eq(assets.eventId, assetEvents.id))
       .where(and(...buildConditions(q, "finished"), postedSql())),
   ]);
-  return { ...lists, available: available ?? lists, picked: Number(picked[0]?.n ?? 0), needsTagging: Number(needsTagging[0]?.n ?? 0), finished: Number(finished[0]?.n ?? 0), posted: Number(posted[0]?.n ?? 0) };
+  return { ...lists, available: available ?? lists, picked: Number(picked[0]?.n ?? 0), needsTagging: Number(needsTagging[0]?.n ?? 0), finished: Number(finished[0]?.n ?? 0), posted: Number(posted[0]?.n ?? 0), panel: vocabulary?.panel ?? null };
 }
 
 /** The query as the route reads it: repeated parameters become arrays, everything else the last value. */

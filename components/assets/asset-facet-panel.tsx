@@ -13,7 +13,7 @@ import {
   activeFilterCount, labelOf, monthLabel, toggle, type AssetFilters,
 } from "@/app/(brand)/assets/filters";
 import { KIND_LABEL } from "./kind-icon";
-import { eventOptions, groupShown, isGroupOpen, optionsFor, stickOpen, tagSectionsFor, type Option as Opt } from "./facet-options";
+import { eventOptions, groupShown, isGroupOpen, optionsFor, panelHides, splitTagSections, stickOpen, type Option as Opt } from "./facet-options";
 import type { AssetFacets } from "./use-asset-library";
 import { HoverTip } from "@/components/ui/hover-tip";
 
@@ -69,11 +69,15 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
   const f = filters;
   // What the whole library offers decides which groups exist; an older server without it falls back to the filtered lists.
   const av = facets?.available ?? facets ?? undefined;
+  const panel = facets?.panel;
+  const tagSplit = useMemo(() => splitTagSections(av, facets?.tags, f.tags, tagQuery, panel?.sections), [av, facets?.tags, f.tags, tagQuery, panel]);
 
   const selectedBy: Record<string, number> = {
     type: f.kind ? 1 : 0, event: f.eventIds.length + f.months.length, client: f.clients.length, orientation: f.orientations.length,
-    eventType: f.eventTypes.length, source: f.sources.length, rights: f.rights.length, person: f.personIds.length, date: (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0), tags: f.tags.length, posted: f.posted ? 1 : 0,
+    eventType: f.eventTypes.length, source: f.sources.length, rights: f.rights.length, person: f.personIds.length, date: (f.capturedFrom ? 1 : 0) + (f.capturedTo ? 1 : 0), tags: facets ? tagSplit.restSelected : 0, posted: f.posted ? 1 : 0,
+    ...Object.fromEntries(tagSplit.sections.map((s) => [s.id, s.selected])),
   };
+  const hidden = (id: Parameters<typeof panelHides>[1]) => panelHides(panel, id, selectedBy[id]);
   const selectedKey = JSON.stringify(selectedBy);
   useEffect(() => setOpenState((s) => stickOpen(s, selectedBy)), [selectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const groupProps = (id: string) => ({ open: isGroupOpen(openState[id], selectedBy[id] ?? 0), onToggle: (open: boolean) => setOpenState((s) => (s[id] === open ? s : { ...s, [id]: open })), badge: selectedBy[id] });
@@ -99,7 +103,7 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
     }
     return groups;
   }, [events, eventQuery]);
-  const tagSections = useMemo(() => tagSectionsFor(av, facets?.tags, f.tags, tagQuery), [av, facets?.tags, f.tags, tagQuery]);
+  const everyTagHint = f.tags.length > 1 && <p className="mt-1 px-1 text-xs text-muted-foreground">Assets must have every selected tag.</p>;
 
   const filtering = activeFilterCount(f) > 0;
   const vocab = (order: readonly string[], key: "orientations" | "eventTypes" | "sources" | "rights" | "clients", selected: string[]) => optionsFor(order, av?.[key], facets?.[key], selected);
@@ -152,7 +156,16 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
         </Group>
       )}
 
-      {groupShown(av?.events, f.eventIds.length + f.months.length) && (
+      {tagSplit.sections.map((s) => (
+        <Group key={s.id} title={s.title} {...groupProps(s.id)}>
+          <div className="max-h-64 overflow-auto pr-1">
+            <Options options={s.tags} selected={f.tags} onToggle={(v) => onChange({ tags: toggle(f.tags, v) })} />
+          </div>
+        </Group>
+      ))}
+      {tagSplit.sections.length > 0 && everyTagHint && <div className="border-b px-3 pb-2">{everyTagHint}</div>}
+
+      {!hidden("event") && groupShown(av?.events, f.eventIds.length + f.months.length) && (
         <Group title="Event" {...groupProps("event")}>
           {events.length > 12 && <Input value={eventQuery} onChange={(e) => setEventQuery(e.target.value)} placeholder="Find an event" aria-label="Find an event" className="mb-2 h-8 text-sm" />}
           {monthGroups.length === 0 ? (
@@ -191,7 +204,7 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
         </Group>
       )}
 
-      {groupShown(av?.clients, f.clients.length) && (
+      {!hidden("client") && groupShown(av?.clients, f.clients.length) && (
         <Group title="Client" {...groupProps("client")}>
           <div className="max-h-48 overflow-auto pr-1">
             <Options options={vocab([], "clients", f.clients)} selected={f.clients} onToggle={(v) => onChange({ clients: toggle(f.clients, v) })} />
@@ -199,51 +212,53 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
         </Group>
       )}
 
-      {groupShown(av?.orientations, f.orientations.length) && (
+      {!hidden("orientation") && groupShown(av?.orientations, f.orientations.length) && (
         <Group title="Orientation" {...groupProps("orientation")}>
           <Options options={vocab(ORIENTATION_VALUES, "orientations", f.orientations)} labels={ORIENTATION_LABEL} selected={f.orientations} onToggle={(v) => onChange({ orientations: toggle(f.orientations, v) })} />
         </Group>
       )}
 
-      {groupShown(av?.eventTypes, f.eventTypes.length) && (
+      {!hidden("eventType") && groupShown(av?.eventTypes, f.eventTypes.length) && (
         <Group title="Event type" {...groupProps("eventType")}>
           <Options options={vocab(Object.keys(EVENT_TYPE_LABEL), "eventTypes", f.eventTypes)} labels={EVENT_TYPE_LABEL} selected={f.eventTypes} onToggle={(v) => onChange({ eventTypes: toggle(f.eventTypes, v) })} />
         </Group>
       )}
 
-      {groupShown(av?.sources, f.sources.length) && (
+      {!hidden("source") && groupShown(av?.sources, f.sources.length) && (
         <Group title="Shot on" {...groupProps("source")}>
           <Options options={vocab(SOURCE_VALUES, "sources", f.sources)} labels={SOURCE_LABEL} selected={f.sources} onToggle={(v) => onChange({ sources: toggle(f.sources, v) })} />
         </Group>
       )}
 
-      {groupShown(av?.rights, f.rights.length) && (
+      {!hidden("rights") && groupShown(av?.rights, f.rights.length) && (
         <Group title="Usage rights" {...groupProps("rights")}>
           <Options options={vocab(RIGHTS_VALUES, "rights", f.rights)} labels={RIGHTS_LABEL} selected={f.rights} onToggle={(v) => onChange({ rights: toggle(f.rights, v) })} />
         </Group>
       )}
 
-      <Group title="Capture date" {...groupProps("date")}>
-        <div className="space-y-2 px-1 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="captured-from">From</label>
-            <DatePicker id="captured-from" value={f.capturedFrom || null} max={f.capturedTo || undefined} onChange={(v) => onChange({ capturedFrom: v ?? "" })} className="h-8 w-40 text-sm" />
+      {!hidden("date") && (
+        <Group title="Capture date" {...groupProps("date")}>
+          <div className="space-y-2 px-1 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="captured-from">From</label>
+              <DatePicker id="captured-from" value={f.capturedFrom || null} max={f.capturedTo || undefined} onChange={(v) => onChange({ capturedFrom: v ?? "" })} className="h-8 w-40 text-sm" />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="captured-to">To</label>
+              <DatePicker id="captured-to" value={f.capturedTo || null} min={f.capturedFrom || undefined} onChange={(v) => onChange({ capturedTo: v ?? "" })} className="h-8 w-40 text-sm" />
+            </div>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="captured-to">To</label>
-            <DatePicker id="captured-to" value={f.capturedTo || null} min={f.capturedFrom || undefined} onChange={(v) => onChange({ capturedTo: v ?? "" })} className="h-8 w-40 text-sm" />
-          </div>
-        </div>
-      </Group>
+        </Group>
+      )}
 
-      {groupShown(av?.tags, f.tags.length) && (
+      {tagSplit.hasRest && (
         <Group title="Tags" {...groupProps("tags")}>
-          {((av?.tags.length ?? 0) > 10 || tagQuery) && <Input value={tagQuery} onChange={(e) => setTagQuery(e.target.value)} placeholder="Find a tag" aria-label="Find a tag" className="mb-2 h-8 text-sm" />}
-          {tagSections.length === 0 ? (
+          {(tagSplit.restSize > 10 || tagQuery) && <Input value={tagQuery} onChange={(e) => setTagQuery(e.target.value)} placeholder="Find a tag" aria-label="Find a tag" className="mb-2 h-8 text-sm" />}
+          {tagSplit.rest.length === 0 ? (
             <p className="text-xs text-muted-foreground">{tagQuery ? "No tag matches." : "No tags yet."}</p>
           ) : (
             <div className="max-h-64 overflow-auto pr-1">
-              {tagSections.map((sec) => (
+              {tagSplit.rest.map((sec) => (
                 <div key={sec.title} className="mb-1">
                   {sec.title && <p className="px-1 pb-0.5 pt-1.5 text-xs font-medium text-muted-foreground">{sec.title}</p>}
                   <Options options={sec.tags} selected={f.tags} onToggle={(v) => onChange({ tags: toggle(f.tags, v) })} />
@@ -251,7 +266,7 @@ function PanelBody({ facets, filters, onChange, onClear }: Props) {
               ))}
             </div>
           )}
-          {f.tags.length > 1 && <p className="mt-1 px-1 text-xs text-muted-foreground">Assets must have every selected tag.</p>}
+          {tagSplit.sections.length === 0 && everyTagHint}
         </Group>
       )}
       <Group title="Instagram" {...groupProps("posted")}>

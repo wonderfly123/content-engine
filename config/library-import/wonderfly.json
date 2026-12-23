@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "brand": "wonderfly",
+  "eventFolderPattern": "^(\\d{4})-(0[1-9]|1[0-2])\\s+(.+)$",
+  "manifestFileName": "manifest.csv",
+  "containers": [],
+  "defaultCaptureSource": "unknown",
+  "exifMakes": {
+    "iphone": ["Apple"],
+    "pro_camera": ["Canon", "Sony", "Nikon", "Fujifilm", "Panasonic", "Blackmagic", "RED", "Leica", "Olympus", "Hasselblad", "Arri", "DJI"]
+  },
+  "aliases": [],
+  "kinds": [],
+  "sections": []
+}
