@@ -95,7 +95,7 @@ export interface ListedUploadedCut {
   kind: PieceKind;
   /** How many pictures a carousel or single picture post has; absent for a video. */
   slideCount?: number;
-  /** A photo Story (1080x1920): it posts only as a Story, with no caption, collaborators or tags. Absent otherwise. */
+  /** A photo Story (1080x1920): it posts only as a Story, with no caption or collaborators (people can be mentioned). Absent otherwise. */
   story?: true;
   /** Absent for a carousel or single picture post. */
   seconds?: number;

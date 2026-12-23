@@ -101,7 +101,7 @@ export function PictureReview({ cut, onDone, onSentBack }: { cut: ReelCutView; o
       {file && <SlidePicturesPanel cut={cut} pics={pictures} file={file} index={index} disabled={busy} />}
       {file && <SlideFramePanel cut={cut} file={file} index={index} draft={frame} disabled={busy} />}
       {file && <SlideTextPanel cut={cut} file={file} index={index} draft={text} disabled={busy} />}
-      {isPictureStory(cut) ? <p className="text-xs text-muted-foreground">A photo Story. A Story has no caption, collaborators or tags.</p> : <section className="flex flex-col gap-2">
+      {isPictureStory(cut) ? <p className="text-xs text-muted-foreground">A photo Story. A Story has no caption or collaborators. You can mention people in Final review.</p> : <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Caption</h3>
         <CaptionField draft={caption} disabled={busy} />
       </section>}

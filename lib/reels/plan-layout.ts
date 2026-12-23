@@ -176,18 +176,18 @@ export function nextFreeFeedDay(cuts: readonly Planned[], today: string): string
 /**
  * The plan a cut from the tray gets when dropped on `date` in `lane`: feed at 11:00 on weekdays and 09:00 at weekends,
  * trial at 17:00 (the usual food and beverage posting windows). A video in Feed goes to the Reels tab only until someone picks the grid; a picture piece is a grid post
- * (a photo Story is a Story, with nobody invited or tagged). In
+ * (a photo Story is a Story, with nobody invited). People tagged come along wherever it goes. In
  * Feed it keeps the collaborators chosen in Final review; a trial takes none.
  */
 export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[]; slideSize?: ReelCutView["slideSize"] }, date: string, lane: Lane): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
   const picture = isPictureCut(cut);
-  // The people tagged in Final review come along in either lane.
+  // The people tagged in Final review come along in either lane, and on a Story.
   const tags = cut.userTags?.length ? { userTags: [...cut.userTags] } : {};
   if (lane === "trial") {
     if (picture) return { ok: false, problem: "A carousel or picture post can't be a trial Reel." };
     return { ok: true, plan: { date, time: "17:00", mode: "trial-manual", collaborators: [], ...tags } };
   }
-  if (isPictureStory(cut)) return { ok: true, plan: { date, time: feedTime(date), mode: "story", collaborators: [] } };
+  if (isPictureStory(cut)) return { ok: true, plan: { date, time: feedTime(date), mode: "story", collaborators: [], ...tags } };
   return { ok: true, plan: { date, time: feedTime(date), mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3), ...tags } };
 }
 

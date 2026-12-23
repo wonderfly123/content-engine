@@ -47,7 +47,7 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {pictureTypeLabel(cut)}. See the Calendar.
       </p>
       {!story && collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
-      {!story && tagsLabel(cut) && <p className="text-sm text-muted-foreground">{tagsLabel(cut)}</p>}
+      {tagsLabel(cut) && <p className="text-sm text-muted-foreground">{tagsLabel(cut)}</p>}
       {!story && cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
       {canApprove && (
         <>
@@ -61,7 +61,7 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
   );
 }
 
-/** Final review of a carousel or single picture: confirm the caption, pick a time, approve. No cover, no Reel type. A photo Story: only the time. */
+/** Final review of a carousel or single picture: confirm the caption, pick a time, approve. No cover, no Reel type. A photo Story: the time, and anyone to mention. */
 export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const canApprove = useCan("approve");
   const canEdit = useCan("edit");
@@ -119,14 +119,14 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
   );
   const peopleTab = canApprove && (
     <>
-      <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />
-      <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={userTags} onChange={setUserTags} suggestions={collab.suggestions} />
+      {!story && <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />}
+      <TagPeople id={`tags-${cut.ref}`} story={story} cutRef={cut.ref} names={userTags} onChange={setUserTags} suggestions={collab.suggestions} />
     </>
   );
   const where = pictureWhere(cut);
   const needsCaption = !story && !caption.trim();
   const footer = (
-    <PostSummary line={summaryLine({ when, where, collabs: story ? 0 : collab.names.length, tags: story ? 0 : userTags.length })}>
+    <PostSummary line={summaryLine({ when, where, collabs: story ? 0 : collab.names.length, tags: userTags.length })}>
       {canApprove ? (
         <>
           {needsCaption && <p className="text-xs text-muted-foreground">Add a caption to approve.</p>}
@@ -155,7 +155,7 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
 
   return (
     <Split video={<><SlideViewer cut={cut} onReorder={reorder} /><DownloadPictures cut={cut} /></>} footer={footer}>
-      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={story ? null : captionTab} people={story ? null : peopleTab} changes={changesTab}
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={story ? null : captionTab} people={peopleTab} changes={changesTab}
         problems={{ caption: needsCaption || errTab === "caption", people: errTab === "people", post: errTab === "post" }} />
     </Split>
   );

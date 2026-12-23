@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AccessError, guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
-import { userTagsFor } from "@/lib/publishing/user-tags";
+import { checkUserTags } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, REEL_MODES } from "@/lib/reels/placement";
 import { unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
 import { approveCut } from "@/lib/reels/schedule-row";
@@ -24,7 +24,7 @@ const bodySchema = z.object({
   hook: z.string().max(120).optional(),
   /** Instagram usernames to invite as collaborators; checked below (up to 3, not for a Story). */
   collaborators: z.array(z.string().max(60)).max(20).optional(),
-  /** Instagram usernames tagged in the post; checked below (up to 20, not for a Story). */
+  /** Instagram usernames tagged in the post (mentioned, on a Story); checked below (up to 20). */
   userTags: z.array(z.string().max(60)).max(40).optional(),
 });
 
@@ -40,7 +40,7 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const { ref, caption, when, mode, coverAt, hook } = parsed.data;
   const collabs = collaboratorsFor(mode, parsed.data.collaborators);
   if (!collabs.ok) return NextResponse.json({ error: collabs.problem }, { status: 400 });
-  const tags = userTagsFor(mode === "story", parsed.data.userTags);
+  const tags = checkUserTags(parsed.data.userTags);
   if (!tags.ok) return NextResponse.json({ error: tags.problem }, { status: 400 });
   try {
     const done = await approveCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook, collaborators: collabs.names, userTags: tags.names }, await readsLocalReels());

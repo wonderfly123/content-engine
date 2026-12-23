@@ -40,8 +40,9 @@ slides and press Accept (or write a note and press Send back); in Final review t
 only the caption, the date and time, and "Approve and schedule". It posts to Instagram as the pictures you uploaded.
 
 A photo Story (uploaded with shape `story`, `list_cuts` shows `story: true`) is simpler still: in Final review only
-the date and time, then "Approve and schedule". It posts as a Story, which lasts 24 hours and has no caption. When
-Posting is on, `schedule_cuts` takes it with no `place` (or `story`) and no caption, collaborators or tags.
+the date and time (and "Mention people", if they want: public accounts only), then "Approve and schedule". It posts
+as a Story, which lasts 24 hours and has no caption. When Posting is on, `schedule_cuts` takes it with no `place`
+(or `story`) and no caption or collaborators; `user_tags` mentions people.
 
 ## Change the time, or take it off the schedule
 

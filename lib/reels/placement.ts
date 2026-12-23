@@ -82,9 +82,9 @@ export function collabLabel(cut: { collaborators?: string[] | null }): string | 
   return cut.collaborators?.length ? `Collab with ${cut.collaborators.map((n) => `@${n}`).join(", ")}` : null;
 }
 
-/** "Tagged @a, @b" for a scheduled cut with people tagged; null when it has none. */
-export function tagsLabel(cut: { userTags?: string[] | null }): string | null {
-  return cut.userTags?.length ? `Tagged ${cut.userTags.map((n) => `@${n}`).join(", ")}` : null;
+/** "Tagged @a, @b" ("Mentions @a, @b" on a Story) for a scheduled cut with people tagged; null when it has none. */
+export function tagsLabel(cut: { userTags?: string[] | null; placement?: "reels-only" | "story" | null }): string | null {
+  return cut.userTags?.length ? `${cut.placement === "story" ? "Mentions" : "Tagged"} ${cut.userTags.map((n) => `@${n}`).join(", ")}` : null;
 }
 
 /** Records the people tagged on the cut once the post is made: a list sets it, an empty list clears it. */

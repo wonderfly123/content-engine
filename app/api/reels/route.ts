@@ -41,7 +41,7 @@ const patchSchema = z.object({
   coverAt: z.number().min(0).finite().nullable().optional(),
   // Instagram usernames to invite as collaborators (save_choices); checked in patchCut.
   collaborators: z.array(z.string().max(60)).max(20).optional(),
-  // Instagram usernames tagged in the post (save_choices); checked in patchCut (up to 20, not for a Story).
+  // Instagram usernames tagged in the post (save_choices); checked in patchCut (up to 20).
   userTags: z.array(z.string().max(60)).max(40).optional(),
   // Opening text saved without accepting (save_hook, or with save_choices).
   hook: z.string().max(120).optional(),
