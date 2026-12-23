@@ -23,13 +23,21 @@ When any shot keeps its own sound, also send the cut's sound bed, or `clips` is 
 mixed WITHOUT any shot's own sound, exactly as long as the video (mixed like the preview, shots' sound left out; an
 `.m4a` is best). Pass `bed: {size_bytes, content_type}` to `start_cut_upload` (`audio/mp4`, `audio/mpeg` or
 `audio/wav`, at most 50 MB) and upload it to the `bedUploadUrl` with its `bedUploadHeaders` before finishing.
-Words with `clips`: render and upload that video with NO opening text and NO captions burned in, and send them as
-settings on `finish_cut_upload`: `hook` (the cut's best hook option; optional `hook_seconds`, `hook_pos` {x, y} in
-percent, `hook_size` in percent of the width, 7 by default, `hook_color` yellow, white or black) and, for talking
-shots, `captions`: one `{asset_id, from, to, text}` per short phrase, `from`/`to` in seconds of THAT asset's own
-source (from your transcript of the shot, corrected against the audio; never the cut's timeline), plus optional
-`captions_style` {y, size, color}. The reviewer fixes them in Nekter and Accept burns them in. Without `clips`, burn
-the opening text and captions into the video yourself, as before.
+Words with `clips`: the first render should be the one that has the words in it, so nothing renders twice. Nekter
+must know exactly what is in the picture, then Accept renders again only if the reviewer changes something.
+The words are `hook` (the cut's best hook option; `hook_seconds`, `hook_pos` {x, y} in percent, `hook_size` in percent
+of the width, 7 by default, `hook_color` yellow, white or black, `hook_width`) and, for talking shots, `captions`: one
+`{asset_id, from, to, text}` per short phrase, `from`/`to` in seconds of THAT asset's own source (from your transcript
+of the shot, corrected against the audio; never the cut's timeline), plus optional `captions_style` {y, size, color}.
+- Best: render once in the cloud with `render_preview`, passing the hook and captions there, check it, then
+  `start_cut_upload` with `from_render` and `finish_cut_upload` with `clips` only. The app records the words itself.
+- A file rendered on this computer: burn the words in only if the burn matches the settings you send, in the same
+  words, position, seconds, size, colour and line width, in the app's look (bold Helvetica, wrapped to the width).
+  Then send `hook` and `captions` on `finish_cut_upload` with `words_in_video: true`.
+- If the local burn cannot be made to match, upload a clean video (NO opening text, NO captions burned in) and send
+  the same settings without `words_in_video`: the reviewer fixes them in Nekter and Accept burns them in. Never
+  burn words in and leave `words_in_video` out: the words would show twice.
+Without `clips`, burn the opening text and captions into the video yourself, as before.
 Footage only on this computer: before the first upload of a cut, put it in the library with `start_asset_upload`
 (`library.md`), record the asset ids, then send `clips`; if a file cannot go there, send no `clips`.
 

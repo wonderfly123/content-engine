@@ -34,7 +34,8 @@ export const COLORS = HOUSE_PALETTE.colors.map((c) => c.name) as [string, ...str
  */
 export const hookInput = {
   hook: z.string().max(400).optional().describe(
-    "Only for a cut sent with `clips`: the suggested opening text, NOT burned into the video. The reviewer sees it pre-selected and can change it; Accept renders it in. " +
+    "Only for a cut sent with `clips`: the opening text. The reviewer sees it pre-selected and can change it. It counts as already in the video's picture only for a from_render cut whose render has it, or with words_in_video: true; " +
+      "otherwise the video is taken to be clean and Accept renders it in. " +
       "1 to 120 characters, \n for a line break. Without clips, burn the opening text into the video and leave this out.",
   ),
   hook_seconds: z.number().optional().describe("How long the opening text shows from the start, 0.5 to 10 seconds (default 3)."),
@@ -67,8 +68,8 @@ export const startCutUpload = defineTool({
     "then call finish_cut_upload with the returned cut_ref. Nothing is visible in the app until finish_cut_upload succeeds. " +
     "Limits: mp4 only, at most 500 MB and 600 seconds. A cut that is a carousel or single picture post is refused here: pictures go through start_carousel_upload. " +
     "A cut made with render_preview needs no curl upload at all: pass `from_render` (its render_id, once get_cloud_job says done) and the app copies the rendered video, and its sound bed, into the cut itself; " +
-    "`seconds` and `size_bytes` then come from the render (leave them out) and you go straight to finish_cut_upload. Opening text and captions burned into that render are in the video already: " +
-    "finish it without hook or captions, or render again without them to send them as settings.",
+    "`seconds` and `size_bytes` then come from the render (leave them out) and you go straight to finish_cut_upload. Render ONCE, with the opening text and captions in it: the app records exactly what that render burned in " +
+    "and Accept renders again only if the reviewer changes something. So leave hook and captions out here and in finish_cut_upload (any you pass that differ are treated as the wanted words, and Accept renders them over a new video).",
   feature: "reels",
   mode: "write",
   minRole: "editor",
@@ -120,7 +121,7 @@ export const startCutUpload = defineTool({
       music: args.music,
       bed: render?.bed ? { sizeBytes: render.bed.sizeBytes, contentType: "audio/mp4" } : args.bed ? { sizeBytes: args.bed.size_bytes, contentType: args.bed.content_type } : undefined,
       hook: hookOf(args),
-      ...(render ? { fromRender: { videoKey: render.videoKey, bedKey: render.bed?.key ?? null } } : {}),
+      ...(render ? { fromRender: { videoKey: render.videoKey, bedKey: render.bed?.key ?? null, words: render.words } } : {}),
     });
     if (r.copied) {
       return {
@@ -128,7 +129,7 @@ export const startCutUpload = defineTool({
         version: r.version,
         expiresAt: r.expiresAt,
         copied_from_render: true,
-        next: `The rendered video${render?.bed ? " and its sound bed were" : " was"} copied into the cut: nothing to upload. Call finish_cut_upload with cut_ref${render?.bed ? " and clips (the same shots you rendered, with their library asset_ids)" : ""}.`,
+        next: `The rendered video${render?.bed ? " and its sound bed were" : " was"} copied into the cut: nothing to upload. Call finish_cut_upload with cut_ref${render?.bed || render?.words ? " and clips (the same shots you rendered, with their library asset_ids)" : ""}.${render?.words ? " The words in the render are recorded already: leave hook and captions out." : ""}`,
       };
     }
     return {
@@ -156,9 +157,10 @@ export const finishCutUpload = defineTool({
     "With it the reviewer can edit the clips and pin notes to them in the app, with no computer involved. The shots must add up to the video's length. " +
     "If any shot keeps its own sound (sound: true), the cut must have been started with `bed` (its music and voice-over without the clips' own sound) and the bed uploaded; otherwise clips is refused. " +
     "Leave clips out when any shot is not in the library (a re-upload without clips drops the earlier list). " +
-    "A cut sent with clips is uploaded with NO opening text and NO captions burned in: send the suggested opening text as `hook` (with hook_seconds, hook_pos, hook_size, hook_color, hook_width) " +
-    "and the spoken words as `captions`, each line tied to the clip's library asset and its seconds in that asset's own source (not the cut's timeline), with one `captions_style`. " +
-    "The reviewer corrects them in the app and Accept renders them in. Without clips, burn both into the video and leave these out. " +
+    "Words on a cut sent with clips: for a from_render cut they are recorded from the render, so leave hook and captions out. For a file you uploaded that ALREADY has the opening text and/or captions in its picture, send them as `hook` " +
+    "(with hook_seconds, hook_pos, hook_size, hook_color, hook_width) and `captions`, `captions_style`, exactly as burned (same words, position, seconds, size, colour, width), with words_in_video: true; Accept then renders only if the reviewer changes something. " +
+    "If you cannot say exactly what was burned, or the burn does not look like the app's, upload a clean video (no words in it) and send the same settings without words_in_video: the reviewer corrects them and Accept renders them in. " +
+    "A caption line is tied to the clip's library asset and its seconds in that asset's own source (not the cut's timeline). Without clips, burn both into the video and leave these out. " +
     "Safe to call again. (An upload started before cut_ref existed is finished with its conversation_id and job_id instead.)",
   feature: "reels",
   mode: "write",
@@ -187,12 +189,16 @@ export const finishCutUpload = defineTool({
     captions_style: uploadCaptionsStyleSchema
       .optional()
       .describe(`Only with captions: y (centre in percent of the height, 5 to 95, default 70), size (percent of the width, 3 to 14, default 6), color (${COLORS.join(", ")}, default: the brand's text colour, else yellow), width (the longest line in percent of the width, 30 to 95, default 88).`),
+    words_in_video: z
+      .boolean()
+      .optional()
+      .describe("true: the uploaded video ALREADY has exactly this hook and these captions burned into its picture. Only with clips and at least one of hook or captions. Leave out for a clean video, and for from_render."),
     conversation_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
     job_id: UUID.optional().describe("Only for an older upload that returned conversation_id and job_id."),
   },
   handler: async (args, ctx) => {
     if (args.cut_ref) {
-      const r = await finishUpload(access(ctx), args.cut_ref, args.clips, { hook: hookOf(args), captions: args.captions, captionsStyle: args.captions_style });
+      const r = await finishUpload(access(ctx), args.cut_ref, args.clips, { hook: hookOf(args), captions: args.captions, captionsStyle: args.captions_style, wordsInVideo: args.words_in_video });
       return {
         cut_ref: r.cutRef,
         version: r.version,

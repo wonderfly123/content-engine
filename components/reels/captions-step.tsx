@@ -4,8 +4,9 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { CAPTION_MAX_CHARS, DEFAULT_CAPTION_STYLE, captionStyleOf, clampCaptionY, playOrder, windowAt, type CaptionStyle, type CaptionWindow } from "@/lib/reels/captions";
+import { CAPTION_MAX_CHARS, DEFAULT_CAPTION_STYLE, captionStyleOf, clampCaptionY, playOrder, sameCaptions, windowAt, type CaptionStyle, type CaptionWindow } from "@/lib/reels/captions";
 import type { CaptionsView, ReelCutView } from "@/lib/reels/stores/types";
+import { draftCaptions } from "@/lib/reels/words-preview";
 import { TextBlock } from "./hook-overlay";
 import { keyOf, patch } from "./shared";
 import { TextBox } from "./text-box";
@@ -71,7 +72,7 @@ export function useCaptionsDraft(cut: ReelCutView): CaptionsDraft {
     set: (next) => update(key, { draft: { ...latest.current.draft, ...next }, status: "idle" }),
     setText: (i, text) => update(key, { draft: { ...latest.current.draft, texts: latest.current.draft.texts.map((t, j) => (j === i ? text : t)) }, status: "idle" }),
     status: current.status,
-    inVideo: Boolean(cut.captions?.burned) && same(draft, initial),
+    inVideo: Boolean(cut.burnedCaptions) && sameCaptions(draftCaptions(cut.captions?.windows ?? [], draft), cut.burnedCaptions),
     save,
     saveQuietly: () => { save().catch((e) => toast.error((e as Error).message)); },
   };

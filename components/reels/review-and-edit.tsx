@@ -9,17 +9,19 @@ import { Input } from "@/components/ui/input";
 import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
 import type { ClipNoteDraft } from "@/lib/reels/clip-notes";
 import { NO_TRIM, isEdited, trimFromKeep, type TrimState } from "@/lib/reels/edits";
-import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, samePlacement, type HookPlacement } from "@/lib/reels/hook-placement";
+import { DEFAULT_HOOK_PLACEMENT, clampHookPos, placementOf, type HookPlacement } from "@/lib/reels/hook-placement";
 import { HOOK_STYLE_LOCKED_NOTE, hookStyleEditable, reviewSteps } from "@/lib/reels/review-steps";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { hookStyleOf, sameHookStyle, textPalette, type HookStyle } from "@/lib/reels/text-style";
+import { hookStyleOf, textPalette, type HookStyle } from "@/lib/reels/text-style";
 import { clearAccepting, markAccepting } from "@/lib/reels/pending-accepts";
+import { draftCaptions, draftText, wordsPreview } from "@/lib/reels/words-preview";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
 import { CaptionsOverlay, CaptionsStep, useCaptionsDraft } from "./captions-step";
 import { ClipEditor } from "./clip-editor";
 import { ClipNotes, RequestedChanges } from "./clip-notes";
 import { HookOverlay } from "./hook-overlay";
+import { LiveControls, LiveFootage, togglePlay, useLiveClips } from "./live-footage";
 import { DownloadCut, type DownloadSettings } from "./download-cut";
 import { PendingEditPlayer } from "./pending-edit-player";
 import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
@@ -77,8 +79,10 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
  * player); this panel has no step for them and its player only shows them as they will be burned in. The state stays
  * here either way, so Accept sends it as one. A cut without Edit clips keeps both steps here.
  *
- * The opening text and the captions are drawn over the video only while they are not already burned into it
- * (`cut.textBurned`, `cut.captions.burned`), so they never show twice.
+ * The opening text and the captions never show twice (lib/reels/words-preview.ts). While they equal what is already in
+ * the video (`cut.burnedText`, `cut.burnedCaptions`) the plain video plays. When they differ, the clean library footage
+ * covers the video and follows it, with the new words drawn over (live-footage.tsx); until that footage is ready the
+ * changed words are not drawn and a line says they will be on the video after Accept.
  */
 export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; onDone: () => void | Promise<void>; onSentBack?: () => void }) {
   const local = cut.local;
@@ -117,14 +121,24 @@ export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; o
   const changeHookStyle = (s: Partial<HookStyle>) => setHookStyle((h) => ({ ...h, ...s }));
   const captions = useCaptionsDraft(cut);
   const [placement, setPlacement] = useState<HookPlacement>(() => (cut.hookSeconds === undefined && !cut.hookPos ? DEFAULT_HOOK_PLACEMENT : placementOf(cut, cut.seconds)));
-  // The video has exactly this text, look and place burned in: the box over it is a ghost (moving or changing it brings it back).
-  const burnedIn = cut.textBurned && Boolean(cut.hookBurned) && hook.trim() === cut.hookBurned && sameHookStyle(hookStyle, hookStyleOf(cut, brandPalette)) && samePlacement(placement, placementOf(cut, cut.seconds));
   const caption = useCaptionDraft(cut);
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Cuts that come with their clip list open in the full-screen clip editor; older ones only get the simple trim.
   const [editingClips, setEditingClips] = useState(false);
   const takeLocksEdit = recording || Boolean(takes.record || takes.ai);
+  // What may be drawn over the video, and whether the clean footage has to cover it, so words are never seen twice.
+  const liveClips = useLiveClips(cut, canEdit && cut.cloudClips && !cut.rendering && Boolean(cut.burnedText || cut.burnedCaptions));
+  const preview = wordsPreview({
+    text: draftText(hook, placement, hookStyle, cut.seconds),
+    videoText: cut.burnedText,
+    captions: cut.captions ? draftCaptions(cut.captions.windows, captions) : null,
+    videoCaptions: cut.burnedCaptions,
+    playable: Boolean(liveClips),
+  });
+  const burnedIn = preview.hookInVideo;
+  // A click on the footage with a text box selected only deselects it, it does not also start playback.
+  const swallowClick = useRef(false);
   // A saved edit is rendering: its clips play live from the library footage instead of the old video.
   const pending = cut.rendering && cut.pendingClips?.length ? cut : null;
   useEffect(() => { if (pending) videoRef.current?.pause(); }, [pending]);
@@ -249,18 +263,22 @@ export function ReviewAndEdit({ cut, onDone, onSentBack }: { cut: ReelCutView; o
       <>
         {/* The text is drawn here while the playhead is inside its window, as a box to edit on the video. Where the preview already has exactly this text burned in, the box is only there to click (a ghost), so the words never show twice. */}
         {pending && <PendingEditPlayer cut={cut} muted={voice} hook={hook.trim() ? { text: hook.trim(), placement, style: hookStyle } : null} />}
-        <div className={pending ? "hidden" : undefined}>
-        <Player cut={cut} file={cut.preview} videoRef={videoRef}>
-          {hook.trim() && (!burnedIn || hookEditable) && time < placement.seconds && (
+        <div className={pending ? "hidden" : "flex flex-col gap-2"} onPointerDownCapture={() => { swallowClick.current = boxes.selected !== null; }}>
+        <Player cut={cut} file={cut.preview} videoRef={videoRef}
+          picture={preview.live && liveClips ? <LiveFootage cut={cut} clips={liveClips} videoRef={videoRef} onToggle={() => { if (!swallowClick.current) togglePlay(videoRef.current); }} /> : null}>
+          {hook.trim() && (!preview.hookGhost || hookEditable) && time < placement.seconds && (
             <HookOverlay text={hook.trim()} x={placement.x} y={placement.y} size={hookStyle.size} width={hookStyle.width} color={hookStyle.color}
               onMove={hookEditable ? (x, y) => setPlacement((p) => ({ ...p, ...clampHookPos(x, y) })) : undefined}
-              edit={hookEditable ? { ...boxes.of("hook"), brand: cut.brand, ghost: burnedIn, onStyle: cloud ? changeHookStyle : undefined, onText: extras && !busy ? setHook : undefined } : undefined} />
+              edit={hookEditable ? { ...boxes.of("hook"), brand: cut.brand, ghost: preview.hookGhost, onStyle: cloud ? changeHookStyle : undefined, onText: extras && !busy ? setHook : undefined } : undefined} />
           )}
           {/* Captions are drawn after the opening text, so over it, as the render burns them. */}
-          {cut.captions && (!captions.inVideo || (textEditable && !busy)) && (
-            <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} box={textEditable && !busy ? { ...boxes.of("captions"), brand: cut.brand, ghost: captions.inVideo } : undefined} />
+          {cut.captions && (!preview.captionsGhost || (textEditable && !busy)) && (
+            <CaptionsOverlay draft={captions} windows={cut.captions.windows} time={time} box={textEditable && !busy ? { ...boxes.of("captions"), brand: cut.brand, ghost: preview.captionsGhost } : undefined} />
           )}
         </Player>
+        {preview.live && <LiveControls videoRef={videoRef} time={time} duration={duration} />}
+        {preview.live && cut.graded && <p className="text-xs text-muted-foreground">The colour grade is not shown here. It is on the final video.</p>}
+        {preview.note && <p className="text-xs text-muted-foreground" role="status">{preview.note}</p>}
         </div>
         <DownloadCut cut={cut} file={cut.preview} disabledReason={downloadBlock} settings={downloadSettings} />
         {!canEdit ? null : cut.clips ? (

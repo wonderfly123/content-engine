@@ -303,7 +303,15 @@ describe("render_preview: the job sent", () => {
     // The same descriptions are kept next to the files for get_cloud_job.
     const [key, body] = r2.putObjectText.mock.calls[0];
     expect(key).toBe(`${dir}meta.json`);
-    expect(JSON.parse(body)).toEqual({ seconds: 6, sheets: r.sheets, hookBurned: false, captionsBurned: true }); // this render has captions, no hook
+    const style = { y: 70, size: 6, color: "yellow", width: 88 };
+    expect(JSON.parse(body)).toEqual({
+      seconds: 6, sheets: r.sheets, hookBurned: false, captionsBurned: true, // this render has captions, no hook
+      words: {
+        text: null,
+        captions: { lines: job.captions.lines.map((l: object) => l), ...style },
+        source: { lines: [{ assetId: clip, from: 0.5, to: 2.5, text: "Hello" }], on: true, style },
+      },
+    });
   });
 
   const noCopyYet = () => r2.headObject.mockImplementation(async (key: string) => (key.includes("/audio/") ? null : { size: 5000, contentType: null, etag: null }));
@@ -481,18 +489,18 @@ describe("a finished render becoming a cut", () => {
   it("is checked in storage: whole video, whole bed", async () => {
     worker.get = { status: 200, body: { state: "done", result: { ok: true, seconds: 6.2, sizeBytes: 5000, bedSizeBytes: 800 } } };
     r2.headObject.mockImplementation(async (key: string) => ({ size: key.endsWith("bed.m4a") ? 800 : 5000, contentType: null, etag: null }));
-    expect(await finishedRender(scopeOf(a), id)).toEqual({ seconds: 6.2, sizeBytes: 5000, videoKey: `${prefix(a)}${id}/video.mp4`, bed: { key: `${prefix(a)}${id}/bed.m4a`, sizeBytes: 800 } });
+    expect(await finishedRender(scopeOf(a), id)).toEqual({ seconds: 6.2, sizeBytes: 5000, videoKey: `${prefix(a)}${id}/video.mp4`, bed: { key: `${prefix(a)}${id}/bed.m4a`, sizeBytes: 800 }, words: null });
     r2.headObject.mockImplementation(async () => ({ size: 4999, contentType: null, etag: null }));
     expect(await refusal(finishedRender(scopeOf(a), id))).toMatch(/not in storage whole/);
   });
 
-  it("is refused when the render burned in a hook or captions, and allowed when neither", async () => {
+  it("is refused when the render burned in words it has no record of (an older meta.json), and allowed when neither", async () => {
     worker.get = { status: 200, body: { state: "done", result: { ok: true, seconds: 6, sizeBytes: 5000 } } };
     const meta = (m: object) => r2.getObjectText.mockImplementation(async () => JSON.stringify({ seconds: 6, sheets: [], ...m }));
     meta({ hookBurned: true, captionsBurned: false });
-    expect(await refusal(finishedRender(scopeOf(a), id))).toMatch(/uploaded clean so Accept can render the text.*without hook and captions/);
+    expect(await refusal(finishedRender(scopeOf(a), id))).toMatch(/no record of the exact words.*Render it again/);
     meta({ hookBurned: false, captionsBurned: true });
-    expect(await refusal(finishedRender(scopeOf(a), id))).toMatch(/burned into the video/);
+    expect(await refusal(finishedRender(scopeOf(a), id))).toMatch(/no record of the exact words/);
     meta({ hookBurned: false, captionsBurned: false });
     expect(await refusal(finishedRender(scopeOf(a), id))).toBeUndefined();
   });

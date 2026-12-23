@@ -5,10 +5,21 @@
  */
 import { z } from "zod";
 import { getRenderJob, type BuilderResult } from "@/lib/media/render-worker";
+import { burnedWordsSchema, parsedWords, type BurnedWords } from "@/lib/reels/burned-words";
+import { notConfirmed } from "@/lib/reels/render-job";
+import type { CloudRender } from "@/lib/reels/stores/types";
 import { getObjectText, headObject, presignGet } from "@/lib/storage/r2";
 import { BUILDER_LINK_SECONDS, jobKey, POLL_HINT, refuse, requireTarget, sheetFile, UUID_RE, withStorage, type BuilderScope } from "./common";
 
-const metaSchema = z.object({ seconds: z.number(), sheets: z.array(z.object({ sheet: z.number().int(), description: z.string() })), hookBurned: z.boolean().optional(), captionsBurned: z.boolean().optional() });
+const burnedFlagsSchema = z.object({ hookBurned: z.boolean().optional(), captionsBurned: z.boolean().optional() });
+const metaSchema = z.object({
+  seconds: z.number(),
+  sheets: z.array(z.object({ sheet: z.number().int(), description: z.string() })),
+  hookBurned: z.boolean().optional(),
+  captionsBurned: z.boolean().optional(),
+  /** The words burned in (absent without any, and on renders from before they were kept). */
+  words: burnedWordsSchema.optional(),
+});
 
 async function readMeta(scope: BuilderScope, jobId: string) {
   try {
@@ -20,9 +31,30 @@ async function readMeta(scope: BuilderScope, jobId: string) {
   }
 }
 
-export const BURNED_IN_REFUSAL =
-  "That render has the opening text or captions burned into the video, so it cannot become a cut: the cut is uploaded clean so Accept can render the text. " +
-  "Render it again without hook and captions (report: false is fine), then pass them to finish_cut_upload as settings.";
+export const NO_WORDS_RECORD =
+  "That render has the opening text or captions in the video, but the app has no record of the exact words, so it cannot become a cut. Render it again with render_preview, then use the new render.";
+export const WORDS_NOT_APPLIED = "That render did not put the opening text or captions in the video as asked, so it cannot become a cut. Render it again with render_preview.";
+
+/**
+ * The words in a finished render's video, from its meta.json, checked against what the render service says it did. Null
+ * for a clean render. A storage failure refuses: a video with words must never be taken for a clean one.
+ */
+async function renderWords(scope: BuilderScope, jobId: string, r: RenderResult): Promise<BurnedWords | null> {
+  const raw = await withStorage(() => getObjectText(jobKey(scope, jobId, "meta.json")));
+  let json: unknown = null;
+  try {
+    json = JSON.parse(raw ?? "null");
+  } catch {
+    // Unreadable: what the render service says it burned decides, below.
+  }
+  const parsed = metaSchema.safeParse(json);
+  const meta = parsed.success ? parsed.data : burnedFlagsSchema.safeParse(json).data;
+  const words = parsed.success && parsed.data.words ? parsedWords(parsed.data.words) : null;
+  if (((meta?.hookBurned || r.text) && !words?.text) || ((meta?.captionsBurned || r.captions) && !words?.captions)) throw refuse(NO_WORDS_RECORD);
+  // The same check an Accept render gets (an older render service drops text, or draws it in the house look).
+  if (words && notConfirmed({ text: words.text, captions: words.captions ?? undefined } as CloudRender, r as Parameters<typeof notConfirmed>[1])) throw refuse(WORDS_NOT_APPLIED);
+  return words;
+}
 
 async function sheetDescriptions(scope: BuilderScope, jobId: string): Promise<Map<number, string>> {
   const meta = await readMeta(scope, jobId);
@@ -31,6 +63,8 @@ async function sheetDescriptions(scope: BuilderScope, jobId: string): Promise<Ma
 
 /** One cloud job as a builder sees it. */
 export type CloudJobView = Record<string, unknown> & { state: "queued" | "running" | "done" | "failed" };
+
+type RenderResult = Extract<BuilderResult, { sizeBytes: number }>;
 
 const isTranscript = (r: Extract<BuilderResult, { ok: true }>): r is Extract<BuilderResult, { ok: true }> & { segments: unknown[]; text: string } => "segments" in r;
 
@@ -93,6 +127,8 @@ export interface FinishedRender {
   sizeBytes: number;
   videoKey: string;
   bed: { key: string; sizeBytes: number } | null;
+  /** The words in the video's picture, or null for a clean render. */
+  words: BurnedWords | null;
 }
 
 /** A finished render of this brand's, ready to become a cut: its length, files and sizes (checked in storage), or the refusal. */
@@ -106,8 +142,7 @@ export async function finishedRender(scope: BuilderScope, renderId: string): Pro
   const r = state.result;
   if (!r.ok) throw refuse(`That render failed (${r.error?.trim() || "no reason given"}), so it cannot become a cut. Fix it and render again.`);
   if (isTranscript(r)) throw refuse("That id is a transcription, not a render.");
-  const meta = await readMeta(scope, id);
-  if (meta?.hookBurned || meta?.captionsBurned) throw refuse(BURNED_IN_REFUSAL);
+  const words = await renderWords(scope, id, r);
   const videoKey = jobKey(scope, id, "video.mp4");
   const head = await withStorage(() => headObject(videoKey));
   if (!head || head.size !== r.sizeBytes) throw refuse("The rendered video is not in storage whole. Render it again.");
@@ -118,5 +153,5 @@ export async function finishedRender(scope: BuilderScope, renderId: string): Pro
     if (!bedHead || bedHead.size !== r.bedSizeBytes) throw refuse("The render's sound bed is not in storage whole. Render it again.");
     bed = { key: bedKey, sizeBytes: bedHead.size };
   }
-  return { seconds: r.seconds, sizeBytes: head.size, videoKey, bed };
+  return { seconds: r.seconds, sizeBytes: head.size, videoKey, bed, words };
 }

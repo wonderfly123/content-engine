@@ -19,14 +19,15 @@ import type { ReelCut, ReelStage } from "@/lib/reels/store";
 import { webCopyStatuses, type WebCopyStatus } from "@/lib/assets/web-copy";
 import { renderTarget, RENDER_NOT_SET_UP } from "@/lib/media/render-worker";
 import { captionStyleOf, captionWindows, resolveCaptions, sameCaptions } from "@/lib/reels/captions";
-import { acceptFinishing, hasCloudClips, liveRender, renderState, toClip } from "@/lib/reels/cloud-clips";
+import { acceptFinishing, burnedTextOf, hasCloudClips, liveRender, renderState, toClip } from "@/lib/reels/cloud-clips";
+import { placementOf } from "@/lib/reels/hook-placement";
 import { pictureRenderState } from "@/lib/reels/picture-render-rules";
 import { preparingView, slideStamp } from "@/lib/reels/slide-pictures";
 import { postedKey } from "@/lib/reels/slide-order";
 import { postFrameOf } from "@/lib/reels/slide-frame";
 import { presignGet } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
-import { HOUSE_PALETTE, type TextPalette } from "@/lib/reels/text-style";
+import { HOUSE_PALETTE, hookStyleOf, type TextPalette } from "@/lib/reels/text-style";
 import { NO_LOCAL, capabilityOf, type Capability } from "./local-files";
 import { NO_CLIP_LIST_EXTRAS } from "./refusals";
 import { SLIDE_FILE, THUMB_FILE, isPictureKind, type CaptionsView, type CutScope, type MediaFile, type ReelCutView, type UploadedCut } from "./types";
@@ -119,6 +120,8 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
   const edited = Boolean(local?.original) || Boolean(cloud?.original);
   // A clip edit re-renders without the editor's text (so `edited` hides it), unless a cloud render burned it in (`clips.burned`).
   const textBurned = cloud?.burned ? Boolean(cloud.burned.value) && cloud.burned.value === row.cut.hookBurned : !edited && Boolean(row.cut.hookBurned);
+  // The text in the picture as Accept compares it: a cloud cut's recorded burn, else the stored settings of a local cut's.
+  const burnedText = !textBurned ? null : cloudClips || cloud?.burned ? burnedTextOf(row.cut) : { value: row.cut.hookBurned!, ...placementOf(row.cut, row.cut.seconds), ...hookStyleOf(row.cut, palette) };
   // Rows written before the local attachment existed may still carry these as top-level paths.
   const legacy = rest as Record<string, unknown>;
   delete legacy.edl;
@@ -147,6 +150,9 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
     cloudExtras,
     extrasNote: extrasNoteOf(row.cut, cap, cloudExtras),
     textBurned,
+    burnedText,
+    burnedCaptions: cloud?.burnedCaptions ?? null,
+    graded: Boolean(cloud?.list?.some((c) => c.lut)),
     captions: captionsView(row.cut, palette),
     textColor: palette.fallback,
     rendering: render.rendering,
