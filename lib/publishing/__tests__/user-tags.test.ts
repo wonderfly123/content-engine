@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MetaPublisher } from '../meta';
-import { MAX_USER_TAGS, checkUserTags, positionTags, userTagsFor, userTagsMeta, userTagsOf, userTagsParam } from '../user-tags';
+import { MAX_USER_TAGS, checkUserTags, positionTags, userTagsMeta, userTagsOf, userTagsParam } from '../user-tags';
 
 describe('checkUserTags', () => {
   it('cleans handles: trims, drops @, lowercases, skips blanks and repeats', () => {
@@ -21,16 +21,9 @@ describe('checkUserTags', () => {
     expect(checkUserTags([...twenty, 'USER0'])).toMatchObject({ ok: true });
   });
 
-  it('refuses tags on a Story, allows them elsewhere', () => {
-    expect(userTagsFor(true, ['a'])).toMatchObject({ ok: false, problem: expect.stringMatching(/Story/) });
-    expect(userTagsFor(true, [])).toEqual({ ok: true, names: [] });
-    expect(userTagsFor(false, ['a'])).toEqual({ ok: true, names: ['a'] });
-  });
-
-  it('meta field only when there are tags and it is not a Story', () => {
-    expect(userTagsMeta(false, ['a'])).toEqual({ userTags: ['a'] });
-    expect(userTagsMeta(false, [])).toEqual({});
-    expect(userTagsMeta(true, ['a'])).toEqual({});
+  it('meta field only when there are tags', () => {
+    expect(userTagsMeta(['a'])).toEqual({ userTags: ['a'] });
+    expect(userTagsMeta([])).toEqual({});
   });
 
   it('reads saved tags again at publish time', () => {
@@ -110,11 +103,51 @@ describe('MetaPublisher user_tags', () => {
     expect(bodies[3].has('user_tags')).toBe(false);
   });
 
-  it('a Story never sends user_tags', async () => {
+  const photo = { brand_id: 'b', kind: 'image' as const, storage_url: 'https://media.example.com/story.jpg', role: 'primary' as const };
+
+  it('a video Story sends exactly its body, with mentions as usernames only when there are any', async () => {
     const { bodies, pub } = recorder();
-    await pub.publish({ ...reelPost, format: 'story', user_tags: ['a'] }, [{ ...video }]);
-    expect(bodies[0].get('media_type')).toBe('STORIES');
-    expect(bodies[0].has('user_tags')).toBe(false);
+    await pub.publish({ ...reelPost, format: 'story', user_tags: ['a', 'b'], collaborators: ['c'] }, [{ ...video }]);
+    await pub.publish({ ...reelPost, format: 'story', user_tags: [] }, [{ ...video }]);
+    const plain = { media_type: 'STORIES', video_url: video.storage_url, access_token: 'tok' };
+    expect(Object.fromEntries(bodies[0])).toEqual({ ...plain, user_tags: '[{"username":"a"},{"username":"b"}]' });
+    expect(Object.fromEntries(bodies[1])).toEqual(plain);
+  });
+
+  it('a photo Story sends exactly its body, with mentions as usernames only when there are any', async () => {
+    const { bodies, pub } = recorder();
+    await pub.publish({ ...reelPost, format: 'story', user_tags: ['a'], collaborators: ['c'] }, [{ ...photo }]);
+    await pub.publish({ ...reelPost, format: 'story' }, [{ ...photo }]);
+    const plain = { media_type: 'STORIES', image_url: photo.storage_url, access_token: 'tok' };
+    expect(Object.fromEntries(bodies[0])).toEqual({ ...plain, user_tags: '[{"username":"a"}]' });
+    expect(Object.fromEntries(bodies[1])).toEqual(plain);
+  });
+
+  it('Reel, image and carousel bodies are unchanged, byte for byte', async () => {
+    const { bodies, pub } = recorder();
+    await pub.publish({ ...reelPost, user_tags: ['a'], collaborators: ['c'] }, [{ ...video }]);
+    await pub.publish({ ...reelPost, format: 'image', user_tags: ['a'] }, [img(1)]);
+    await pub.publish({ ...reelPost, format: 'carousel', user_tags: ['a'] }, [img(1), img(2)]);
+    const enc = encodeURIComponent;
+    const url = (n: number) => enc(`https://media.example.com/${n}.jpg`);
+    const at = enc('[{"username":"a","x":0.5,"y":0.5}]');
+    expect(bodies.map(String)).toEqual([
+      `media_type=REELS&video_url=${enc(video.storage_url)}&caption=hi&access_token=tok&collaborators=${enc('["c"]')}&user_tags=${enc('[{"username":"a"}]')}`,
+      `image_url=${url(1)}&caption=hi&access_token=tok&user_tags=${at}`,
+      `image_url=${url(1)}&is_carousel_item=true&access_token=tok&user_tags=${at}`,
+      `image_url=${url(2)}&is_carousel_item=true&access_token=tok`,
+      `media_type=CAROUSEL&children=${enc('c2,c3')}&caption=hi&access_token=tok`,
+    ]);
+  });
+
+  it('says in plain words when Instagram refuses a mention on a photo or video Story', async () => {
+    for (const asset of [video, photo]) {
+      const { pub } = recorder({ at: 0, message: 'Invalid user_tags: the user is private' });
+      await expect(pub.publish({ ...reelPost, format: 'story', user_tags: ['private.one'] }, [{ ...asset }])).rejects.toMatchObject({
+        code: 'api_error',
+        message: expect.stringMatching(/refused one of the tagged people.*public/),
+      });
+    }
   });
 
   it('says in plain words when Instagram refuses a tagged account', async () => {

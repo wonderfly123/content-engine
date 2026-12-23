@@ -150,13 +150,15 @@ export class MetaPublisher implements Publisher {
    *
    * Story (format='story'): the same endpoint with media_type=STORIES and video_url; no caption, cover, trial or
    * collaborators. A photo Story (an image asset and no video) sends image_url instead: a JPEG of at most 8 MB.
+   * Either kind may mention people with `user_tags` (below); publishing stickers (link, poll, location) is not supported.
    *
    * Collaborators: `collaborators` on the Reel, image and carousel parent container is a JSON array of usernames
    * (form-encoded, e.g. ["a","b"]). It is left out when there are none, and never sent on a carousel's children.
    *
    * People tagged: `user_tags` is a JSON array. A Reel takes [{"username":"a"}] (no position); a single image takes
    * [{"username":"a","x":0.5,"y":0.5}]; a carousel sends them on its first slide's child container (with x and y),
-   * not on the parent. Never on a Story. A container Instagram refuses because of a tag fails in plain words.
+   * not on the parent. A Story takes [{"username":"a"}] (no position). A container Instagram refuses because of a
+   * tag fails in plain words.
    *
    * Image (format='image'): POST /{ig-user-id}/media with image_url and caption (no media_type: a plain image
    * container).
@@ -255,7 +257,8 @@ export class MetaPublisher implements Publisher {
 
     // A photo Story: an image container with media_type=STORIES and nothing else.
     if (storyPicture) {
-      return this.createContainer(igUserId, new URLSearchParams({ media_type: 'STORIES', image_url: storyPicture.storage_url, access_token: conn.access_token }));
+      const story = new URLSearchParams({ media_type: 'STORIES', image_url: storyPicture.storage_url, access_token: conn.access_token });
+      return this.createContainer(igUserId, this.withUserTags(story, post, 'story'), post);
     }
 
     // Past the checks above, a non-picture post has a video with an https url.
@@ -270,7 +273,7 @@ export class MetaPublisher implements Publisher {
         video_url: videoUrl,
         access_token: conn.access_token,
       });
-      return this.createContainer(igUserId, story);
+      return this.createContainer(igUserId, this.withUserTags(story, post, 'story'), post);
     }
 
     const body = new URLSearchParams({
@@ -307,8 +310,8 @@ export class MetaPublisher implements Publisher {
     return pic;
   }
 
-  /** Adds the people tagged to a container body when there are any (never call it for a Story or a carousel parent). */
-  private withUserTags(body: URLSearchParams, post: Post, media: 'video' | 'image'): URLSearchParams {
+  /** Adds the people tagged to a container body when there are any (never call it for a carousel parent). */
+  private withUserTags(body: URLSearchParams, post: Post, media: 'video' | 'image' | 'story'): URLSearchParams {
     const tags = userTagsParam(post.user_tags, media);
     if (tags) body.set('user_tags', tags);
     return body;

@@ -58,7 +58,8 @@ export const stepSlide = (index: number, delta: number, total: number): number =
 
 /**
  * What a picture piece sends to schedule: the cut, caption and time (and its collaborators and people tagged when it has
- * any); no mode, cover or opening text. A photo Story sends mode "story", an empty caption and nobody.
+ * any); no mode, cover or opening text. A photo Story sends mode "story", an empty caption and no
+ * collaborators; the people mentioned go with it.
  */
 export function pictureScheduleBody(
   cut: Pick<ReelCutView, "ref"> & { kind?: ReelCutView["kind"]; slideSize?: ReelCutView["slideSize"] },
@@ -67,7 +68,7 @@ export function pictureScheduleBody(
   collaborators: string[] = [],
   userTags: string[] = [],
 ): { ref: string; caption: string; when: string; mode?: "story"; collaborators?: string[]; userTags?: string[] } {
-  if (isPictureStory(cut)) return { ref: cut.ref, caption: "", when: new Date(whenLocal).toISOString(), mode: "story" };
+  if (isPictureStory(cut)) return { ref: cut.ref, caption: "", when: new Date(whenLocal).toISOString(), mode: "story", ...(userTags.length > 0 ? { userTags } : {}) };
   return { ref: cut.ref, caption, when: new Date(whenLocal).toISOString(), ...(collaborators.length > 0 ? { collaborators } : {}), ...(userTags.length > 0 ? { userTags } : {}) };
 }
 

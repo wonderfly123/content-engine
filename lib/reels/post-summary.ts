@@ -28,13 +28,13 @@ export function whereLabel(mode: ReelMode): string {
 
 /**
  * The one line above the actions: "Jan 14, 11:00 AM · Reels and grid · 1 collab · 2 tagged".
- * Collabs and tags are left out when there are none; a Story never has them.
+ * Collabs and tags are left out when there are none. A Story never has collabs, and its tags read as "mentioned".
  */
 export function summaryLine({ when, where, collabs, tags }: { when: Date | string | null | undefined; where: string; collabs: number; tags: number }): string {
   const story = where === "Story";
   const parts = [shortWhen(when) ?? "No time yet", where];
   if (!story && collabs > 0) parts.push(`${collabs} collab${collabs === 1 ? "" : "s"}`);
-  if (!story && tags > 0) parts.push(`${tags} tagged`);
+  if (tags > 0) parts.push(`${tags} ${story ? "mentioned" : "tagged"}`);
   return parts.join(" · ");
 }
 

@@ -16,10 +16,11 @@ describe("scheduleBody", () => {
     expect(scheduleBody(cut("t", { mode: "trial-manual" }, { hookBurned: undefined }))).toMatchObject({ mode: "trial-manual", hook: "" });
     expect(scheduleBody(cut("t", { mode: "trial-manual" }))).not.toHaveProperty("collaborators");
   });
-  it("sends the plan's people tagged on a video and a picture piece, never on a Story", () => {
+  it("sends the plan's people tagged on a video, a picture piece and a Story", () => {
     expect(scheduleBody(cut("a", { userTags: ["t"] }))).toMatchObject({ userTags: ["t"] });
     expect(scheduleBody(cut("p", { userTags: ["t"] }, { kind: "image", coverAt: undefined }))).toMatchObject({ userTags: ["t"] });
-    expect(scheduleBody(cut("s", { mode: "story", userTags: ["t"] }))).not.toHaveProperty("userTags");
+    expect(scheduleBody(cut("s", { mode: "story", userTags: ["t"] }))).toMatchObject({ mode: "story", userTags: ["t"] });
+    expect(scheduleBody(cut("s", { mode: "story", userTags: ["t"] }, { kind: "image", slideSize: { width: 1080, height: 1920 } }))).toEqual({ ref: "s", caption: "", when: expect.any(String), mode: "story", userTags: ["t"] });
     expect(scheduleBody(cut("n"))).not.toHaveProperty("userTags");
   });
   it("sends a Story without caption or cover, and a picture piece without mode or cover", () => {

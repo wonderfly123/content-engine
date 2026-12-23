@@ -73,7 +73,8 @@ export interface Post {
   collaborators?: string[];
   /**
    * Instagram usernames tagged in the post (up to 20, already cleaned): Instagram `user_tags`. Sent for Reels (no
-   * position), single images and a carousel's first slide (with a position); never for Stories. Empty means none.
+   * position), Stories (mentions, no position), single images and a carousel's first slide (with a position).
+   * Empty means none.
    */
   user_tags?: string[];
   /** Reels without a cover image: the frame to use as the cover, in milliseconds (Instagram `thumb_offset`). */

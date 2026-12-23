@@ -183,7 +183,7 @@ describe('MetaPublisher', () => {
 
   const storyPhoto = { brand_id: 'b', kind: 'image', storage_url: 'https://media.example.com/story/slide-01.jpg', role: 'primary' } as const;
 
-  it('a photo Story sends image_url and media_type STORIES and nothing else', async () => {
+  it('a photo Story sends image_url, media_type STORIES and its mentions, and nothing else', async () => {
     const calls: URLSearchParams[] = [];
     const pub = reelPublisher(async (_url, init) => {
       calls.push(init?.body as URLSearchParams);
@@ -194,7 +194,7 @@ describe('MetaPublisher', () => {
       [{ ...storyPhoto, size_bytes: 8 * 1024 * 1024 }],
     );
     expect(result).toMatchObject({ pending: true, containerId: 'photo-story' });
-    expect(Object.fromEntries(calls[0])).toEqual({ media_type: 'STORIES', image_url: storyPhoto.storage_url, access_token: 'tok' });
+    expect(Object.fromEntries(calls[0])).toEqual({ media_type: 'STORIES', image_url: storyPhoto.storage_url, access_token: 'tok', user_tags: '[{"username":"two"}]' });
   });
 
   it('a photo Story over 8 MB or without an https url is refused before any call', async () => {

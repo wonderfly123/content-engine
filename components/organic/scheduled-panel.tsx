@@ -114,7 +114,9 @@ export function ScheduledPanel({
     </div>
   );
 
-  const peopleTab = !story && (
+  const peopleTab = story ? (
+    tags.length > 0 ? <p className="text-sm">Mentions {tags.map((n) => `@${n}`).join(", ")}</p> : <p className="text-xs text-muted-foreground">Nobody mentioned.</p>
+  ) : (
     <>
       {collabs.length > 0 ? <p className="text-sm">Collab with {collabs.map((n) => `@${n}`).join(", ")}</p> : <p className="text-xs text-muted-foreground">No collaborators.</p>}
       {tags.length > 0 ? <p className="text-sm">Tagged {tags.map((n) => `@${n}`).join(", ")}</p> : <p className="text-xs text-muted-foreground">No people tagged.</p>}

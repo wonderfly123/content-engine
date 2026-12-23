@@ -66,7 +66,8 @@ Never modify, move or delete an original.
 When the person wants a photo posted as a Story, make it its own piece with shape `story` (1080 by 1920, 9:16).
 
 - Exactly one picture. For several photos, make one Story each, with a different `cut_id`.
-- No caption, collaborators or tags: a Story posts none of them. Skip the caption step. Words on the picture go in
+- No caption or collaborators: a Story posts neither. Skip the caption step. People can be mentioned (public
+  accounts only), in Final review or with `user_tags` in `schedule_cuts`. Words on the picture go in
   `slide_text` as usual; keep them away from the very top and bottom, where Instagram puts the account name and the
   reply box.
 - A picture shaped for the grid cannot become a Story, and a Story cannot go on the grid. To switch, upload it

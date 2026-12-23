@@ -13,8 +13,8 @@ describe("summaryLine", () => {
     expect(summaryLine({ when, where: "Carousel", collabs: 3, tags: 0 })).toBe("Jan 14, 11:00 AM · Carousel · 3 collabs");
   });
 
-  it("a Story shows no collabs or tags", () => {
-    expect(summaryLine({ when, where: "Story", collabs: 2, tags: 4 })).toBe("Jan 14, 11:00 AM · Story");
+  it("a Story shows no collabs, and its tags as mentions", () => {
+    expect(summaryLine({ when, where: "Story", collabs: 2, tags: 4 })).toBe("Jan 14, 11:00 AM · Story · 4 mentioned");
   });
 
   it("takes the datetime-local text and says so when there is no time", () => {

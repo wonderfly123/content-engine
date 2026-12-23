@@ -68,7 +68,7 @@ describe("frame and plan rules", () => {
     expect(slideAspect(story)).toBe(9 / 16);
     expect(slideAspect({ slideSize: { width: 1080, height: 1920 }, kind: "carousel" })).toBe(0.8);
     expect(pictureSubtitle(story)).toBe("Photo Story");
-    expect(pictureScheduleBody(story, "ignored", "2030-07-15T09:00", ["a"], ["b"])).toEqual({ ref: "r", caption: "", when: expect.any(String), mode: "story" });
+    expect(pictureScheduleBody(story, "ignored", "2030-07-15T09:00", ["a"], ["b"])).toEqual({ ref: "r", caption: "", when: expect.any(String), mode: "story", userTags: ["b"] });
     expect(postMark({ format: "story" }, { kind: "image", placement: "story" })).toBe("story");
     const [item] = plannedItems([{ ...story, plan } as unknown as ReelCutView], () => new Date("2030-07-15T09:00:00Z"));
     expect(item.offGrid).toMatch(/Story/);
@@ -119,7 +119,7 @@ describe("scheduling a photo Story", () => {
     expect(asset.tags).toContain("story");
     expect((await unscheduleUploadedCut(scopeOf(a), ref)).stage).toBe("final_review");
   });
-  it("refuses a shape and a mode that disagree, people on a Story, and leaves nothing behind", async () => {
+  it("refuses a shape and a mode that disagree, collaborators on a Story, and leaves nothing behind", async () => {
     const before = await postCount();
     await makePicture(1920);
     const input = { caption: "x", when: LATER };
@@ -148,17 +148,18 @@ async function schedule(row: Record<string, unknown>, dry = false): Promise<Reco
 describe("schedule_cuts with a photo Story", () => {
   it("needs no place or caption and leaves stored collaborators off", async () => {
     await makePicture(1920, { caption: "", collaborators: ["friend"], userTags: ["other"] });
-    expect(await schedule({}, true)).toMatchObject({ ok: true, problems: [], place: "story", caption: "", collaborators: [], user_tags: [] });
+    expect(await schedule({}, true)).toMatchObject({ ok: true, problems: [], place: "story", caption: "", collaborators: [], user_tags: ["other"] });
     const done = await schedule({ place: "story" });
     expect(done).toMatchObject({ ok: true, post_id: expect.any(String) });
-    expect((await postedAs(done.post_id)).draft).toMatchObject({ format: "story", caption: "" });
+    expect((await postedAs(done.post_id)).draft).toMatchObject({ format: "story", caption: "", metaJson: { userTags: ["other"] } });
     expect((await stored()).collaborators).toBeUndefined();
   });
-  it("refuses another place, people asked for, and a grid picture asked to go to Story", async () => {
+  it("refuses another place, collaborators asked for, and a grid picture asked to go to Story", async () => {
     await makePicture(1920);
     expect((await schedule({ place: "grid" })).problems).toEqual(["A photo Story can only go to Story."]);
     expect((await schedule({ collaborators: ["friend"] })).ok).toBe(false);
-    expect((await schedule({ user_tags: ["friend"] })).ok).toBe(false);
+    expect(await schedule({ user_tags: ["@Friend"] }, true)).toMatchObject({ ok: true, user_tags: ["friend"] });
+    expect((await schedule({ user_tags: ["not a name"] })).problems[0]).toMatch(/not an Instagram username/);
     await makePicture(1350);
     expect((await schedule({ place: "story" })).problems[0]).toMatch(/upload it again with shape story/);
   });

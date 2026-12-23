@@ -84,9 +84,8 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   // A plan's collaborators count as a chosen list (no suggestions are filled in over them).
   const collab = useCollabField({ ref: cut.ref, collaborators: start.collaborators });
   const collaborators = story ? [] : collab.names;
-  // "Tag people": up to 20 accounts tagged in the post (the plan's, else the cut's saved list). None on a Story.
-  const [tagNames, setTagNames] = useState<string[]>(start.userTags ?? []);
-  const userTags = story ? [] : tagNames;
+  // "Tag people" ("Mention people" on a Story): up to 20 accounts (the plan's, else the cut's saved list).
+  const [userTags, setUserTags] = useState<string[]>(start.userTags ?? []);
   const [note, setNote] = useState("");
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Notes can be pinned to clips when the finished video still runs on the clip list's timing (no trim was applied to it).
@@ -112,7 +111,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators, userTags }), hook: local ? hook.trim() : burned }),
+      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators }), userTags, hook: local ? hook.trim() : burned }),
     }),
     onMutate: () => setErrTab(null),
     onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
@@ -130,7 +129,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onError: (e) => toast.error((e as Error).message),
   });
   const saveChoices = useMutation({
-    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), ...(!story && canApprove ? { userTags } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), ...(canApprove ? { userTags } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
     onMutate: () => setErrTab(null),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
     onError: failed,
@@ -202,10 +201,10 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     </>
   );
 
-  const peopleTab = canApprove && !story && (
+  const peopleTab = canApprove && (
     <>
-      <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />
-      <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={tagNames} onChange={setTagNames} suggestions={collab.suggestions} />
+      {!story && <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />}
+      <TagPeople id={`tags-${cut.ref}`} story={story} cutRef={cut.ref} names={userTags} onChange={setUserTags} suggestions={collab.suggestions} />
     </>
   );
 
