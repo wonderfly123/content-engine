@@ -10,9 +10,20 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import windandsea from "@/config/tagging/windandsea.json";
+import wonderfly from "@/config/tagging/wonderfly.json";
 
 /** Terms are stored the way tags are: lowercase, single spaces, no edge punctuation, at most 40 characters. */
 const TERM = /^[a-z0-9][a-z0-9 '&-]{0,38}[a-z0-9]$/;
+
+/** Filter panel groups a brand may hide. */
+const HIDEABLE_PANEL_GROUPS = ["event", "client", "orientation", "eventType", "source", "rights", "date"] as const;
+
+/** How a brand's Assets filter panel differs from the standard one. */
+export interface PanelConfig {
+  hide: Array<(typeof HIDEABLE_PANEL_GROUPS)[number]>;
+  /** tag group name -> title; each shows as its own panel group, in this order. */
+  sections: Record<string, string>;
+}
 
 const fileSchema = z.object({
   version: z.literal(1),
@@ -21,6 +32,13 @@ const fileSchema = z.object({
   groups: z.record(z.string().regex(/^[a-z][a-z ]{0,30}$/), z.array(z.string()).min(1)).refine((g) => Object.keys(g).length > 0, "at least one group"),
   /** term -> when to use it. Optional; a term without one is listed bare. Keys must be terms in `groups`. */
   meanings: z.record(z.string(), z.string().trim().min(3).max(300)).optional(),
+  /** Filter panel changes for this brand. Optional; not part of the hash (it changes no tagging). */
+  panel: z
+    .strictObject({
+      hide: z.array(z.enum(HIDEABLE_PANEL_GROUPS)).optional(),
+      sections: z.record(z.string(), z.string().trim().min(1).max(40)).optional(),
+    })
+    .optional(),
 });
 
 export interface TagVocabulary {
@@ -34,6 +52,8 @@ export interface TagVocabulary {
   meaningOf: (term: string) => string | null;
   /** Changes whenever the list changes; stored with each tagging so a re-tag can skip what is already current. */
   hash: string;
+  /** Filter panel changes, or null for the standard panel. */
+  panel: PanelConfig | null;
 }
 
 export function parseVocabulary(raw: unknown): TagVocabulary {
@@ -56,9 +76,13 @@ export function parseVocabulary(raw: unknown): TagVocabulary {
     if (!set.has(term)) throw new Error(`Meaning given for "${term}", which is not a tag in the list.`);
     meanings[term] = text.trim();
   }
+  for (const name of Object.keys(f.panel?.sections ?? {})) {
+    if (!Object.hasOwn(groups, name)) throw new Error(`Panel section given for "${name}", which is not a tag group in the list.`);
+  }
+  const panel: PanelConfig | null = f.panel ? { hide: f.panel.hide ?? [], sections: f.panel.sections ?? {} } : null;
   // The meanings are part of the fingerprint: change one and every tagging made before it is stale for a re-tag.
   const hash = createHash("sha256").update(JSON.stringify(Object.keys(meanings).length ? { groups, meanings } : groups)).digest("hex").slice(0, 10);
-  return { groups, terms, has: (t) => set.has(t), meanings, meaningOf: (t) => meanings[t] ?? null, hash };
+  return { groups, terms, has: (t) => set.has(t), meanings, meaningOf: (t) => meanings[t] ?? null, hash, panel };
 }
 
 /** Used for brands without a file of their own. Generic: no brand-specific words. */
@@ -74,7 +98,7 @@ export const DEFAULT_VOCABULARY = parseVocabulary({
   },
 });
 
-const FILES: Record<string, unknown> = { windandsea };
+const FILES: Record<string, unknown> = { windandsea, wonderfly };
 
 /** The brand's vocabulary by slug (its file, validated), else the generic default. A broken file throws: never silently the default. */
 export function vocabularyFor(brandSlug: string | null | undefined): TagVocabulary {

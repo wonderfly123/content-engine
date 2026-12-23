@@ -3,6 +3,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { PAGE_SIZE, toApiParams, type AssetFilters } from "@/app/(brand)/assets/filters";
 import type { AssetRow } from "./asset-card";
+import type { PanelConfig } from "@/lib/assets/tag-vocabulary";
 
 export interface FacetCount {
   value: string;
@@ -47,6 +48,8 @@ export interface AssetFacets extends FacetLists {
   posted?: number;
   /** Assets whose tagging failed (hidden from the library by default). */
   needsTagging?: number;
+  /** The brand's filter panel changes; null for the standard panel, absent on an older server. */
+  panel?: PanelConfig | null;
 }
 
 export interface AssetPage {

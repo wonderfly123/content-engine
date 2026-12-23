@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import windandsea from "@/config/tagging/windandsea.json";
+import wonderfly from "@/config/tagging/wonderfly.json";
 import { applyBrandSpelling, buildSystemPrompt, PROMPT_VERSION, stripBrandName, TITLE_RULES, tagVersion } from "../tag-prompt";
 import { DEFAULT_VOCABULARY, parseVocabulary, vocabularyFor, vocabularySlugs } from "../tag-vocabulary";
 import { buildRecordSchema, costUsd, normaliseTag, parseRecord, tagAsset } from "../tagging";
@@ -72,6 +73,32 @@ describe("parseVocabulary", () => {
     expect(parseVocabulary({ ...base, meanings: { bar: "Behind a bar counter." } }).hash).not.toBe(a.hash);
     expect(parseVocabulary(base).hash).not.toBe(a.hash);
     expect(tagVersion(parseVocabulary({ ...base, meanings: { bar: "Behind a bar counter." } }))).not.toBe(tagVersion(a));
+  });
+
+  it("reads the filter panel settings, null when absent, without changing the hash", () => {
+    const base = { version: 1, groups: { place: ["booth", "bar"] } };
+    const plain = parseVocabulary(base);
+    const v = parseVocabulary({ ...base, panel: { hide: ["event", "date"], sections: { place: "Where" } } });
+    expect(plain.panel).toBeNull();
+    expect(v.panel).toEqual({ hide: ["event", "date"], sections: { place: "Where" } });
+    expect(parseVocabulary({ ...base, panel: {} }).panel).toEqual({ hide: [], sections: {} });
+    expect(v.hash).toBe(plain.hash);
+    expect(tagVersion(v)).toBe(tagVersion(plain));
+  });
+
+  it("refuses a panel section for an unknown group and an unknown hide id", () => {
+    const base = { version: 1, groups: { place: ["booth"] } };
+    expect(() => parseVocabulary({ ...base, panel: { sections: { energy: "Energy" } } })).toThrow(/not a tag group/);
+    expect(() => parseVocabulary({ ...base, panel: { sections: { toString: "X" } } })).toThrow(/not a tag group/);
+    expect(() => parseVocabulary({ ...base, panel: { hide: ["tags"] } })).toThrow();
+    expect(() => parseVocabulary({ ...base, panel: { hidden: ["event"] } })).toThrow();
+  });
+
+  it("Wonderfly has a section for every tag group; Windandsea keeps the standard panel", () => {
+    const v = parseVocabulary(wonderfly);
+    expect(Object.keys(v.panel!.sections)).toEqual(Object.keys(v.groups));
+    expect(v.panel!.hide).toEqual(["event", "client", "eventType", "source", "rights", "date"]);
+    expect(vocabularyFor("windandsea").panel).toBeNull();
   });
 
   it("the file on disk passes the same loader", () => {

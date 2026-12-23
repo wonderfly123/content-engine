@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "brand": "wonderfly",
+  "groups": {
+    "exercise": [
+      "squat",
+      "deadlift",
+      "bench press",
+      "overhead press",
+      "row",
+      "pull-up",
+      "lunge",
+      "step-up",
+      "push-up",
+      "core",
+      "kettlebell swing",
+      "med ball slam",
+      "sled push",
+      "carry",
+      "rope waves",
+      "box jump",
+      "agility drill",
+      "sprint",
+      "cardio machine",
+      "boxing",
+      "stretching",
+      "sport skill"
+    ],
+    "focus": [
+      "upper body",
+      "lower body",
+      "full body"
+    ],
+    "equipment": [
+      "barbell",
+      "dumbbell",
+      "kettlebell",
+      "medicine ball",
+      "sled",
+      "battle rope",
+      "plyo box",
+      "rack",
+      "bike or rower"
+    ],
+    "place": [
+      "weight room",
+      "turf",
+      "open floor",
+      "outside"
+    ],
+    "people": [
+      "coach",
+      "member",
+      "athlete",
+      "group class",
+      "partner workout",
+      "one-on-one",
+      "kids"
+    ],
+    "moment": [
+      "coaching cue",
+      "high five",
+      "group photo",
+      "portrait",
+      "talking to camera",
+      "logo",
+      "merch",
+      "behind the scenes"
+    ],
+    "energy": [
+      "high effort",
+      "smiling",
+      "resting"
+    ]
+  },
+  "meanings": {
+    "core": "Planks, sit-ups, crunches, leg raises or other ab work is the main movement.",
+    "carry": "Walking while holding weight: farmer carry, suitcase carry, sandbag or plate carry.",
+    "rope waves": "Someone is moving battle ropes (waves, slams). Use with battle rope.",
+    "agility drill": "Agility ladder, cones, hurdles, hexagon rings, shuffles or footwork drills.",
+    "cardio machine": "Assault bike, rower, ski erg or treadmill is in use.",
+    "boxing": "Boxing or Muay Thai: gloves, pads, heavy bag, kicks or punches.",
+    "sport skill": "Practising a sport itself: any shot with a lacrosse stick or goal, football, basketball or soccer ball. A lacrosse stick is a thin pole with a net head: it is not a battle rope, a barbell or a pull-up bar.",
+    "turf": "ALWAYS add this when any artificial turf floor is visible, whatever else is tagged. It is black, matte and fuzzy, often with red, orange or white lines or a big white logo, in a large open hall with white walls. Easily mistaken for rubber: painted lines mean turf. Green turf counts too.",
+    "weight room": "Racks, barbells and dumbbells on the rubber floor area.",
+    "open floor": "Smooth grey speckled rubber or concrete floor away from the racks. Never use it when the floor is black turf or has field lines.",
+    "coach": "A Wonderfly coach or trainer leading, demonstrating or correcting; usually in a Wonderfly or coach shirt.",
+    "member": "An adult training as a client or class member, not coaching.",
+    "athlete": "A high school, college or pro athlete training for their sport.",
+    "group class": "Four or more people doing the same workout together.",
+    "partner workout": "Two people working together or taking turns on the same equipment.",
+    "one-on-one": "One coach working with one person.",
+    "kids": "Anyone who looks under 18 is visible.",
+    "coaching cue": "A coach is showing, pointing, spotting or adjusting someone's form.",
+    "portrait": "A posed photo of one person looking at the camera, not training.",
+    "talking to camera": "Someone is speaking straight to the camera, as in a testimonial or intro.",
+    "logo": "The Wonderfly or Wonderfly Athletics logo or wall lettering is clearly readable.",
+    "upper body": "The exercise mainly works chest, back, shoulders or arms.",
+    "lower body": "The exercise mainly works legs or glutes.",
+    "full body": "The exercise clearly works upper and lower body together, such as sled pushes, swings, slams or carries.",
+    "high effort": "Someone is visibly working hard: strain, sweat, speed or a heavy lift.",
+    "smiling": "Someone is clearly smiling or laughing.",
+    "resting": "Someone is catching their breath, drinking water or standing between sets.",
+    "battle rope": "A thick heavy rope on the floor or in someone's hands. Not a lacrosse stick.",
+    "pull-up": "Someone hangs from a fixed overhead bar and pulls up."
+  },
+  "panel": {
+    "hide": ["event", "client", "eventType", "source", "rights", "date"],
+    "sections": {
+      "exercise": "Exercise type",
+      "focus": "Body focus",
+      "equipment": "Equipment",
+      "place": "Where",
+      "people": "Who",
+      "moment": "Moment",
+      "energy": "Energy"
+    }
+  }
+}

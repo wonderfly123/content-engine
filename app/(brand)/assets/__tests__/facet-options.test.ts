@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventOptions, groupShown, isGroupOpen, optionsFor, stickOpen, tagSectionsFor } from "@/components/assets/facet-options";
+import { eventOptions, groupShown, isGroupOpen, optionsFor, panelHides, splitTagSections, stickOpen, tagSectionsFor } from "@/components/assets/facet-options";
 
 const c = (value: string, count: number) => ({ value, count });
 const ev = (id: string, count: number, month = "2026-05") => ({ id, name: id, month, client: null, eventType: null, usageRights: null, count });
@@ -59,5 +59,55 @@ describe("tagSectionsFor", () => {
   });
   it("falls back to a flat list without groups", () => {
     expect(tagSectionsFor({ tags: [c("x", 1)] }, [c("x", 1)], [], "")).toEqual([{ title: "", tags: [{ value: "x", count: 1 }] }]);
+  });
+});
+
+describe("panelHides", () => {
+  const panel = { hide: ["event" as const, "date" as const], sections: {} };
+  it("hides a listed group unless something in it is selected", () => {
+    expect(panelHides(panel, "event", 0)).toBe(true);
+    expect(panelHides(panel, "event", 1)).toBe(false);
+    expect(panelHides(panel, "client", 0)).toBe(false);
+  });
+  it("hides nothing without a panel", () => {
+    expect(panelHides(null, "event", 0)).toBe(false);
+    expect(panelHides(undefined, "date", 0)).toBe(false);
+  });
+});
+
+describe("splitTagSections", () => {
+  const available = {
+    tags: [c("squat", 4), c("turf", 3), c("coach", 2), c("row", 1)],
+    tagGroups: [{ group: "exercise", tags: [c("squat", 4), c("row", 1)] }, { group: "place", tags: [c("turf", 3)] }, { group: "people", tags: [c("coach", 2)] }],
+  };
+  const current = [c("squat", 2), c("turf", 1)];
+  const sections = { place: "Where", exercise: "Exercise type", energy: "Energy" };
+
+  it("makes a section per listed group in the order given, with titles, current counts and its own selected count", () => {
+    const out = splitTagSections(available, current, ["squat", "row", "coach"], "", sections);
+    expect(out.sections).toEqual([
+      { id: "tag:place", title: "Where", tags: [{ value: "turf", count: 1 }], selected: 0 },
+      { id: "tag:exercise", title: "Exercise type", tags: [{ value: "squat", count: 2 }, { value: "row", count: 0 }], selected: 2 },
+    ]);
+  });
+  it("leaves the unlisted groups and selected stray tags in Tags", () => {
+    const out = splitTagSections(available, current, ["squat", "old"], "", sections);
+    expect(out.rest).toEqual([{ title: "Selected", tags: [{ value: "old", count: 0 }] }, { title: "People", tags: [{ value: "coach", count: 0 }] }]);
+    expect(out.restSelected).toBe(1);
+    expect(out.restSize).toBe(1);
+    expect(out.hasRest).toBe(true);
+  });
+  it("has no Tags group when nothing is left, and a search that matches nothing does not remove it", () => {
+    const all = { ...sections, people: "Who" };
+    expect(splitTagSections(available, current, ["squat"], "", all)).toMatchObject({ rest: [], restSelected: 0, hasRest: false });
+    expect(splitTagSections(available, current, [], "zzz", sections)).toMatchObject({ rest: [], hasRest: true });
+  });
+  it("without sections gives exactly the old result", () => {
+    for (const selected of [[], ["squat", "old"]]) {
+      for (const none of [undefined, {}]) {
+        expect(splitTagSections(available, current, selected, "", none)).toEqual({ sections: [], rest: tagSectionsFor(available, current, selected, ""), restSelected: selected.length, restSize: 4, hasRest: true });
+      }
+    }
+    expect(splitTagSections({ tags: [c("a", 1)] }, [], [], "", undefined).hasRest).toBe(false);
   });
 });
