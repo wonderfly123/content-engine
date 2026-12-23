@@ -100,7 +100,7 @@ const rowSchema = z.object({
   time: z.string().optional().describe("HH:MM, 24-hour, the brand's local wall-clock time (the same time the Plan page shows)."),
   place: z.enum(PLACES).optional().describe("grid (a Reel on the profile grid, or a picture post), reels (Reels tab only), trial (trial Reel, shown to non-followers only), trial-auto (trial that graduates by itself) or story. A carousel or picture post is always grid, except a photo Story (uploaded with shape story), which is always story."),
   collaborators: z.array(z.string().max(60)).max(20).optional().describe("Instagram usernames to invite as collaborators: at most 3, none on a trial Reel or a Story."),
-  user_tags: z.array(z.string().max(60)).max(40).optional().describe("Instagram usernames to tag in the post. Not on a Story."),
+  user_tags: z.array(z.string().max(60)).max(40).optional().describe("Instagram usernames to tag in the post (on a Story: to mention; public accounts only)."),
   note: z.string().max(500).optional().describe("A note for the person, shown on the Plan tab."),
 });
 
@@ -109,7 +109,7 @@ export const setCutPlans = defineTool({
   title: "Plan cuts",
   description:
     "Pencils a date, time and place onto cuts in Final review, up to 100 at once (the Plan tab of Final review). Each row: cut_ref, date, time, place " +
-    "(grid, reels, trial, trial-auto or story) and optionally collaborators, user_tags and note; or cut_ref with clear: true to remove a plan. A photo Story is planned as story, with no collaborators or user_tags. " +
+    "(grid, reels, trial, trial-auto or story) and optionally collaborators, user_tags and note; or cut_ref with clear: true to remove a plan. A photo Story is planned as story. A Story takes no collaborators; its user_tags are people mentioned. " +
     "The cut must be this brand's and in Final review. Rows are independent: a bad one is reported and the rest are saved. " +
     "Returns each cut's plan and what Schedule all would skip it for (no caption, needs a cover, a past date). It never schedules or publishes anything: " +
     "the person checks the Plan tab and presses Schedule all, or, when Posting is on, schedule_cuts with use_plan. To lay many unplanned cuts over the calendar, use fill_plan.",

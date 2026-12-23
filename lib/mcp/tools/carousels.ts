@@ -35,7 +35,7 @@ export const startCarouselUpload = defineTool({
     "One picture makes a single picture post and two to ten make a carousel. A piece is never approved or posted by this tool (accept_cut and schedule_cuts can do that when the organization has turned Posting on), and a new upload is refused while the piece is scheduled or posted. " +
     "Send each picture WHOLE, not cropped: the reviewer chooses what shows in the post's frame in the app, and the app cuts it to the frame when they accept. " +
     "Pass `shape` for the post's frame: portrait (1080 by 1350, the default), square (1080 by 1080), landscape (1080 by 566), or story (1080 by 1920) for a photo Story. " +
-    "A photo Story is exactly one picture (send each photo as its own piece); it posts only as a Story, with no caption, collaborators or tags, and any other picture posts only to the grid. " +
+    "A photo Story is exactly one picture (send each photo as its own piece); it posts only as a Story, with no caption or collaborators (people can be mentioned), and any other picture posts only to the grid. " +
     `For a Story: ffmpeg -y -i <picture> -map_metadata -1 -frames:v 1 -vf "${wholePictureFilter(POST_SHAPES.story)}" -q:v 2 -update 1 <dir>/slide-01.jpg, at least 1080 by 1920. ` +
     "Pass `slide_sizes`: the exact size in bytes of each prepared JPEG, in slide order, so prepare the slides BEFORE calling this, one ffmpeg command per picture (portrait shown; use 1080:1080 for square, 1080:566 for landscape): " +
     `ffmpeg -y -i <picture> -map_metadata -1 -frames:v 1 -vf "${wholePictureFilter(POST_SHAPES.portrait)}" -q:v 2 -update 1 <dir>/slide-01.jpg (then slide-02.jpg, ...). ` +

@@ -12,7 +12,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { userTagsFor } from "@/lib/publishing/user-tags";
+import { checkUserTags } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, modeProblem, setCutUserTags } from "./placement";
 import { type ReelMode, scheduleCut } from "./schedule";
 import { CloudScheduleError, scheduleUploadedCut } from "./schedule-cloud";
@@ -30,7 +30,7 @@ export interface ApproveInput {
   hook?: string;
   /** Instagram usernames to invite as collaborators (up to 3); a picture piece can have them too, a Story cannot. */
   collaborators?: string[];
-  /** Instagram usernames tagged in the post (up to 20); a picture piece can have them too, a Story cannot. */
+  /** Instagram usernames tagged in the post (up to 20); on a Story they are mentioned. */
   userTags?: string[];
 }
 
@@ -54,7 +54,7 @@ export async function approveCut(scope: CutScope, ref: string, input: ApproveInp
   if (tooLong) throw new CloudScheduleError(tooLong);
   const collabs = collaboratorsFor(mode, input.collaborators);
   if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
-  const tags = userTagsFor(mode === "story", input.userTags);
+  const tags = checkUserTags(input.userTags);
   if (!tags.ok) throw new CloudScheduleError(tags.problem);
   const cap = await capabilityOf(row, admin);
   const hook = (input.hook ?? "").trim();
@@ -132,7 +132,7 @@ export async function recordScheduled(scope: CutScope, ref: string, done: Schedu
     c.postId = done.postId;
     if (done.coverAt !== undefined) c.coverAt = done.coverAt;
     Object.assign(c, cutFieldsFor(done.mode, done.collaborators ?? []));
-    setCutUserTags(c, done.mode === "story" ? [] : done.userTags ?? []);
+    setCutUserTags(c, done.userTags ?? []);
   }, admin);
 }
 

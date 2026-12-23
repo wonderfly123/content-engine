@@ -57,8 +57,8 @@ export function PlanPanel({
   const trial = isTrialMode(plan.mode);
   const story = plan.mode === "story";
   const canCollab = canApprove && !trial && !story;
-  // Tags are allowed on every Reel and picture post, a trial one too; never on a Story.
-  const canTag = canApprove && !story;
+  // Tags are allowed on every Reel and picture post, a trial one too, and on a Story (as mentions).
+  const canTag = canApprove;
   const tags = plan.userTags ?? [];
   const id = (name: string) => `plan-${name}-${cut.ref}`;
   // The post caption, edited here too: saved on blur, then the plan refetches so "No caption" clears.
@@ -92,7 +92,7 @@ export function PlanPanel({
       {!picture && canEdit && (
         <WhereItGoes
           where={whereOf(plan.mode)}
-          onWhere={(w) => save({ mode: w, ...(w === "trial-manual" || w === "story" ? { collaborators: [] } : {}), ...(w === "story" ? { userTags: undefined } : {}) })}
+          onWhere={(w) => save({ mode: w, ...(w === "trial-manual" || w === "story" ? { collaborators: [] } : {}) })}
           autoGraduate={plan.mode === "trial-auto"}
           onAuto={(auto) => save({ mode: auto ? "trial-auto" : "trial-manual" })}
         />
@@ -109,7 +109,7 @@ export function PlanPanel({
     </div>
   );
 
-  const peopleTab = !story && (
+  const peopleTab = (
     <>
       {canCollab && (
         <CollabWith id={id("collab")} cutRef={cut.ref} names={collab.names} suggestions={collab.suggestions}
@@ -117,11 +117,11 @@ export function PlanPanel({
       )}
       {!canCollab && plan.collaborators.length > 0 && <p className="text-xs text-muted-foreground">Collab with {plan.collaborators.map((n) => `@${n}`).join(", ")}</p>}
       {canTag && (
-        <TagPeople id={id("tags")} cutRef={cut.ref} names={tagNames} suggestions={collab.suggestions}
+        <TagPeople id={id("tags")} story={story} cutRef={cut.ref} names={tagNames} suggestions={collab.suggestions}
           onChange={(names) => { setTagNames(names); save({ userTags: names.length > 0 ? names : undefined }); }} />
       )}
-      {!canTag && tags.length > 0 && <p className="text-xs text-muted-foreground">Tagged {tags.map((n) => `@${n}`).join(", ")}</p>}
-      {!canCollab && !canTag && plan.collaborators.length === 0 && tags.length === 0 && <p className="text-xs text-muted-foreground">No collaborators or people tagged.</p>}
+      {!canTag && tags.length > 0 && <p className="text-xs text-muted-foreground">{story ? "Mentions" : "Tagged"} {tags.map((n) => `@${n}`).join(", ")}</p>}
+      {!canCollab && !canTag && plan.collaborators.length === 0 && tags.length === 0 && <p className="text-xs text-muted-foreground">{story ? "Nobody mentioned." : "No collaborators or people tagged."}</p>}
     </>
   );
 

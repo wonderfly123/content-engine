@@ -1,11 +1,12 @@
 /**
- * Instagram user tags: the accounts tagged *in* a post ("Tag people" in Final review). Each tagged account gets a
- * notification; the post does not show on their profile grid (that is "Collab with"). Instagram takes up to 20 on a
- * Reel, a single picture or a carousel; a Story cannot have them. A tagged account must exist and be public, or
- * Instagram refuses the post.
+ * Instagram user tags: the accounts tagged *in* a post ("Tag people" in Final review; "Mention people" on a Story).
+ * The post does not show on their profile grid (that is "Collab with"). The app takes up to 20 on a post. A tagged
+ * account must exist and be public, or Instagram refuses the post. A Story (photo or video) takes them as mentions
+ * with no sticker; Meta's docs do not say whether the person is told or whether the mention can be seen.
  *
  * How they go to the Graph API (`user_tags` on the media container, a JSON array):
  *   Reel           [{ username }]             no position
+ *   Story          [{ username }]             no position (x and y are optional there)
  *   Single picture [{ username, x, y }]       x and y from 0 to 1 (where the tag sits on the picture)
  *   Carousel       on the first slide's child container, shaped as for a single picture
  *
@@ -35,13 +36,6 @@ export function checkUserTags(list: readonly string[] | null | undefined): UserT
   return { ok: true, names };
 }
 
-/** The tags for a post, or the problem. A Story cannot have them; a picture piece (no `story`) always can. */
-export function userTagsFor(story: boolean, list: readonly string[] | undefined): UserTagsResult {
-  const checked = checkUserTags(list);
-  if (checked.ok && story && checked.names.length > 0) return { ok: false, problem: "A Story can't have people tagged. Instagram only allows tags on Reels, pictures and carousels." };
-  return checked;
-}
-
 /** Reads a saved `meta_json.userTags` and checks it again (the publish step): the clean list, or why it cannot be used. */
 export function userTagsOf(saved: unknown): { userTags: string[]; userTagsProblem: string | null } {
   if (saved === undefined || saved === null) return { userTags: [], userTagsProblem: null };
@@ -50,9 +44,9 @@ export function userTagsOf(saved: unknown): { userTags: string[]; userTagsProble
   return checked.ok ? { userTags: checked.names, userTagsProblem: null } : { userTags: [], userTagsProblem: checked.problem };
 }
 
-/** The `drafts.meta_json` field for the tags: left out when there are none or the post is a Story. */
-export function userTagsMeta(story: boolean, names: readonly string[]): { userTags?: string[] } {
-  return names.length > 0 && !story ? { userTags: [...names] } : {};
+/** The `drafts.meta_json` field for the tags: left out when there are none. */
+export function userTagsMeta(names: readonly string[]): { userTags?: string[] } {
+  return names.length > 0 ? { userTags: [...names] } : {};
 }
 
 export interface PositionedTag {
@@ -78,11 +72,11 @@ export function positionTags(names: readonly string[]): PositionedTag[] {
   });
 }
 
-/** The `user_tags` value for a container, or null when there are no tags. A video takes no position. */
-export function userTagsParam(names: readonly string[] | null | undefined, media: "video" | "image"): string | null {
+/** The `user_tags` value for a container, or null when there are no tags. Only a feed picture takes a position. */
+export function userTagsParam(names: readonly string[] | null | undefined, media: "video" | "image" | "story"): string | null {
   const clean = (names ?? []).filter((n) => n.trim() !== "");
   if (clean.length === 0) return null;
-  return JSON.stringify(media === "video" ? clean.map((username) => ({ username })) : positionTags(clean));
+  return JSON.stringify(media === "image" ? positionTags(clean) : clean.map((username) => ({ username })));
 }
 
 /** Whether Instagram's error is about a tagged account (a private, missing or misspelled username). */

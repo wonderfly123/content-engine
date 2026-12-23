@@ -41,7 +41,7 @@ beforeEach(async () => {
 });
 
 describe("save_choices with userTags", () => {
-  it("saves the cleaned list, an empty list clears it, a Story clears it", async () => {
+  it("saves the cleaned list, an empty list clears it, a Story keeps it", async () => {
     await toFinal();
     await patchCut(scope(), ref, { action: "save_choices", caption: "c", mode: "normal", coverAt: 1, userTags: [" @Friend ", "friend", "other.one"] }, false);
     expect((await cutOf()).userTags).toEqual(["friend", "other.one"]);
@@ -52,15 +52,17 @@ describe("save_choices with userTags", () => {
     expect((await cutOf()).userTags).toBeUndefined();
     await patchCut(scope(), ref, { action: "save_choices", caption: "c", mode: "normal", coverAt: 1, userTags: ["a"] }, false);
     await patchCut(scope(), ref, { action: "save_choices", caption: "", mode: "story", coverAt: null }, false);
-    expect((await cutOf()).userTags).toBeUndefined();
+    expect((await cutOf()).userTags).toEqual(["a"]);
+    await patchCut(scope(), ref, { action: "save_choices", caption: "", mode: "story", coverAt: null, userTags: ["b"] }, false);
+    expect((await cutOf()).userTags).toEqual(["b"]);
   });
 
-  it("refuses more than 20, a bad username, and tags on a Story", async () => {
+  it("refuses more than 20 and a bad username, on a Story too", async () => {
     await toFinal();
     const many = Array.from({ length: 21 }, (_, i) => `user${i}`);
     await expect(patchCut(scope(), ref, { action: "save_choices", caption: "c", mode: "normal", coverAt: 1, userTags: many }, false)).rejects.toThrow(/up to 20/);
     await expect(patchCut(scope(), ref, { action: "save_choices", caption: "c", mode: "normal", coverAt: 1, userTags: ["no spaces"] }, false)).rejects.toThrow(/not an Instagram username/);
-    await expect(patchCut(scope(), ref, { action: "save_choices", caption: "", mode: "story", coverAt: null, userTags: ["a"] }, false)).rejects.toThrow(/Story/);
+    await expect(patchCut(scope(), ref, { action: "save_choices", caption: "", mode: "story", coverAt: null, userTags: ["no spaces"] }, false)).rejects.toThrow(/not an Instagram username/);
     expect((await cutOf()).userTags).toBeUndefined();
   });
 });
@@ -70,7 +72,9 @@ describe("plans and scheduling", () => {
     await toFinal();
     const view = await patchCut(scope(), ref, { action: "set_plan", plan: { date: "2027-01-07", time: "11:00", mode: "normal", collaborators: [], userTags: ["@Tagged"] } }, false);
     expect(view.plan).toEqual({ date: "2027-01-07", time: "11:00", mode: "normal", collaborators: [], userTags: ["tagged"] });
-    await expect(patchCut(scope(), ref, { action: "set_plan", plan: { date: "2027-01-07", time: "11:00", mode: "story", collaborators: [], userTags: ["a"] } }, false)).rejects.toThrow(/Story/);
+    const story = await patchCut(scope(), ref, { action: "set_plan", plan: { date: "2027-01-07", time: "11:00", mode: "story", collaborators: [], userTags: ["a"] } }, false);
+    expect(story.plan).toMatchObject({ mode: "story", userTags: ["a"] });
+    await expect(patchCut(scope(), ref, { action: "set_plan", plan: { date: "2027-01-07", time: "11:00", mode: "story", collaborators: ["a"] } }, false)).rejects.toThrow(/Story can't have collaborators/);
   });
 
   it("a scheduled Reel carries the tags into the draft and onto the cut", async () => {
@@ -91,8 +95,9 @@ describe("plans and scheduling", () => {
     expect(view.userTags).toBeUndefined();
   });
 
-  it("refuses tags on a Story schedule", async () => {
+  it("refuses a bad mention and any collaborator on a Story schedule", async () => {
     await toFinal();
-    await expect(scheduleUploadedCut(scope(), ref, { caption: "", when: LATER, mode: "story", userTags: ["a"] })).rejects.toThrow(/Story/);
+    await expect(scheduleUploadedCut(scope(), ref, { caption: "", when: LATER, mode: "story", userTags: ["no spaces"] })).rejects.toThrow(/not an Instagram username/);
+    await expect(scheduleUploadedCut(scope(), ref, { caption: "", when: LATER, mode: "story", collaborators: ["a"] })).rejects.toThrow(/Story can't have collaborators/);
   });
 });

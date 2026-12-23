@@ -21,7 +21,7 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { cancelScheduledPost } from "@/lib/editor/schedule";
 import { STORY_MAX_PICTURE_BYTES, STORY_PICTURE_TOO_BIG } from "@/lib/publishing/story-limits";
-import { userTagsFor, userTagsMeta } from "@/lib/publishing/user-tags";
+import { checkUserTags, userTagsMeta } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, setCutUserTags, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
@@ -71,7 +71,7 @@ export interface ScheduleUploadedInput {
   hook?: string;
   /** Instagram usernames to invite as collaborators (up to 3). A Story cannot have them. */
   collaborators?: string[];
-  /** Instagram usernames tagged in the post (up to 20). A Story cannot have them. */
+  /** Instagram usernames tagged in the post (up to 20); on a Story they are mentioned. */
   userTags?: string[];
 }
 
@@ -87,7 +87,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   if (mode !== undefined && !REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
   const collabs = collaboratorsFor(story ? "story" : mode, input.collaborators);
   if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
-  const tags = userTagsFor(story, input.userTags);
+  const tags = checkUserTags(input.userTags);
   if (!tags.ok) throw new CloudScheduleError(tags.problem);
 
   const [brand] = await db
@@ -174,7 +174,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
           // A Story has no cover frame, and a cover photo replaces it (Instagram gets cover_url, not thumb_offset).
           ...(mode === "story" || coverAt === undefined || cover ? {} : { coverAtMs: Math.round(Math.max(0, coverAt) * 1000) }),
           ...modeMeta(mode, collabs.names),
-          ...userTagsMeta(mode === "story", tags.names),
+          ...userTagsMeta(tags.names),
         },
       })
       .returning({ id: drafts.id });
@@ -194,7 +194,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if (mode !== "story" && coverAt !== undefined) cut.coverAt = coverAt;
     cut.hook = cut.hookBurned ?? "";
     Object.assign(cut, cutFieldsFor(mode, collabs.names));
-    setCutUserTags(cut, mode === "story" ? [] : tags.names);
+    setCutUserTags(cut, tags.names);
     const now = new Date();
     cut.updatedAt = now.toISOString();
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
@@ -217,7 +217,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
   if (story && mode !== undefined && mode !== "story") throw new CloudScheduleError(STORY_ONLY);
   if (!story && mode !== undefined && mode !== "normal") throw new CloudScheduleError(mode === "story" ? GRID_PICTURE_NOT_STORY : "a carousel or picture post always goes on the grid");
   if (!story && !caption) throw new CloudScheduleError("caption is empty");
-  if (story && collaborators.length + userTags.length > 0) throw new CloudScheduleError("A Story can't have collaborators or people tagged.");
+  if (story && collaborators.length > 0) throw new CloudScheduleError("A Story can't have collaborators.");
   const format = story ? ("story" as const) : kind;
   const posted = story ? "" : caption;
 
@@ -263,7 +263,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
       caption: posted,
       status: "scheduled",
       reviewedAt: new Date(),
-      metaJson: { title, reelCutId: row.id, version: row.version, slideCount: slides.length, ...(collaborators.length > 0 ? { collaborators } : {}), ...userTagsMeta(false, userTags) },
+      metaJson: { title, reelCutId: row.id, version: row.version, slideCount: slides.length, ...(collaborators.length > 0 ? { collaborators } : {}), ...userTagsMeta(userTags) },
     })
     .returning({ id: drafts.id });
   // Every slide is "primary": the attach route counts a carousel as complete at 2+ rows and an image at one primary,

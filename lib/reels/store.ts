@@ -49,7 +49,7 @@ export interface ReelCut {
   /** Instagram usernames invited as collaborators on the post (up to 3, no `@`). Not for a Story.
    * Unset = never chosen (Final review suggests some); [] = the reviewer chose none; a list = their choice. */
   collaborators?: string[];
-  /** Instagram usernames tagged in the post ("Tag people", up to 20, no `@`). Not for a Story. Unset or [] = nobody tagged. */
+  /** Instagram usernames tagged in the post ("Tag people", "Mention people" on a Story; up to 20, no `@`). Unset or [] = nobody. */
   userTags?: string[];
   /** Cover (thumbnail) frame, in seconds into the final video. Suggested by the editor, confirmed by the reviewer. */
   coverAt?: number;

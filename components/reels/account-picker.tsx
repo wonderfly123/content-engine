@@ -142,7 +142,7 @@ export function AccountPicker({ id, cutRef, names, onChange, suggestions, label,
           {names.map((n) => (
             <li key={n} className="flex min-h-10 items-center gap-1 rounded-full border bg-muted/50 pl-3 pr-1 text-sm">
               <span>@{n}</span>
-              {unchecked.includes(n) && <HoverTip content={"Instagram's lookup couldn't find it. It may be a personal account; it must be public to be tagged."}><span className="text-xs text-muted-foreground">not checked</span></HoverTip>}
+              {unchecked.includes(n) && <HoverTip content={"Instagram's lookup couldn't find it. It may be a personal account; it must be a public account."}><span className="text-xs text-muted-foreground">not checked</span></HoverTip>}
               <button type="button" aria-label={`Remove @${n}`} onClick={() => { setProblem(null); onChange(names.filter((x) => x !== n)); }} className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>

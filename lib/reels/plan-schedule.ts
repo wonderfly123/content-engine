@@ -13,14 +13,13 @@ export type ScheduleCut = Planned<Pick<ReelCutView, "ref" | "title" | "kind" | "
 export function scheduleBody(cut: ScheduleCut): Record<string, unknown> {
   const when = planInstant(cut.plan).toISOString();
   const caption = (cut.caption ?? "").trim();
-  const collabs = {
-    ...(cut.plan.collaborators.length > 0 ? { collaborators: cut.plan.collaborators } : {}),
-    ...(cut.plan.userTags?.length ? { userTags: cut.plan.userTags } : {}),
-  };
-  if (isPictureStory(cut)) return { ref: cut.ref, caption: "", when, mode: "story" };
-  if (isPictureCut(cut)) return { ref: cut.ref, caption, when, ...collabs };
-  if (cut.plan.mode === "story") return { ref: cut.ref, caption: "", when, mode: "story", hook: cut.hookBurned ?? "" };
-  return { ref: cut.ref, caption, when, mode: cut.plan.mode, coverAt: cut.coverAt, ...collabs, hook: cut.hookBurned ?? "" };
+  const tags = cut.plan.userTags?.length ? { userTags: cut.plan.userTags } : {};
+  const people = { ...(cut.plan.collaborators.length > 0 ? { collaborators: cut.plan.collaborators } : {}), ...tags };
+  // A Story takes mentions but no collaborators.
+  if (isPictureStory(cut)) return { ref: cut.ref, caption: "", when, mode: "story", ...tags };
+  if (isPictureCut(cut)) return { ref: cut.ref, caption, when, ...people };
+  if (cut.plan.mode === "story") return { ref: cut.ref, caption: "", when, mode: "story", ...tags, hook: cut.hookBurned ?? "" };
+  return { ref: cut.ref, caption, when, mode: cut.plan.mode, coverAt: cut.coverAt, ...people, hook: cut.hookBurned ?? "" };
 }
 
 export interface ScheduleSummary<T extends ScheduleCut> {

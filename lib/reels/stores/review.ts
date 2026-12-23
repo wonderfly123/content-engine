@@ -37,7 +37,7 @@ import { isTextColor } from "@/lib/reels/text-style";
 import { getUploadedRow, removeUploadedCut, updateUploadedCut } from "./cloud";
 import { capabilityOf, localFile } from "./local-files";
 import { NEEDS_LOCAL, inFirstReview } from "./refusals";
-import { userTagsFor } from "@/lib/publishing/user-tags";
+import { checkUserTags } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, setCutUserTags, type ReelMode } from "@/lib/reels/placement";
 import { checkPlan, type PlanInput } from "@/lib/reels/plan";
 import { setCoverPhoto } from "@/lib/reels/cover-photo";
@@ -175,15 +175,15 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       if (!input.mode) throw new Error("say where it goes");
       const collabs = collaboratorsFor(input.mode, input.collaborators);
       if (!collabs.ok) throw new Error(collabs.problem);
-      const tags = userTagsFor(input.mode === "story", input.userTags);
+      const tags = checkUserTags(input.userTags);
       if (!tags.ok) throw new Error(tags.problem);
       c.caption = (input.caption ?? "").trim();
       Object.assign(c, cutFieldsFor(input.mode, collabs.names));
       // "Collab with" was part of this save: an empty list is the reviewer's choice (none), kept as [] so the field is never
       // filled with suggestions again. Absent (undefined) stays "never chosen". A Story has none.
       if (input.collaborators !== undefined && input.mode !== "story") c.collaborators = collabs.names;
-      // "Tag people" was part of this save: the list replaces the saved one (empty clears it). A Story has none.
-      if (input.userTags !== undefined || input.mode === "story") setCutUserTags(c, tags.names);
+      // "Tag people" ("Mention people" on a Story) was part of this save: the list replaces the saved one (empty clears it).
+      if (input.userTags !== undefined) setCutUserTags(c, tags.names);
       if (input.coverAt === null || input.coverAt === undefined) delete c.coverAt;
       else c.coverAt = input.coverAt;
       if (input.hook !== undefined) c.hook = input.hook.trim();
