@@ -7,6 +7,10 @@ export const STORY_MIN_SECONDS = 3;
 export const STORY_MAX_SECONDS = 60;
 export const STORY_MAX_BYTES = 100 * 1024 * 1024;
 
+/** A photo Story: a JPEG of at most 8 MB (the same reference, "Image Specs"); 9:16 recommended. */
+export const STORY_MAX_PICTURE_BYTES = 8 * 1024 * 1024;
+export const STORY_PICTURE_TOO_BIG = "A Story picture can be at most 8 MB. Upload a smaller one.";
+
 /** A plain sentence saying why a video cannot be a Story, or null when it fits. Unknown values are not checked. */
 export function storyProblem(video: { seconds?: number | null; sizeBytes?: number | null }): string | null {
   const { seconds, sizeBytes } = video;

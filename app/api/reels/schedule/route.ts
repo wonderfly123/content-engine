@@ -17,7 +17,7 @@ const bodySchema = z.object({
   /** Required for everything except a Story (a Story has no caption: approveCut refuses an empty one otherwise). */
   caption: z.string().max(2200),
   when: z.string().datetime(),
-  /** Where it goes and the cover frame are required for a video (a Story needs no cover; approveCut refuses without them) and ignored for a picture piece. */
+  /** Where it goes and the cover frame are required for a video (a Story needs no cover; approveCut refuses without them). A picture piece needs neither: a photo Story may send mode "story", and a mode its shape does not allow is refused. */
   mode: z.enum(REEL_MODES).optional(),
   coverAt: z.number().min(0).max(3600).optional(),
   /** Opening on-screen text the reviewer picked or wrote; empty or missing means none. */

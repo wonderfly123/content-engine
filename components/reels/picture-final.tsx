@@ -12,12 +12,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { collabLabel, tagsLabel } from "@/lib/reels/placement";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { finalReviewStart } from "@/lib/reels/plan";
+import { isPictureStory } from "@/lib/reels/slide-frame";
 import { problemTab, summaryLine, type PostTab } from "@/lib/reels/post-summary";
 import { useCan } from "@/lib/stores/brand-store";
 import { CollabWith } from "./collab-with";
 import { TagPeople } from "./tag-people";
 import { useCollabField } from "./use-collab";
-import { pictureScheduleBody, pictureTypeLabel, postsToLine } from "./picture-logic";
+import { pictureScheduleBody, pictureTypeLabel, pictureWhere, postsToLine } from "./picture-logic";
 import { SlideViewer } from "./slide-viewer";
 import { useSlideReorder } from "./use-slide-reorder";
 import { DeleteCut } from "./delete-cut";
@@ -33,6 +34,7 @@ function localDateTimeValue(d: Date): string {
 /** A scheduled carousel or picture post. It can be taken off the calendar here, back to Final review. */
 export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const canApprove = useCan("approve");
+  const story = isPictureStory(cut);
   const unschedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cutIds(cut)) }),
     onSuccess: () => { toast.success("Unscheduled. It's back in Final review."); onDone(); },
@@ -44,9 +46,9 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
       <p className="text-sm text-muted-foreground">
         {cut.scheduledFor ? new Date(cut.scheduledFor).toLocaleString() : ""} · {pictureTypeLabel(cut)}. See the Calendar.
       </p>
-      {collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
-      {tagsLabel(cut) && <p className="text-sm text-muted-foreground">{tagsLabel(cut)}</p>}
-      {cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
+      {!story && collabLabel(cut) && <p className="text-sm text-muted-foreground">{collabLabel(cut)}</p>}
+      {!story && tagsLabel(cut) && <p className="text-sm text-muted-foreground">{tagsLabel(cut)}</p>}
+      {!story && cut.caption && <p className="whitespace-pre-wrap text-sm">{cut.caption}</p>}
       {canApprove && (
         <>
           <Button variant="outline" className="min-h-10 w-fit" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
@@ -59,10 +61,11 @@ export function PictureScheduled({ cut, onDone }: { cut: ReelCutView; onDone: ()
   );
 }
 
-/** Final review of a carousel or single picture: confirm the caption, pick a time, approve. No cover, no Reel type. */
+/** Final review of a carousel or single picture: confirm the caption, pick a time, approve. No cover, no Reel type. A photo Story: only the time. */
 export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => void }) {
   const canApprove = useCan("approve");
   const canEdit = useCan("edit");
+  const story = isPictureStory(cut);
   const reorder = useSlideReorder(cut);
   const [caption, setCaption] = useState(cut.caption ?? "");
   // A planned piece (the Plan page) starts at its planned time with its planned collaborators.
@@ -120,13 +123,14 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
       <TagPeople id={`tags-${cut.ref}`} cutRef={cut.ref} names={userTags} onChange={setUserTags} suggestions={collab.suggestions} />
     </>
   );
-  const where = cut.kind === "image" ? "Single picture" : "Carousel";
+  const where = pictureWhere(cut);
+  const needsCaption = !story && !caption.trim();
   const footer = (
-    <PostSummary line={summaryLine({ when, where, collabs: collab.names.length, tags: userTags.length })}>
+    <PostSummary line={summaryLine({ when, where, collabs: story ? 0 : collab.names.length, tags: story ? 0 : userTags.length })}>
       {canApprove ? (
         <>
-          {!caption.trim() && <p className="text-xs text-muted-foreground">Add a caption to approve.</p>}
-          <Button className="min-h-10 w-fit" onClick={() => schedule.mutate()} disabled={busy || !caption.trim() || !when}>
+          {needsCaption && <p className="text-xs text-muted-foreground">Add a caption to approve.</p>}
+          <Button className="min-h-10 w-fit" onClick={() => schedule.mutate()} disabled={busy || needsCaption || !when}>
             <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? "Scheduling…" : "Approve and schedule"}
           </Button>
         </>
@@ -151,8 +155,8 @@ export function PictureFinal({ cut, onDone }: { cut: ReelCutView; onDone: () => 
 
   return (
     <Split video={<><SlideViewer cut={cut} onReorder={reorder} /><DownloadPictures cut={cut} /></>} footer={footer}>
-      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab} changes={changesTab}
-        problems={{ caption: !caption.trim() || errTab === "caption", people: errTab === "people", post: errTab === "post" }} />
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={story ? null : captionTab} people={story ? null : peopleTab} changes={changesTab}
+        problems={{ caption: needsCaption || errTab === "caption", people: errTab === "people", post: errTab === "post" }} />
     </Split>
   );
 }

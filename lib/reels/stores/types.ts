@@ -327,7 +327,7 @@ export interface UploadedCut extends Omit<ReelCut, "edl" | "original" | "voiceov
   slideText?: Record<string, SlideTextBlock>;
   /** A picture piece's zoom and place per slide file name, only for slides framed (lib/reels/slide-frame.ts). */
   slideFrame?: Record<string, SlideFrame>;
-  /** A picture piece's post frame (1080 x 566..1350). Absent on older rows: worked out from slide 1 (slide-frame.ts postFrameOf). */
+  /** A picture piece's post frame (1080 x 566..1350, or 1920 for a photo Story, lib/reels/slide-frame.ts isPictureStory). Absent on older rows: worked out from slide 1 (slide-frame.ts postFrameOf). */
   postFrame?: PictureSize;
   /** A render putting that text on the pictures, in flight, or null. One older than 30 minutes counts as failed. */
   pictureRender?: PictureRender | null;
@@ -392,7 +392,7 @@ export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "me
   slideText: Record<string, SlideTextBlock>;
   /** A picture piece's zoom and place per slide file name (empty for a video; only slides framed). */
   slideFrame: Record<string, SlideFrame>;
-  /** The post's frame in pixels (1080 x 566..1350), or null for a video. */
+  /** The post's frame in pixels (1080 x 566..1350, or 1920 for a photo Story), or null for a video. */
   slideSize: { width: number; height: number } | null;
   /** Each slide's clean picture size, and the slides shown and posted as a burned copy (which fills the frame). */
   pictureSizes?: Record<string, PictureSize>;

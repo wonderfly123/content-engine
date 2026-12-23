@@ -2,9 +2,10 @@
  * Organic social tools: read drafts and the posts calendar, and edit a draft's caption and text.
  *
  * ABSOLUTE RULE: nothing in this file schedules, queues, publishes, approves-for-posting or deletes
- * a post, whatever the Claude switch says. Anything that would reach Instagram or Facebook stays a
- * human action in the app. `__tests__/organic-guard.test.ts` fails if this file imports scheduling
- * or publishing code or a tool here is named like one.
+ * a post, whatever the Claude switch says. The only connector tools that can reach a post are
+ * accept_cut, schedule_cuts and unschedule_cut in ./posting.ts, behind the Posting switch (off unless
+ * an organization admin turns it on) and for brand admins. `__tests__/organic-guard.test.ts` fails if
+ * any other tool file imports scheduling or publishing code, or another tool is named like one.
  *
  * Why no create_draft: a draft is only ever made by generating it from an approved brief
  * (approve_brief in briefs.ts); there is no manual draft path in the app to stand on.

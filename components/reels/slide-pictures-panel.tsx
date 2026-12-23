@@ -4,6 +4,7 @@ import { useRef, useState, type DragEvent } from "react";
 import { ImagePlus, Library, Loader2, Replace, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ReelCutView } from "@/lib/reels/stores/types";
+import { isPictureStory } from "@/lib/reels/slide-frame";
 import { slideAspect } from "./picture-logic";
 import { SlideLibraryPicker } from "./slide-library-picker";
 import { SlidePictureFramer } from "./slide-picture-framer";
@@ -25,6 +26,7 @@ export function SlidePicturesPanel({ cut, pics, file, index, disabled }: { cut: 
   const off = disabled || !pics.enabled;
   const busy = (cut.preparing?.length ?? 0) + pics.sending.length;
   const replacing = (cut.preparing ?? []).some((p) => p.action === "replace" && p.file === file) || pics.sending.some((s) => s.target.action === "replace" && s.target.file === file);
+  const story = isPictureStory(cut);
   const visible = cut.slides.filter((f) => !pics.hidden.includes(f)).length;
   const framingSlide = pics.framing?.target.action === "replace" ? cut.slides.indexOf(pics.framing.target.file) + 1 : null;
 
@@ -38,7 +40,7 @@ export function SlidePicturesPanel({ cut, pics, file, index, disabled }: { cut: 
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">Pictures</h3>
-      <div
+      {story ? <p className="text-xs text-muted-foreground">A photo Story is one picture. You can replace it.</p> : <div
         onDragOver={(e) => { if (hasFiles(e) && !off) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setOver(true); } }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
@@ -51,7 +53,7 @@ export function SlidePicturesPanel({ cut, pics, file, index, disabled }: { cut: 
         <Button type="button" variant="outline" size="sm" className="min-h-9" onClick={() => setLibrary({ action: "add" })} disabled={off || pics.room <= 0}>
           <Library className="mr-1.5 h-4 w-4" aria-hidden="true" />From library
         </Button>
-      </div>
+      </div>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" className="min-h-9" onClick={() => replaceInput.current?.click()} disabled={off || replacing}>
           <Replace className="mr-1.5 h-4 w-4" aria-hidden="true" />Replace slide {index + 1}
@@ -59,9 +61,9 @@ export function SlidePicturesPanel({ cut, pics, file, index, disabled }: { cut: 
         <Button type="button" variant="ghost" size="sm" className="min-h-9" onClick={() => setLibrary({ action: "replace", file })} disabled={off || replacing}>
           Replace from library
         </Button>
-        <Button type="button" variant="ghost" size="sm" className="min-h-9 text-destructive hover:text-destructive" onClick={() => pics.remove(file)} disabled={off || replacing || visible <= 1}>
+        {!story && <Button type="button" variant="ghost" size="sm" className="min-h-9 text-destructive hover:text-destructive" onClick={() => pics.remove(file)} disabled={off || replacing || visible <= 1}>
           <Trash2 className="mr-1.5 h-4 w-4" aria-hidden="true" />Remove slide {index + 1}
-        </Button>
+        </Button>}
       </div>
       {busy > 0 && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">

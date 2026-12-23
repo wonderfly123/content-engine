@@ -1,6 +1,6 @@
 /**
  * How a carousel or single picture post's slide is framed: which part of its clean picture shows in the post's frame
- * (1080 wide, 566 to 1350 tall). Stored on the cut keyed by the slide's file name (`cut.slideFrame`, like `slideText`, so
+ * (1080 wide, 566 to 1350 tall on the grid, 1920 for a photo Story). Stored on the cut keyed by the slide's file name (`cut.slideFrame`, like `slideText`, so
  * it follows the picture through a reorder); Accept burns it into the slide's copy together with its text
  * (lib/reels/picture-render.ts).
  *
@@ -48,16 +48,34 @@ export function frameBox(slide: PictureSize | null | undefined): PictureSize {
   return { width: PICTURE_FRAME_WIDTH, height: pictureFrameHeight(slide) };
 }
 
+/** A Story's frame: 9:16. Only a picture uploaded with shape "story" has it; a frame is never worked out to be this tall. */
+export const STORY_FRAME = { width: PICTURE_FRAME_WIDTH, height: 1920 } as const;
+export const isStoryFrame = (size: PictureSize | null | undefined): boolean => size?.width === STORY_FRAME.width && size.height === STORY_FRAME.height;
+
+/**
+ * Whether this piece is a photo Story: a single picture whose post frame is a Story's (the stored `postFrame`, or the
+ * view's `slideSize`). The one test everything uses; it goes only to Story, and a grid-shaped picture only to the grid.
+ */
+export const isPictureStory = (cut: { kind?: string; postFrame?: PictureSize | null; slideSize?: PictureSize | null }): boolean =>
+  cut.kind === "image" && isStoryFrame(cut.postFrame ?? cut.slideSize);
+
+export const STORY_ONE_PICTURE = "A photo Story is one picture. Send each photo as its own Story.";
+export const STORY_ONLY = "A photo Story can only go to Story.";
+export const GRID_PICTURE_NOT_STORY = "This picture is shaped for the grid, so it cannot be a Story. To post it as a Story, upload it again with shape story.";
+
 /** The post shapes an upload may ask for. */
 export const POST_SHAPES = {
   portrait: { width: PICTURE_FRAME_WIDTH, height: PICTURE_FRAME_HEIGHT },
   square: { width: PICTURE_FRAME_WIDTH, height: PICTURE_FRAME_WIDTH },
   landscape: { width: PICTURE_FRAME_WIDTH, height: 566 },
+  story: STORY_FRAME,
 } as const;
 export type PostShape = keyof typeof POST_SHAPES;
 
 /** The post's frame: the one stored on the cut, else worked out from its first slide as it always was (4:5 when unknown). */
 export function postFrameOf(cut: { postFrame?: PictureSize | null; slides?: ReadonlyArray<PictureSize> | null }): PictureSize {
+  // Only a stored Story frame is 9:16: a frame worked out from a slide stays capped at 4:5, so an old tall picture is no Story.
+  if (isStoryFrame(cut.postFrame)) return { ...STORY_FRAME };
   return cut.postFrame ? frameBox(cut.postFrame) : frameBox(cut.slides?.[0]);
 }
 

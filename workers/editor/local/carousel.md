@@ -47,7 +47,7 @@ Never modify, move or delete an original.
    fails and say which.
 4. **Keep each one whole and note where the subject is.** Copy the chosen pictures, uncropped, into
    `out/slides/01.jpg`, `02.jpg` and so on, in order (convert a PNG or HEIC to JPEG with ffmpeg). The post's frame
-   is portrait (1080 by 1350) unless the person asks for square or landscape, and it starts on the centre of each
+   is portrait (1080 by 1350) unless the person asks for square or landscape (or a photo Story, below), and it starts on the centre of each
    picture. When a picture is wider or taller than the frame and its subject is off-centre, write down the point
    to keep in view as `x` and `y` from 0 to 1 across and down the picture: it goes in the upload's `focus`, and
    the person can still move it.
@@ -61,6 +61,19 @@ Never modify, move or delete an original.
 7. **Write `out/carousel.json`:** the title, the idea, each slide's source file and line, the hook options and the
    caption. A change later starts from that file.
 
+## A photo Story
+
+When the person wants a photo posted as a Story, make it its own piece with shape `story` (1080 by 1920, 9:16).
+
+- Exactly one picture. For several photos, make one Story each, with a different `cut_id`.
+- No caption, collaborators or tags: a Story posts none of them. Skip the caption step. Words on the picture go in
+  `slide_text` as usual; keep them away from the very top and bottom, where Instagram puts the account name and the
+  reply box.
+- A picture shaped for the grid cannot become a Story, and a Story cannot go on the grid. To switch, upload it
+  again as a new piece (a new `cut_id`) with the other shape.
+- The picture must be at least 1080 by 1920. A smaller one is refused: say so and ask for a bigger original.
+- Upload it as below, with `scale=1080:1920` in the command and `shape` `story`.
+
 ## Upload it for review
 
 The upload needs each prepared slide's exact size, so make the clean copies first.
@@ -68,9 +81,9 @@ The upload needs each prepared slide's exact size, so make the clean copies firs
 1. Make the clean copies in an empty folder `work/upload-carousel/`, one command per slide (`01` is the slide number):
    `ffmpeg -hide_banner -loglevel error -y -i "out/slides/01.jpg" -map_metadata -1 -frames:v 1 -vf "scale=1080:1350:force_original_aspect_ratio=increase,crop='trunc(min(iw,4096)/2)*2':'trunc(min(ih,4096)/2)*2'" -q:v 2 -update 1 "work/upload-carousel/slide-01.jpg"`
    It scales the picture to just cover the frame and keeps all of it (for a square post use `scale=1080:1080`, for
-   landscape `scale=1080:566`), and removes all metadata, location included. Then measure each one:
+   landscape `scale=1080:566`, for a photo Story `scale=1080:1920`), and removes all metadata, location included. Then measure each one:
    `wc -c < work/upload-carousel/slide-01.jpg`.
-2. `start_carousel_upload` with `brand`, `title`, `shape` (`portrait`, `square` or `landscape`), `focus` (one
+2. `start_carousel_upload` with `brand`, `title`, `shape` (`portrait`, `square`, `landscape` or `story`), `focus` (one
    `{ "x": 0.5, "y": 0.3 }` or `null` per slide, in order; leave it out when every subject is centred),
    `slide_sizes` (those sizes, in slide order), `caption`,
    `hook_options`, `job` (the job folder's name), `cut_id` (a short id for this post, such as `carousel-1`) and

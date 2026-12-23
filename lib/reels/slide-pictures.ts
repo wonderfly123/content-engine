@@ -18,7 +18,7 @@
  */
 import { RENDER_TIMEOUT_MS } from "./cloud-clips";
 import { livePictureRender, PICTURES_RENDERING } from "./picture-render-rules";
-import { coversFrame, dropFrame, frameFromFocus, parseSlideFrame, postFrameOf } from "./slide-frame";
+import { coversFrame, dropFrame, frameFromFocus, isStoryFrame, parseSlideFrame, postFrameOf, STORY_ONE_PICTURE } from "./slide-frame";
 import { coverFromFirst, postedKey } from "./slide-order";
 import { inFirstReview } from "./stores/refusals";
 import { MAX_SLIDES, isPictureKind, kindForSlides, slideFile, type PreparingSlideView, type SlideFile, type SlidePrepare, type UploadedCut } from "./stores/types";
@@ -79,6 +79,7 @@ export function refusePictureChange(cut: UploadedCut, now: Date): void {
 /** Where a new picture goes: the lowest free slide name (none taken by a slide or a picture on its way) and its place. */
 export function planAdd(cut: UploadedCut, at: number | undefined, now: Date): { file: string; at: number } {
   const slides = cut.slides ?? [];
+  if (isStoryFrame(postFrameOf(cut))) throw new Error(STORY_ONE_PICTURE);
   const adding = livePrepares(cut, now).filter((p) => p.action === "add");
   if (slides.length + adding.length >= MAX_SLIDES) throw new Error(PICTURES_FULL);
   const taken = new Set([...slides.map((s) => s.file), ...adding.map((p) => p.file)]);

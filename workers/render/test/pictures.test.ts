@@ -33,7 +33,9 @@ describe("validateJob: pictures", () => {
   });
 
   it("refuses anything outside the contract with a plain sentence", () => {
-    expect(error(job({ height: 1920 }))).toMatch(/"height" must be a whole number of pixels from 566 to 1350/);
+    // 1920 is a Story's frame and the only height past 4:5.
+    expect("job" in validateJob(job({ height: 1920 }))).toBe(true);
+    for (const height of [1351, 1919, 1921]) expect(error(job({ height }))).toMatch(/from 566 to 1350, or 1920 for a Story/);
     expect(error(job({ height: 1350.5 }))).toMatch(/height/);
     expect(error(job({ slides: [] }))).toBe(`"slides" must hold 1 to ${MAX_PICTURES} pictures.`);
     expect(error(job({ slides: Array.from({ length: 11 }, () => slide()) }))).toMatch(/1 to 10/);
@@ -94,6 +96,11 @@ describe("cropRect: the same numbers as the app's lib/reels/slide-frame.ts", () 
           const c = { zoom: Math.round(zoom * 10) / 10, x, y };
           expect(cropRect(c, 1080, 1350)).toEqual(appCropRect(c, 1080, 1350));
           expect(cropRect(c, 1080, 566)).toEqual(appCropRect(c, 1080, 566));
+          // A photo Story's frame, on a picture that fills it and on wider and taller ones.
+          expect(cropRect(c, 1080, 1920)).toEqual(appCropRect(c, 1080, 1920));
+          for (const picture of [{ width: 2400, height: 1920 }, { width: 3000, height: 4096 }]) {
+            expect(cropRect(c, 1080, 1920, picture)).toEqual(appCropRect(c, 1080, 1920, picture));
+          }
         }
       }
     }

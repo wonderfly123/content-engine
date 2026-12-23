@@ -3,11 +3,12 @@
  * followers see, Trial: non-followers only), week labels with counts, and the problems each planned post has.
  * Pure and safe for the browser.
  */
+import { isPictureStory } from "./slide-frame";
 import type { ReelCutView } from "./stores/types";
 import { isTrialMode, planInstant, type CutPlan, type PlanSeason } from "./plan";
 
 /** The parts of a cut the layout reads: a test can pass a plain object. */
-export type PlanCut = Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "coverAssetId" | "stage"> & { plan?: CutPlan };
+export type PlanCut = Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "coverAssetId" | "stage"> & { slideSize?: ReelCutView["slideSize"]; plan?: CutPlan };
 export type Planned<T extends PlanCut = PlanCut> = T & { plan: CutPlan };
 
 export type Lane = "feed" | "trial";
@@ -19,12 +20,13 @@ export const laneOf = (plan: Pick<CutPlan, "mode">): Lane => (isTrialMode(plan.m
 /** The small marker on a tile: grid Reel, Reels tab only, carousel or picture, Story, trial. */
 export type PlaceMark = "grid" | "reels" | "carousel" | "story" | "trial";
 export function placeMark(cut: Planned): PlaceMark {
+  if (isPictureStory(cut)) return "story";
   if (isPictureCut(cut)) return "carousel";
   if (isTrialMode(cut.plan.mode)) return "trial";
   return cut.plan.mode === "story" ? "story" : cut.plan.mode === "reels-only" ? "reels" : "grid";
 }
-/** On the profile grid once posted: a grid Reel, a carousel or a picture post. */
-export const onGrid = (cut: Planned): boolean => isPictureCut(cut) || cut.plan.mode === "normal";
+/** On the profile grid once posted: a grid Reel, a carousel or a picture post. Never a photo Story. */
+export const onGrid = (cut: Planned): boolean => !isPictureStory(cut) && (isPictureCut(cut) || cut.plan.mode === "normal");
 /** A post followers see in their feed (grid, Reels tab, carousel), which the "two the same day" check counts. Not a Story or a trial. */
 export const isFeedPost = (cut: Planned): boolean => laneOf(cut.plan) === "feed" && cut.plan.mode !== "story";
 
@@ -173,10 +175,11 @@ export function nextFreeFeedDay(cuts: readonly Planned[], today: string): string
 
 /**
  * The plan a cut from the tray gets when dropped on `date` in `lane`: feed at 11:00 on weekdays and 09:00 at weekends,
- * trial at 17:00 (the usual food and beverage posting windows). A video in Feed goes to the Reels tab only until someone picks the grid; a picture piece is a grid post. In
+ * trial at 17:00 (the usual food and beverage posting windows). A video in Feed goes to the Reels tab only until someone picks the grid; a picture piece is a grid post
+ * (a photo Story is a Story, with nobody invited or tagged). In
  * Feed it keeps the collaborators chosen in Final review; a trial takes none.
  */
-export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[] }, date: string, lane: Lane): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
+export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[]; slideSize?: ReelCutView["slideSize"] }, date: string, lane: Lane): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
   const picture = isPictureCut(cut);
   // The people tagged in Final review come along in either lane.
   const tags = cut.userTags?.length ? { userTags: [...cut.userTags] } : {};
@@ -184,6 +187,7 @@ export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { use
     if (picture) return { ok: false, problem: "A carousel or picture post can't be a trial Reel." };
     return { ok: true, plan: { date, time: "17:00", mode: "trial-manual", collaborators: [], ...tags } };
   }
+  if (isPictureStory(cut)) return { ok: true, plan: { date, time: feedTime(date), mode: "story", collaborators: [] } };
   return { ok: true, plan: { date, time: feedTime(date), mode: picture ? "normal" : "reels-only", collaborators: [...(cut.collaborators ?? [])].slice(0, 3), ...tags } };
 }
 
@@ -192,7 +196,7 @@ export function newPlan(cut: Pick<ReelCutView, "kind" | "collaborators"> & { use
  * planned (newPlan). The drop and the ghost shown while dragging both read this, so they cannot disagree.
  */
 export function dropPlan(
-  cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[]; plan?: CutPlan },
+  cut: Pick<ReelCutView, "kind" | "collaborators"> & { userTags?: string[]; slideSize?: ReelCutView["slideSize"]; plan?: CutPlan },
   date: string,
   lane: Lane,
 ): { ok: true; plan: CutPlan; droppedCollabs: boolean } | { ok: false; problem: string } {

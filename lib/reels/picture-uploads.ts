@@ -7,7 +7,7 @@
  *   start   { title, slideSizes, caption?, job?, cutId?, hookOptions?, slideText?, shape?, focus? } -> cut_ref + one-hour links for slide-01.jpg ...
  *                                                                          and thumb.jpg, and the exact commands that make and send the files
  *
- * The pictures are sent WHOLE: each scaled to cover the post's frame (portrait 1080x1350 by default, or the `shape`
+ * The pictures are sent WHOLE: each scaled to cover the post's frame (portrait 1080x1350 by default, 1080x1920 for a photo Story, or the `shape`
  * asked for), never cropped to it, so the reviewer can move what shows on Review and edit (lib/reels/slide-frame.ts);
  * `focus` gives a slide's first frame. Accept cuts each slide to the frame. Older editors that still crop every slide to
  * one size inside 4:5..1.91:1 and send no `shape` keep that size as the post's shape, exactly as before.
@@ -41,7 +41,7 @@ import { storageRoom } from "@/lib/limits/storage";
 import { buildReelSlideKey } from "@/lib/storage/keys";
 import { StorageRequestError, headObject, presignGet, presignPut } from "@/lib/storage/r2";
 import { JPEG_SCAN_BYTES, jpegMetadataMarkers, jpegSize, ratioInRange } from "./picture-scan";
-import { coversFrame, frameBox, parseSlideFrame, PICTURE_MAX_SIDE, POST_SHAPES, type PictureSize, type PostShape } from "./slide-frame";
+import { coversFrame, frameBox, parseSlideFrame, PICTURE_MAX_SIDE, POST_SHAPES, STORY_ONE_PICTURE, type PictureSize, type PostShape } from "./slide-frame";
 import { brandTextPalette } from "./brand-text-color";
 import { slideTextSchema, slideTextMap } from "./picture-upload-text";
 import { type ReelCutRow } from "./stores/cloud";
@@ -75,7 +75,7 @@ export const pictureSchema = z.object({
   cutId: name("cut_id").optional(),
   hookOptions: startSchema.shape.hookOptions,
   slideText: slideTextSchema.optional(),
-  shape: z.enum(["portrait", "square", "landscape"], { message: "shape must be portrait, square or landscape." }).optional(),
+  shape: z.enum(["portrait", "square", "landscape", "story"], { message: "shape must be portrait, square, landscape or story." }).optional(),
   focus: focusSchema.optional(),
 });
 export type StartPictureUploadInput = z.input<typeof pictureSchema>;
@@ -158,6 +158,7 @@ export async function startPictureUpload(access: BrandAccess, input: StartPictur
   const parsed = pictureSchema.safeParse(input);
   if (!parsed.success) throw refuse(parsed.error.issues[0]?.message ?? "Those picture details are not valid.");
   const d = parsed.data;
+  if (d.shape === "story" && d.slideSizes.length !== 1) throw refuse(STORY_ONE_PICTURE);
   const job = d.job ?? DEFAULT_JOB;
   const cutId = d.cutId ?? defaultCutId(d.title);
   const kind = kindForSlides(d.slideSizes.length);
@@ -247,6 +248,7 @@ export function postFrameFor(slides: ReadonlyArray<{ file: string; width: number
   const legacy = !shape && slides.every((s) => ratioInRange(s) && s.width === slides[0].width && s.height === slides[0].height);
   if (legacy) return { frame: frameBox(slides[0]) };
   const name = shape ?? "portrait";
+  if (name === "story" && slides.length !== 1) return { error: STORY_ONE_PICTURE };
   const frame = POST_SHAPES[name];
   for (const s of slides) {
     if (!coversFrame(s, frame)) {

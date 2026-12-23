@@ -8,7 +8,8 @@
  * app can be picked up and re-cut on the computer, and its opening text settings and caption lines with the reviewer's
  * corrections (`opening_text`, `captions`, the finish_cut_upload shapes).
  */
-import { burnedTextOf, textStyleOf } from "./cloud-clips";
+import { acceptFinishing, burnedTextOf, textStyleOf } from "./cloud-clips";
+import { livePictureRender } from "./picture-render-rules";
 import { captionStyleOf } from "./captions";
 import { placementOf } from "./hook-placement";
 import { brandTextPalette } from "./brand-text-color";
@@ -26,6 +27,7 @@ import type { PieceKind } from "./stores/types";
 import { isPictureKind } from "./stores/types";
 import { reviewUrl } from "./uploads";
 import { shownPlan, type ShownPlan } from "./plan-place";
+import { isPictureStory } from "./slide-frame";
 
 export type UploadedCutStatus = "waiting for review" | "changes requested" | "approved" | "scheduled" | "posted";
 
@@ -87,10 +89,14 @@ export interface ListedUploadedCut {
   version: number;
   stage: ReelStage;
   status: UploadedCutStatus;
+  /** Accepted, and still being finished in the background: it reaches Final review when that is done. Absent otherwise. */
+  finishing?: true;
   /** A video, a carousel (two or more pictures) or a single picture post. */
   kind: PieceKind;
   /** How many pictures a carousel or single picture post has; absent for a video. */
   slideCount?: number;
+  /** A photo Story (1080x1920): it posts only as a Story, with no caption, collaborators or tags. Absent otherwise. */
+  story?: true;
   /** Absent for a carousel or single picture post. */
   seconds?: number;
   caption: string | null;
@@ -189,8 +195,10 @@ export async function listUploadedForConnector(access: BrandAccess, limit = 20):
       version: r.version,
       stage,
       status: statusOf(stage, r.cut.changesRequested),
+      ...(acceptFinishing(cut, new Date()) || livePictureRender(cut, new Date()) ? { finishing: true as const } : {}),
       kind: cut.kind ?? "video",
       ...(picture ? { slideCount: cut.slides?.length ?? 0 } : { seconds: cut.seconds }),
+      ...(isPictureStory(cut) ? { story: true as const } : {}),
       caption: r.cut.caption ?? null,
       note: notesText(r.cut.note, r.cut.clipNotes, Boolean(r.cut.clips?.list.length)),
       ...(picture ? {} : { trim: r.cut.edits ? describeTrim(r.cut.edits.keep, r.cut.edits.seconds) : null }),

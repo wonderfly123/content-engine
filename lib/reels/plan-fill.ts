@@ -5,6 +5,7 @@
  */
 import { isPlanDate, planInstant, type CutPlan } from "./plan";
 import { feedTime, isFeedPost, isPictureCut, laneOf, newPlan, addDays, type Lane, type Planned } from "./plan-layout";
+import { isPictureStory } from "./slide-frame";
 import type { ReelCutView } from "./stores/types";
 
 export interface FillOpts {
@@ -17,7 +18,7 @@ export interface FillOpts {
 }
 
 /** What a cut needs to be placed: its kind (a picture post cannot be a trial) and the people chosen in Final review. */
-export type FillCut = Pick<ReelCutView, "ref" | "kind" | "collaborators"> & { userTags?: string[] };
+export type FillCut = Pick<ReelCutView, "ref" | "kind" | "collaborators"> & { userTags?: string[]; slideSize?: ReelCutView["slideSize"] };
 
 export interface FillPlaced {
   ref: string;
@@ -50,7 +51,8 @@ const intIn = (n: number, lo: number, hi: number): boolean => Number.isInteger(n
  * Places `cuts` (unplanned Final review cuts, in the order given) from `opts.start` on. Each day has `feedPerDay` feed
  * slots and `trialPerDay` trial slots; posts already planned on a day use up its slots, so the gaps are filled and a
  * day never goes over. A day's feed slots fill first, then its trial slots; a trial slot takes the next video in the
- * queue (a carousel or picture post waits for a feed slot). A slot less than a minute ahead of `now` is skipped.
+ * queue (a carousel or picture post waits for a feed slot). A slot less than a minute ahead of `now` is skipped. A photo
+ * Story is not a feed post or a trial, so it takes no slot: it is left out, to be given a day by hand.
  */
 export function fillPlan(
   cuts: readonly FillCut[],
@@ -73,9 +75,9 @@ export function fillPlan(
     else if (isFeedPost(c)) usedOn(c.plan.date).feed += 1;
   }
 
-  const queue = [...cuts];
+  const queue = cuts.filter((c) => !isPictureStory(c));
   const placed: FillPlaced[] = [];
-  const left: FillLeft[] = [];
+  const left: FillLeft[] = cuts.filter(isPictureStory).map((c) => ({ ref: c.ref, reason: "A photo Story takes no feed or trial slot. Give it a day on its own." }));
   const horizon = now.getTime() + 60_000;
 
   const place = (cut: FillCut, date: string, lane: Lane, time: string): boolean => {

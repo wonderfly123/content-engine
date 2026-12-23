@@ -17,6 +17,9 @@ export const PICTURES_TOO_LONG = "Putting the text on your pictures took too lon
 export const PICTURES_RENDERING = "The text is being put on your pictures. Wait for it to finish, then try again.";
 export const PICTURES_ACCEPT_IN = "Your accept is already in. The pictures move to Final review when the text is on them.";
 export const PICTURES_TEXT_CHANGED = "The text changed meanwhile. Accept again.";
+export const PICTURES_STORY_NEEDS_NEW_SERVICE = "The render service needs its new version before it can make photo Stories. Try again after it is updated.";
+/** What a service from before Stories answers to a 1920 tall job (workers/render: the new one also names 1920). */
+export const OLD_SERVICE_HEIGHT = /"height" must be a whole number of pixels from 566 to 1350\./;
 export const PICTURES_NEED_NEW_SERVICE = "The render service needs its new version before it can put text on pictures. Remove the text to accept now, or try again later.";
 export const PICTURES_FRAME_NEEDS_NEW_SERVICE = "The render service needs its new version before it can zoom pictures. Reset the zoom to accept now, or try again later.";
 export const PICTURES_FIT_NEEDS_NEW_SERVICE = "The render service needs its new version before it can fit whole pictures to the post, so nothing was posted cropped wrong. Try again after it is updated.";

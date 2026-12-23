@@ -3,6 +3,7 @@
  * order, and how they sit above the account's real posts. Safe for the browser: no server imports.
  */
 import { cutFieldsFor, type ReelMode } from "@/lib/reels/placement";
+import { isPictureStory } from "@/lib/reels/slide-frame";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
 /** A scheduled post as /api/posts returns it (the draft's caption, format and meta are joined in). */
@@ -190,9 +191,10 @@ export function plannedItems(cuts: readonly ReelCutView[], instant: (plan: NonNu
     .map((c) => {
       const plan = c.plan!;
       const picture = c.kind === "carousel" || c.kind === "image";
-      const { trial, placement } = picture ? { trial: null, placement: null } : cutFieldsFor(plan.mode);
+      const story = isPictureStory(c);
+      const { trial, placement } = picture ? { trial: null, placement: story ? ("story" as const) : null } : cutFieldsFor(plan.mode);
       const cut: ReelCutView = { ...c, trial, placement: placement ?? undefined };
-      const post: ScheduledPost = { id: planPostId(c.ref), draftId: "", status: "queued", scheduledFor: instant(plan).toISOString(), format: picture ? (c.kind === "image" ? "image" : "carousel") : "reel" };
+      const post: ScheduledPost = { id: planPostId(c.ref), draftId: "", status: "queued", scheduledFor: instant(plan).toISOString(), format: story ? "story" : picture ? (c.kind === "image" ? "image" : "carousel") : "reel" };
       return { post, cut, offGrid: offGridReason(post, cut) };
     });
 }

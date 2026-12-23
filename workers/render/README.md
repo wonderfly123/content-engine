@@ -140,7 +140,7 @@ A clip with no audio stream (or a range past its end) is `ok:true, hasAudio:fals
 `kind: "pictures"`: text burned into copies of a carousel's clean slides (the app's Accept on Review and edit).
 
 ```
-{ "kind":"pictures", "jobId":"<uuid>", "height":<566..1350, whole pixels; the width is always 1080>,
+{ "kind":"pictures", "jobId":"<uuid>", "height":<566..1350, whole pixels, or 1920 for a photo Story; the width is always 1080>,
   "slides":[ { "url":"<presigned GET of the clean JPEG>",
                "text":{ "value":"<1..120 chars, \n allowed>", "x":<10..90>, "y":<5..95>, "sizePct":<3..14, default 7>, "widthPct":<30..95, default 88>, "color":"<#RRGGBB, default #E3A838>" },
                "output":{ "url":"<presigned PUT>", "contentType":"image/jpeg" } } ],   // 1 to 10 slides
@@ -159,7 +159,7 @@ as the opening text is on a video (`src/text.ts`: the same wrap table, sizes in 
 `kind: "prepare"`: a picture the reviewer added to a carousel (an upload from their computer or a library original) made into a clean slide.
 
 ```
-{ "kind":"prepare", "jobId":"<uuid>", "width":1080, "height":<566..1350, whole pixels: the carousel's own shape>,
+{ "kind":"prepare", "jobId":"<uuid>", "width":1080, "height":<566..1350 or 1920, whole pixels: the post's own shape>,
   "source":{ "url":"<presigned GET of the JPEG, PNG, HEIC/HEIF or WebP>" }, "focus":{ "x":<0..1>, "y":<0..1> },   // focus absent: the centre
   "output":{ "url":"<presigned PUT>", "contentType":"image/jpeg" }, "callbackUrl":"<https>" }
 ```

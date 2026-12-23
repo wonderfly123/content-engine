@@ -16,6 +16,7 @@ import { finite, isRecord, validUrl, type ValidateOptions } from "./links.ts";
 export const PREPARE_WIDTH = 1080;
 export const PREPARE_MIN_HEIGHT = 566;
 export const PREPARE_MAX_HEIGHT = 1350;
+export const PREPARE_STORY_HEIGHT = 1920;
 /** The longest side a whole picture keeps. */
 export const PREPARE_MAX_SIDE = 4096;
 /** The largest source the container downloads (the app caps uploads at 50 MB; a library original may be a little bigger). */
@@ -24,7 +25,7 @@ export const PREPARE_MAX_SOURCE_BYTES = 120 * 1024 * 1024;
 export interface PrepareJob {
   kind: "prepare";
   jobId: string;
-  /** Output size in pixels: the width is always 1080, the height 566 (1.91:1) to 1350 (4:5). */
+  /** Output size in pixels: the width is always 1080, the height 566 (1.91:1) to 1350 (4:5), or 1920 (a Story). */
   width: number;
   height: number;
   /** https presigned GET of the source picture. */
@@ -43,8 +44,8 @@ export interface PrepareJob {
 export function validPrepare(raw: Record<string, unknown>, opts: ValidateOptions): Omit<PrepareJob, "kind" | "jobId" | "callbackUrl" | "owner"> | { error: string } {
   if (raw.width !== PREPARE_WIDTH) return { error: `"width" must be ${PREPARE_WIDTH}.` };
   const height = raw.height;
-  if (typeof height !== "number" || !Number.isInteger(height) || height < PREPARE_MIN_HEIGHT || height > PREPARE_MAX_HEIGHT) {
-    return { error: `"height" must be a whole number of pixels from ${PREPARE_MIN_HEIGHT} to ${PREPARE_MAX_HEIGHT}.` };
+  if (typeof height !== "number" || !Number.isInteger(height) || height < PREPARE_MIN_HEIGHT || (height > PREPARE_MAX_HEIGHT && height !== PREPARE_STORY_HEIGHT)) {
+    return { error: `"height" must be a whole number of pixels from ${PREPARE_MIN_HEIGHT} to ${PREPARE_MAX_HEIGHT}, or ${PREPARE_STORY_HEIGHT} for a Story.` };
   }
   const url = isRecord(raw.source) ? validUrl(raw.source.url, opts) : null;
   if (!url) return { error: '"source.url" must be an https link.' };

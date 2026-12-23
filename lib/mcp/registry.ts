@@ -28,6 +28,8 @@ export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
   brandScoped: boolean;
   /** Tells the client the tool removes or overwrites things. Defaults to false. */
   destructive?: boolean;
+  /** Tells the client the tool reaches outside the app (a post on Instagram). Defaults to false. */
+  openWorld?: boolean;
   input: Shape;
   handler: (args: z.objectOutputType<Shape, z.ZodTypeAny>, ctx: ToolContext) => Promise<unknown>;
 }
@@ -42,6 +44,8 @@ export interface ToolSpec<Shape extends z.ZodRawShape> {
   minRole?: OrganizationRole;
   brandScoped?: boolean;
   destructive?: boolean;
+  /** See ToolDefinition.openWorld. */
+  openWorld?: boolean;
   /** The tool's own arguments; `brand` is added for brand-scoped tools. */
   input?: Shape;
   handler: (args: z.objectOutputType<Shape, z.ZodTypeAny>, ctx: ToolContext) => Promise<unknown>;
@@ -73,7 +77,7 @@ export function registerTools(server: McpServer, tools: ToolDefinition[], deps: 
           title: tool.title,
           readOnlyHint: tool.mode === "read",
           destructiveHint: tool.mode === "write" ? (tool.destructive ?? false) : false,
-          openWorldHint: false,
+          openWorldHint: tool.openWorld ?? false,
         },
       },
       (args: Record<string, unknown>) => runTool(policy, args, tool.handler as never, deps),

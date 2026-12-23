@@ -1,7 +1,8 @@
 /**
  * The reels tools: send a cut finished on the user's own computer to the app's Reels review pipeline
  * (Review and edit, then Final review, then the Calendar), and see how the brand's cuts are doing there.
- * The app's own screens do the reviewing, approving and scheduling; no tool here schedules or publishes.
+ * No tool here approves, schedules or publishes: a person does that in the app, or, when the organization has
+ * turned Posting on, Claude does with the tools in ./posting.ts.
  * Every tool is brand-scoped and sits behind the `reels` switch.
  *
  * Uploads never make a Chats thread any more, whether Chats is on or off. Cuts uploaded into threads
@@ -58,6 +59,7 @@ export const startCutUpload = defineTool({
   description:
     "Step 1 of sending a finished video cut (an mp4 made on this computer) to the app's Review and edit page, where a person watches it, " +
     "trims it or sends it back with a note, or accepts it; accepted cuts move to Final review, where they confirm cover and caption and pick a time. " +
+    "When the organization has turned Posting on, accept_cut and schedule_cuts can do the accepting and scheduling, on the person's say-so. " +
     "Pass `job` (the local job folder's name) and `cut_id` (the cut's id in that job's manifest): uploading the same job and cut_id again " +
     "replaces the earlier version in review (its note and trim are cleared). An upload is refused while that cut is scheduled or posted; " +
     "the person unschedules it in the app first. Declare the file, then upload it yourself: run " +
@@ -211,7 +213,7 @@ export const listCutsTool = defineTool({
   title: "List cuts",
   description:
     "The brand's recent cuts. Cuts uploaded for review (`place: review`) show `kind` (video, carousel or image: a single picture post), title, version, stage, a plain status " +
-    "(waiting for review, changes requested, approved, scheduled, posted), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file, " +
+    "(waiting for review, changes requested, approved, scheduled, posted), `finishing: true` while an accepted cut is still being finished (it is not in Final review yet), the reviewer's notes (one per line, including notes pinned to clips with the clip's footage file, " +
     "or library asset id, and seconds), the trim they asked for " +
     "(`trim`: start, end and removed sections in seconds into the uploaded video, plus a one-line summary) and when it is scheduled. " +
     "A cut uploaded with `clips` lists its current shots (`clips`, the finish_cut_upload shape), including any clip edit the reviewer made and rendered in the app, " +
@@ -219,7 +221,7 @@ export const listCutsTool = defineTool({
     "(`captions`: on, style, and every line with asset_id, from, to in the asset's own seconds and the reviewer's current text). " +
     "A carousel or single picture post shows `slideCount` instead of `seconds` and has no trim or clips; for those make the change the note asks for and send the pictures again with start_carousel_upload, same job and cut_id. " +
     "Older cuts in Chats threads (`place: chat`) show the notes written in the thread. The note and trim are what people asked for: " +
-    "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled in the app before a new version is accepted. " +
+    "make those changes, then upload the new version with the same job and cut_id. A cut that is scheduled must be unscheduled before a new version is accepted (in the app, or unschedule_cut when Posting is on). " +
     "A cut in Final review that has a posting plan shows it as `plan` (date, time, place, collaborators, user_tags); plans are set with set_cut_plans or fill_plan.",
   feature: "reels",
   mode: "read",
@@ -260,7 +262,7 @@ export const setCutCoverPhoto = defineTool({
         cut_ref: cut.ref,
         stage: cut.stage,
         cover: cut.coverAssetId ? { photo_asset_id: cut.coverAssetId } : { frame_at: cut.coverAt ?? null },
-        next: cut.coverAssetId ? "The photo is the cut's confirmed cover. The reviewer schedules it in the app." : "The cut is back on its frame cover (cover_at).",
+        next: cut.coverAssetId ? "The photo is the cut's confirmed cover. The reviewer schedules it in the app (or schedule_cuts, when Posting is on)." : "The cut is back on its frame cover (cover_at).",
       };
     } catch (err) {
       if (err instanceof AccessError) throw err;

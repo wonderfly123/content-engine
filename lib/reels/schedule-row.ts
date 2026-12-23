@@ -43,8 +43,9 @@ export interface Approved {
 export async function approveCut(scope: CutScope, ref: string, input: ApproveInput, admin: boolean): Promise<Approved> {
   const row = await getUploadedRow(scope, ref);
   if (!row) throw new Error("cut not found");
-  // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud.
-  if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, collaborators: input.collaborators, userTags: input.userTags }) };
+  // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud. Its
+  // shape says where it goes (grid, or Story, which needs no caption); a mode that disagrees is refused there.
+  if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, mode: input.mode, collaborators: input.collaborators, userTags: input.userTags }) };
   const { mode, coverAt } = input;
   // A Story has no cover frame; every other video needs one, unless a library photo is its cover (lib/reels/cover-photo.ts).
   if (mode === undefined || (coverAt === undefined && mode !== "story" && !row.cut.coverAssetId)) throw new Error("invalid request");

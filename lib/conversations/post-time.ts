@@ -37,7 +37,11 @@ function local(at: Date, tz: string): Local {
 /** The instant that is `h:m` on the local calendar day `dayOffset` days after `now`'s, in `tz`. */
 function at(now: Date, tz: string, dayOffset: number, h: number, m: number): Date {
   const l = local(now, tz);
-  const guess = Date.UTC(l.year, l.month - 1, l.day + dayOffset, h, m);
+  return instantOf(Date.UTC(l.year, l.month - 1, l.day + dayOffset, h, m), tz);
+}
+
+/** The instant whose wall clock in `tz` reads as `guess` does in UTC. */
+function instantOf(guess: number, tz: string): Date {
   // Correct for the zone's offset (twice, for days when it changes).
   let t = guess;
   for (let i = 0; i < 2; i++) {
@@ -46,6 +50,24 @@ function at(now: Date, tz: string, dayOffset: number, h: number, m: number): Dat
     t += guess - seenUtc;
   }
   return new Date(t);
+}
+
+/**
+ * The instant that is `time` (HH:MM) on `date` (YYYY-MM-DD) in the IANA zone `tz`, whatever zone this server is in.
+ * Null when that wall-clock time does not exist there (the hour skipped when the clocks go forward). A time that
+ * happens twice (the clocks going back) is the first of the two.
+ */
+export function zonedInstant(date: string, time: string, tz: string): Date | null {
+  const [year, month, day] = date.split("-").map(Number);
+  const [h, m] = time.split(":").map(Number);
+  const out = instantOf(Date.UTC(year, month - 1, day, h, m), tz);
+  const reads = (at: Date) => {
+    const l = local(at, tz);
+    return l.year === year && l.month === month && l.day === day && l.hour === h && l.minute === m;
+  };
+  if (!reads(out)) return null;
+  // Clocks go back by an hour (half an hour on Lord Howe Island): take the earlier instant that reads the same.
+  return [60, 30].map((back) => new Date(out.getTime() - back * 60_000)).find(reads) ?? out;
 }
 
 /** "6pm" / "6:30 pm" / "18:00" / "6" -> [hour, minute], or null. A bare 1-7 means evening. */

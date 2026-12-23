@@ -21,11 +21,12 @@ import { storageRoom } from "@/lib/limits/storage";
 import { postRenderJob, refusedAsOldService, renderCallbackUrl, renderTarget, RENDER_LINK_SECONDS, RENDER_NOT_SET_UP, type PicturesCallback, type PicturesJob } from "@/lib/media/render-worker";
 import { buildReelSlideKey } from "@/lib/storage/keys";
 import { headObject, presignGet, presignPut } from "@/lib/storage/r2";
+import { STORY_MAX_PICTURE_BYTES, STORY_PICTURE_TOO_BIG } from "@/lib/publishing/story-limits";
 import {
   clearPictureTimeout, clearReviewState, dropUnwantedBurns, failPictures, landPictures, livePictureRender, sameBurnPlan, slidesToBurn,
-  PICTURES_ACCEPT_IN, PICTURES_FIT_NEEDS_NEW_SERVICE, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_NEED_NEW_SERVICE, PICTURES_TEXT_CHANGED, type BurnItem,
+  OLD_SERVICE_HEIGHT, PICTURES_ACCEPT_IN, PICTURES_FIT_NEEDS_NEW_SERVICE, PICTURES_STORY_NEEDS_NEW_SERVICE, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_NEED_NEW_SERVICE, PICTURES_TEXT_CHANGED, type BurnItem,
 } from "./picture-render-rules";
-import { postFrameOf } from "./slide-frame";
+import { postFrameOf, isStoryFrame } from "./slide-frame";
 import { livePrepares, PICTURES_ADDING } from "./slide-pictures";
 import type { SlideTextBlock } from "./slide-text";
 import { updateUploadedCut, type ReelCutRow } from "./stores/cloud";
@@ -57,11 +58,12 @@ export function jobSlideFrame(b: Pick<BurnItem, "frame" | "fit">): { crop?: { zo
 }
 
 /** Accept for a picture piece (extras were already refused). */
-export async function acceptPictures(scope: CutScope, ref: string, row: ReelCutRow, ctx: { by: string; origin?: string | null }, admin: boolean): Promise<ReelCutView> {
+export async function acceptPictures(scope: CutScope, ref: string, row: ReelCutRow, ctx: { by: string; origin?: string | null; check?: (cut: UploadedCut) => void }, admin: boolean): Promise<ReelCutView> {
   refuseAccept(row.cut, new Date());
   const burn = slidesToBurn(row.cut);
   if (burn.length === 0) {
     return updateUploadedCut(scope, ref, (c) => {
+      ctx.check?.(c);
       const now = new Date();
       clearPictureTimeout(c, now);
       refuseAccept(c, now);
@@ -74,7 +76,7 @@ export async function acceptPictures(scope: CutScope, ref: string, row: ReelCutR
   return startPicturesRender(scope, ref, row, burn, ctx, admin);
 }
 
-async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow, burn: BurnItem[], ctx: { by: string; origin?: string | null }, admin: boolean): Promise<ReelCutView> {
+async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow, burn: BurnItem[], ctx: { by: string; origin?: string | null; check?: (cut: UploadedCut) => void }, admin: boolean): Promise<ReelCutView> {
   const target = renderTarget();
   const callbackUrl = renderCallbackUrl(ctx.origin);
   if (!target || !callbackUrl) throw new Error(RENDER_NOT_SET_UP);
@@ -96,6 +98,7 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
   };
 
   const recorded = await updateUploadedCut(scope, ref, (c) => {
+    ctx.check?.(c);
     const at = new Date();
     clearPictureTimeout(c, at);
     refuseAccept(c, at);
@@ -114,6 +117,7 @@ async function startPicturesRender(scope: CutScope, ref: string, row: ReelCutRow
   // A render service from before pictures existed refuses the kind it does not know; one from before the zoom
   // refuses a zoomed slide that has no text (it still wanted "text"), and takes one that has text without zooming it
   // (the callback tells: applyPicturesResult).
+  if (OLD_SERVICE_HEIGHT.test(sent.error)) throw new Error(PICTURES_STORY_NEEDS_NEW_SERVICE);
   if (burn.some((b) => (b.frame || b.fit) && !b.text) && /needs "text"/.test(sent.error)) throw new Error(burn.some((b) => b.fit) ? PICTURES_FIT_NEEDS_NEW_SERVICE : PICTURES_FRAME_NEEDS_NEW_SERVICE);
   throw new Error(refusedAsOldService(sent.error) ? PICTURES_NEED_NEW_SERVICE : sent.error);
 }
@@ -137,6 +141,7 @@ export async function applyPicturesResult(r: PicturesCallback): Promise<{ status
       for (let i = 0; i < render.slides.length && failure === null; i++) {
         const head = await headObject(render.slides[i].key);
         if (!head || head.size === 0 || head.size !== r.pictures[i].sizeBytes || r.pictures[i].width !== 1080) failure = "The text could not be put on your pictures: a picture did not arrive whole.";
+        else if (head.size > STORY_MAX_PICTURE_BYTES && isStoryFrame(postFrameOf(row.cut))) failure = STORY_PICTURE_TOO_BIG;
         else sizes.set(render.slides[i].file, head.size);
       }
     }

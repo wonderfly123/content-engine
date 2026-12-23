@@ -11,13 +11,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { CaptionField, useCaptionDraft } from "@/components/reels/caption-step";
 import { CollabWith } from "@/components/reels/collab-with";
 import { TagPeople } from "@/components/reels/tag-people";
-import { isPicture, pictureSubtitle } from "@/components/reels/picture-logic";
+import { isPicture, pictureSubtitle, pictureWhere } from "@/components/reels/picture-logic";
 import { PostSummary, PostTabs } from "@/components/reels/post-tabs";
 import { Player } from "@/components/reels/shared";
 import { SlideViewer } from "@/components/reels/slide-viewer";
 import { useCollabField } from "@/components/reels/use-collab";
 import { WhereItGoes, type Where } from "@/components/reels/where-it-goes";
 import { cn } from "@/lib/utils";
+import { isPictureStory } from "@/lib/reels/slide-frame";
 import { isPlanDate, isPlanTime, isTrialMode, type CutPlan } from "@/lib/reels/plan";
 import type { PlanProblem, Planned } from "@/lib/reels/plan-layout";
 import { summaryLine, whereLabel, type PostTab } from "@/lib/reels/post-summary";
@@ -124,7 +125,7 @@ export function PlanPanel({
     </>
   );
 
-  const where = picture ? (cut.kind === "image" ? "Single picture" : "Carousel") : whereLabel(plan.mode);
+  const where = picture ? pictureWhere(cut) : whereLabel(plan.mode);
   const line = summaryLine({ when: `${date}T${time}`, where, collabs: plan.collaborators.length, tags: tags.length });
 
   return (
@@ -134,7 +135,7 @@ export function PlanPanel({
       </div>
       <div>
         <h2 className="break-words text-sm font-semibold">{cut.title}</h2>
-        {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · on the grid</p>}
+        {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · {isPictureStory(cut) ? "not on the grid" : "on the grid"}</p>}
         {!picture && !story && <p className="text-xs text-muted-foreground">The cover is set in Final review.</p>}
       </div>
 

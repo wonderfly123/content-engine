@@ -25,7 +25,7 @@ import {
   fetchInstagramPostInsights,
   refreshLongLivedToken,
 } from './meta-graph';
-import { storyProblem } from './story-limits';
+import { storyProblem, STORY_MAX_PICTURE_BYTES, STORY_PICTURE_TOO_BIG } from './story-limits';
 import { USER_TAG_PROBLEM, isUserTagError, userTagsParam } from './user-tags';
 
 export type FetchLike = (
@@ -149,7 +149,7 @@ export class MetaPublisher implements Publisher {
    * share_to_feed, exactly as before.
    *
    * Story (format='story'): the same endpoint with media_type=STORIES and video_url; no caption, cover, trial or
-   * collaborators.
+   * collaborators. A photo Story (an image asset and no video) sends image_url instead: a JPEG of at most 8 MB.
    *
    * Collaborators: `collaborators` on the Reel, image and carousel parent container is a JSON array of usernames
    * (form-encoded, e.g. ["a","b"]). It is left out when there are none, and never sent on a carousel's children.
@@ -178,7 +178,7 @@ export class MetaPublisher implements Publisher {
       (post.format === 'reel' || post.format === 'story' || post.format === 'image' || post.format === 'carousel');
     if (!supported) {
       throw new PublisherError(
-        `MetaPublisher.publish only supports Instagram Reels, video Stories, images and carousels so far (got ${this.channel}/${post.format}).`,
+        `MetaPublisher.publish only supports Instagram Reels, Stories, images and carousels so far (got ${this.channel}/${post.format}).`,
         'not_implemented',
       );
     }
@@ -187,7 +187,8 @@ export class MetaPublisher implements Publisher {
     const video =
       assets.find((a) => a.kind === 'video' && (a.role ?? 'primary') === 'primary') ??
       assets.find((a) => a.kind === 'video');
-    if (pictures.length === 0 && !(video && /^https:\/\//.test(video.storage_url))) {
+    const storyPicture = post.format === 'story' && !video ? this.storyPicture(assets) : null;
+    if (pictures.length === 0 && !storyPicture && !(video && /^https:\/\//.test(video.storage_url))) {
       throw new PublisherError(
         'Reel publish needs a video asset with a public https storage_url.',
         'missing_config',
@@ -252,6 +253,11 @@ export class MetaPublisher implements Publisher {
       );
     }
 
+    // A photo Story: an image container with media_type=STORIES and nothing else.
+    if (storyPicture) {
+      return this.createContainer(igUserId, new URLSearchParams({ media_type: 'STORIES', image_url: storyPicture.storage_url, access_token: conn.access_token }));
+    }
+
     // Past the checks above, a non-picture post has a video with an https url.
     const videoUrl = video?.storage_url ?? '';
 
@@ -288,6 +294,17 @@ export class MetaPublisher implements Publisher {
     }
 
     return this.createContainer(igUserId, this.withUserTags(this.withCollaborators(body, post), post, 'video'), post);
+  }
+
+  /** A photo Story's picture, or null when the post has none; a PublisherError for one Instagram would refuse (no network call has been made yet). */
+  private storyPicture(assets: Asset[]): Asset | null {
+    const pic = assets.find((a) => a.kind === 'image' && (a.role ?? 'primary') === 'primary');
+    if (!pic) return null;
+    if (!/^https:\/\//.test(pic.storage_url)) throw new PublisherError('The Story picture has no public https storage_url.', 'missing_config');
+    if (typeof pic.size_bytes === 'number' && pic.size_bytes > STORY_MAX_PICTURE_BYTES) {
+      throw new PublisherError(STORY_PICTURE_TOO_BIG, 'missing_config');
+    }
+    return pic;
   }
 
   /** Adds the people tagged to a container body when there are any (never call it for a Story or a carousel parent). */
