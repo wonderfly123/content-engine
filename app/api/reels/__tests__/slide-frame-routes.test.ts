@@ -35,7 +35,7 @@ vi.stubGlobal("fetch", worker.fetch);
 
 import { signWorkerBody } from "@/lib/media/worker-signature";
 import { POST as renderCallback } from "@/app/api/media/render/route";
-import { PICTURES_FIT_NEEDS_NEW_SERVICE, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_RENDERING } from "@/lib/reels/picture-render-rules";
+import { PICTURES_FIT_NEEDS_NEW_SERVICE, PICTURES_FRAME_NEEDS_NEW_SERVICE, PICTURES_RENDERING, PICTURES_STORY_NEEDS_NEW_SERVICE } from "@/lib/reels/picture-render-rules";
 import { POST as acceptRoute } from "../accept/route";
 import { GET as mediaRoute } from "../media/route";
 import { POST as picturesRoute } from "../slide-pictures/route";
@@ -219,6 +219,20 @@ describe("Accept with a zoom on the slides", () => {
     expect(row.cut.stage).toBe("cut_review");
     expect(row.cut.slides!.every((s) => !s.burned)).toBe(true);
     expect(row.cut.lastPictureRender).toMatchObject({ ok: false, error: PICTURES_FRAME_NEEDS_NEW_SERVICE });
+  });
+});
+
+describe("a photo Story", () => {
+  it("renders at 1920, and a render service from before Stories is refused in plain words", async () => {
+    await setCut({ kind: "image", slides: [slide(1)].map((s) => ({ ...s, height: 1920 })), postFrame: { width: 1080, height: 1920 }, preview: slide(1).key, final: slide(1).key });
+    await setText("slide-01.jpg", block("Hook"));
+    worker.fetch.mockResolvedValueOnce(new Response('"height" must be a whole number of pixels from 566 to 1350.', { status: 400 }));
+    const refused = await accept();
+    expect(await errorOf(refused)).toBe(PICTURES_STORY_NEEDS_NEW_SERVICE);
+    expect((await rowOf()).cut.pictureRender ?? null).toBeNull();
+
+    expect((await accept()).status).toBe(200);
+    expect(lastJob().height).toBe(1920);
   });
 });
 

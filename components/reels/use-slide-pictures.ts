@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { isPictureStory, STORY_ONE_PICTURE } from "@/lib/reels/slide-frame";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
 import { cutIds, send } from "./shared";
@@ -82,7 +83,9 @@ export function useSlidePictures(cut: ReelCutView): SlidePictures {
 
   const preparing = cut.preparing ?? [];
   const adds = (t: { target: PictureTarget }) => t.target.action === "add";
-  const room = MAX_SLIDES - cut.slides.length - preparing.filter((p) => p.action === "add").length - sending.filter(adds).length - queue.filter(adds).length;
+  // A photo Story is exactly one picture: it can be replaced, never added to.
+  const story = isPictureStory(cut);
+  const room = story ? 0 : MAX_SLIDES - cut.slides.length - preparing.filter((p) => p.action === "add").length - sending.filter(adds).length - queue.filter(adds).length;
 
   // A local copy is let go once its picture has landed (or failed): the slide then shows the stored one.
   const seen = useRef(new Set<string>());
@@ -106,6 +109,7 @@ export function useSlidePictures(cut: ReelCutView): SlidePictures {
   const queueItems = (items: FramingItem[]) => setQueue((q) => [...q, ...items]);
 
   const addFiles = (files: readonly File[], at?: number) => {
+    if (story) return void toast.error(STORY_ONE_PICTURE);
     const { send: ok, problems } = splitPictures(files, room);
     for (const p of problems) toast.error(p);
     queueItems(ok.map((f, i) => ({ key: nextKey(), url: URL.createObjectURL(f), name: f.name, target: { action: "add", ...(at === undefined ? {} : { at: at + i }) }, source: { file: f } })));

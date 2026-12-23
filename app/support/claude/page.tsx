@@ -36,7 +36,7 @@ export default function ClaudeConnectorPage() {
     <div className="flex max-w-3xl flex-col gap-4">
       <div>
         <h2 className="text-lg font-semibold tracking-tight">Claude connector by organization</h2>
-        <p className="text-sm text-muted-foreground">What the Claude connector may do in each organization. Every feature starts on Read.</p>
+        <p className="text-sm text-muted-foreground">What the Claude connector may do in each organization. Every feature starts on Read, except Posting, which starts Off.</p>
       </div>
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {data?.map((w) => (

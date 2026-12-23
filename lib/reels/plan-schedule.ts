@@ -4,9 +4,10 @@
  */
 import { planInstant } from "./plan";
 import { hasBlocker, isPictureCut, planProblems, type Planned, type PlanProblem } from "./plan-layout";
+import { isPictureStory } from "./slide-frame";
 import type { ReelCutView } from "./stores/types";
 
-export type ScheduleCut = Planned<Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "coverAssetId" | "stage" | "hookBurned">>;
+export type ScheduleCut = Planned<Pick<ReelCutView, "ref" | "title" | "kind" | "caption" | "coverAt" | "coverAssetId" | "stage" | "hookBurned"> & { slideSize?: ReelCutView["slideSize"] }>;
 
 /** The schedule request for one planned cut. The opening text is what is already on the video, so nothing waits on the editor. */
 export function scheduleBody(cut: ScheduleCut): Record<string, unknown> {
@@ -16,6 +17,7 @@ export function scheduleBody(cut: ScheduleCut): Record<string, unknown> {
     ...(cut.plan.collaborators.length > 0 ? { collaborators: cut.plan.collaborators } : {}),
     ...(cut.plan.userTags?.length ? { userTags: cut.plan.userTags } : {}),
   };
+  if (isPictureStory(cut)) return { ref: cut.ref, caption: "", when, mode: "story" };
   if (isPictureCut(cut)) return { ref: cut.ref, caption, when, ...collabs };
   if (cut.plan.mode === "story") return { ref: cut.ref, caption: "", when, mode: "story", hook: cut.hookBurned ?? "" };
   return { ref: cut.ref, caption, when, mode: cut.plan.mode, coverAt: cut.coverAt, ...collabs, hook: cut.hookBurned ?? "" };

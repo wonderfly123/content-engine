@@ -81,7 +81,7 @@ export function ClaudeSettings({ connectorUrl, appHost, skillUrl }: { connectorU
           <CardTitle className="text-base">What Claude can do</CardTitle>
           <p className="text-sm text-muted-foreground">
             Claude acts as the person who connected it, inside these limits. Read lets it look; Write lets it change things too; Off turns
-            the feature away. The limits apply to everything in this organization, and each person is also held to their own role: a Viewer can only look, an Editor cannot approve, schedule or post.
+            the feature away. Posting is separate and starts Off: On lets Claude accept cuts, schedule and post for brand admins. The limits apply to everything in this organization, and each person is also held to their own role: a Viewer can only look, an Editor cannot approve, schedule or post.
             {data && !data.canEdit && " Only an organization admin can change them."}
           </p>
         </CardHeader>

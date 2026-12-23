@@ -70,7 +70,7 @@ export function SlidePictureFramer({ item, aspect, slideNumber, onConfirm, onCan
           onPointerCancel={onPointerUp}
           onKeyDown={onKeyDown}
           className="relative w-full cursor-grab touch-none overflow-hidden rounded-md bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
-          style={{ aspectRatio: String(aspect) }}
+          style={{ aspectRatio: String(aspect), ...(aspect < 0.8 ? { maxWidth: `calc(60dvh * ${aspect})`, marginInline: "auto" } : {}) }}
         >
           {item?.url && !broken && (
             // eslint-disable-next-line @next/next/no-img-element

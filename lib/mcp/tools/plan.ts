@@ -1,7 +1,8 @@
 /**
  * The posting-plan tools: pencil a date, time and place onto cuts in Final review (the Plan tab of Final review in the
  * app), one by one (set_cut_plans) or by laying a batch over the calendar (fill_plan). Neither schedules or publishes
- * anything: a person checks the plan on the Plan tab and presses Schedule all. Brand-scoped, behind the `reels` switch.
+ * anything: a person checks the plan on the Plan tab and presses Schedule all, or, when Posting is on, asks Claude to
+ * schedule it (schedule_cuts, ./posting.ts). Brand-scoped, behind the `reels` switch.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { checkPlan, type CutPlan } from "@/lib/reels/plan";
 import { fillPlan, type FillCut } from "@/lib/reels/plan-fill";
 import { planProblems, plannedCuts, unplannedCuts, type PlanCut, type Planned } from "@/lib/reels/plan-layout";
 import { PLACE_MODE, PLACES, placeOf, shownPlan, type Place, type ShownPlan } from "@/lib/reels/plan-place";
+import { isPictureStory, STORY_FRAME } from "@/lib/reels/slide-frame";
 import { effectiveStage, postStates, updateUploadedCut } from "@/lib/reels/stores/cloud";
 import { applyPlan } from "@/lib/reels/stores/review";
 import { isPictureKind, type CutScope, type PieceKind } from "@/lib/reels/stores/types";
@@ -20,7 +22,7 @@ import { access } from "./reels";
 
 const UUID = z.string().uuid("That id is not valid. Use the cut_ref list_cuts returned.");
 
-export const NEXT = "Nothing is scheduled. The person checks the plan on the Plan tab of Final review and presses Schedule all.";
+export const NEXT = "Nothing is scheduled. The person checks the plan on the Plan tab of Final review and presses Schedule all (or, when Posting is on, asks you to use schedule_cuts).";
 
 export interface PlanRowInput {
   cut_ref: string;
@@ -34,11 +36,12 @@ export interface PlanRowInput {
 }
 
 /** The plan one row asks for (checked like the Plan page's own save), or the problem in plain words. Pure. */
-export function planFromInput(row: PlanRowInput, kind: PieceKind | undefined): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
+export function planFromInput(row: PlanRowInput, kind: PieceKind | undefined, story = false): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
   if (!row.date || !row.time || !row.place) return { ok: false, problem: "Give date, time and place, or clear: true to remove the plan." };
   return checkPlan(
     { date: row.date, time: row.time, mode: PLACE_MODE[row.place], collaborators: row.collaborators ?? [], ...(row.user_tags ? { userTags: row.user_tags } : {}), ...(row.note?.trim() ? { note: row.note } : {}) },
     isPictureKind(kind),
+    story,
   );
 }
 
@@ -67,6 +70,8 @@ async function finalReviewCuts(scope: CutScope, only?: readonly string[]): Promi
       coverAt: r.cut.coverAt ?? undefined,
       coverAssetId: r.cut.coverAssetId,
       stage: "final_review" as const,
+      // Only a photo Story needs its frame here: it is planned as a Story, never a grid or feed post.
+      ...(isPictureStory(r.cut) ? { slideSize: { ...STORY_FRAME } } : {}),
       collaborators: r.cut.collaborators ?? [],
       ...(r.cut.userTags?.length ? { userTags: r.cut.userTags } : {}),
       ...(r.cut.plan ? { plan: r.cut.plan } : {}),
@@ -93,7 +98,7 @@ const rowSchema = z.object({
   clear: z.boolean().optional().describe("true removes the cut's plan; then leave the rest out."),
   date: z.string().optional().describe("YYYY-MM-DD."),
   time: z.string().optional().describe("HH:MM, 24-hour, the brand's local wall-clock time (the same time the Plan page shows)."),
-  place: z.enum(PLACES).optional().describe("grid (a Reel on the profile grid, or a picture post), reels (Reels tab only), trial (trial Reel, shown to non-followers only), trial-auto (trial that graduates by itself) or story. A carousel or picture post is always grid."),
+  place: z.enum(PLACES).optional().describe("grid (a Reel on the profile grid, or a picture post), reels (Reels tab only), trial (trial Reel, shown to non-followers only), trial-auto (trial that graduates by itself) or story. A carousel or picture post is always grid, except a photo Story (uploaded with shape story), which is always story."),
   collaborators: z.array(z.string().max(60)).max(20).optional().describe("Instagram usernames to invite as collaborators: at most 3, none on a trial Reel or a Story."),
   user_tags: z.array(z.string().max(60)).max(40).optional().describe("Instagram usernames to tag in the post. Not on a Story."),
   note: z.string().max(500).optional().describe("A note for the person, shown on the Plan tab."),
@@ -104,10 +109,10 @@ export const setCutPlans = defineTool({
   title: "Plan cuts",
   description:
     "Pencils a date, time and place onto cuts in Final review, up to 100 at once (the Plan tab of Final review). Each row: cut_ref, date, time, place " +
-    "(grid, reels, trial, trial-auto or story) and optionally collaborators, user_tags and note; or cut_ref with clear: true to remove a plan. " +
+    "(grid, reels, trial, trial-auto or story) and optionally collaborators, user_tags and note; or cut_ref with clear: true to remove a plan. A photo Story is planned as story, with no collaborators or user_tags. " +
     "The cut must be this brand's and in Final review. Rows are independent: a bad one is reported and the rest are saved. " +
     "Returns each cut's plan and what Schedule all would skip it for (no caption, needs a cover, a past date). It never schedules or publishes anything: " +
-    "the person checks the Plan tab and presses Schedule all. To lay many unplanned cuts over the calendar, use fill_plan.",
+    "the person checks the Plan tab and presses Schedule all, or, when Posting is on, schedule_cuts with use_plan. To lay many unplanned cuts over the calendar, use fill_plan.",
   feature: "reels",
   mode: "write",
   minRole: "editor",
@@ -124,7 +129,7 @@ export const setCutPlans = defineTool({
       if (seen.has(row.cut_ref)) { fail("The same cut is in the list twice. The first row was used."); continue; }
       seen.add(row.cut_ref);
       if (!cut) { fail("That cut is not in Final review for this brand."); continue; }
-      const wanted = row.clear ? ({ ok: true, plan: null } as const) : planFromInput(row, cut.kind);
+      const wanted = row.clear ? ({ ok: true, plan: null } as const) : planFromInput(row, cut.kind, isPictureStory(cut));
       if (!wanted.ok) { fail(wanted.problem); continue; }
       try {
         const saved = await save(scope, row.cut_ref, wanted.plan);
@@ -144,9 +149,9 @@ export const fillPlanTool = defineTool({
   title: "Fill the plan",
   description:
     "Lays unplanned cuts in Final review over the calendar from start_date: feed_per_day feed posts (1 to 3, default 1) and trial_per_day trial Reels (0 to 3, default 0) a day, " +
-    "in the order given (default: every unplanned cut, oldest first), around what is already planned. Pictures and carousels are never trials. " +
+    "in the order given (default: every unplanned cut, oldest first), around what is already planned. Pictures and carousels are never trials. A photo Story takes no slot and is left out: plan it with set_cut_plans. " +
     "Same placing as the app's \"Plan these\" button. dry_run: true only shows where each would go. Returns what was placed, what was left out and why, and what Schedule all would skip. " +
-    "It never schedules or publishes anything: the person checks the Plan tab and presses Schedule all.",
+    "It never schedules or publishes anything: the person checks the Plan tab and presses Schedule all, or, when Posting is on, schedule_cuts with use_plan.",
   feature: "reels",
   mode: "write",
   minRole: "editor",

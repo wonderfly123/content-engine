@@ -181,6 +181,30 @@ describe('MetaPublisher', () => {
     await expect(other.publish({ ...reelPost }, [{ ...videoAsset }])).rejects.toMatchObject({ code: 'api_error' });
   });
 
+  const storyPhoto = { brand_id: 'b', kind: 'image', storage_url: 'https://media.example.com/story/slide-01.jpg', role: 'primary' } as const;
+
+  it('a photo Story sends image_url and media_type STORIES and nothing else', async () => {
+    const calls: URLSearchParams[] = [];
+    const pub = reelPublisher(async (_url, init) => {
+      calls.push(init?.body as URLSearchParams);
+      return new Response(JSON.stringify({ id: 'photo-story' }), { status: 200 });
+    });
+    const result = await pub.publish(
+      { ...reelPost, format: 'story', collaborators: ['one'], user_tags: ['two'], trial: 'manual', reels_only: true, thumb_offset_ms: 5 },
+      [{ ...storyPhoto, size_bytes: 8 * 1024 * 1024 }],
+    );
+    expect(result).toMatchObject({ pending: true, containerId: 'photo-story' });
+    expect(Object.fromEntries(calls[0])).toEqual({ media_type: 'STORIES', image_url: storyPhoto.storage_url, access_token: 'tok' });
+  });
+
+  it('a photo Story over 8 MB or without an https url is refused before any call', async () => {
+    let calls = 0;
+    const pub = reelPublisher(async () => { calls++; return new Response('{}', { status: 200 }); });
+    await expect(pub.publish({ ...reelPost, format: 'story' }, [{ ...storyPhoto, size_bytes: 8 * 1024 * 1024 + 1 }])).rejects.toThrow(/at most 8 MB/);
+    await expect(pub.publish({ ...reelPost, format: 'story' }, [{ ...storyPhoto, storage_url: 'r2://k' }])).rejects.toThrow(/https/);
+    expect(calls).toBe(0);
+  });
+
   it('publish creates a Story container for a story: no caption, cover or trial', async () => {
     const calls: Array<{ url: string; body: URLSearchParams }> = [];
     const pub = reelPublisher(async (url, init) => {

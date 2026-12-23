@@ -20,14 +20,15 @@
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { cancelScheduledPost } from "@/lib/editor/schedule";
+import { STORY_MAX_PICTURE_BYTES, STORY_PICTURE_TOO_BIG } from "@/lib/publishing/story-limits";
 import { userTagsFor, userTagsMeta } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, setCutUserTags, type ReelMode } from "@/lib/reels/placement";
 import { R2_URI_PREFIX } from "@/lib/storage/r2";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { postedKey } from "@/lib/reels/slide-order";
 import { burnedIsStale } from "@/lib/reels/picture-render-rules";
-import { fillsFrame, postFrameOf } from "@/lib/reels/slide-frame";
-import { attachCover, coverForPost, COVER_CHANGED, type CoverForPost } from "./cover-photo";
+import { fillsFrame, GRID_PICTURE_NOT_STORY, isPictureStory, isStoryFrame, postFrameOf, STORY_ONE_PICTURE, STORY_ONLY } from "@/lib/reels/slide-frame";
+import { attachCover, coverForPost, COVER_CHANGED, COVER_PHOTO_GONE, COVER_PHOTO_NO_COPY, type CoverForPost } from "./cover-photo";
 import { getUploadedRow, inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
 import { NEEDS_LOCAL } from "./stores/review";
 import { isPictureKind, MAX_SLIDES, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
@@ -42,10 +43,27 @@ export class CloudScheduleError extends Error {
   }
 }
 
+export const STALE_FINAL = "The finished file in the cloud is older than the one on the editing computer. Schedule it from that computer, or sync it first.";
+
+/** Why a carousel or single picture post cannot be scheduled as it stands, in plain words; null when it can. Pure. */
+export function picturesProblem(cut: UploadedCut): string | null {
+  const kind = cut.kind === "image" ? "image" : "carousel";
+  const slides = cut.slides ?? [];
+  if (slides.length === 0) return "this piece has no pictures";
+  if (isStoryFrame(postFrameOf(cut)) && (kind !== "image" || slides.length !== 1)) return STORY_ONE_PICTURE;
+  if (kind === "image" && slides.length !== 1) return "a single picture post needs exactly one picture";
+  if (kind === "carousel" && (slides.length < 2 || slides.length > MAX_SLIDES)) return `a carousel needs 2 to ${MAX_SLIDES} pictures`;
+  // A whole picture of another shape posts only as its copy cut to the post's frame (made on Accept); never the whole picture.
+  const frame = postFrameOf(cut);
+  const unfitted = (s: (typeof slides)[number]) => !fillsFrame(s, frame) && (!s.burned || burnedIsStale(s));
+  if (slides.some(unfitted)) return "a picture has not been fitted to the post yet. Send it back to Review and edit and accept it again";
+  return isStoryFrame(frame) && slides.some((s) => (s.burned ?? s).sizeBytes > STORY_MAX_PICTURE_BYTES) ? STORY_PICTURE_TOO_BIG : null;
+}
+
 export interface ScheduleUploadedInput {
   caption: string;
   when: Date;
-  /** Required for a video (where it goes: Reel, Reels tab only, trial Reel or Story); a picture piece has no mode. */
+  /** Required for a video (where it goes: Reel, Reels tab only, trial Reel or Story); a picture piece needs none (a photo Story may say "story"). */
   mode?: ReelMode;
   /** Seconds into the video of the frame the reviewer confirmed as the cover. Required for a video, except a Story (it has no cover). */
   coverAt?: number;
@@ -60,14 +78,16 @@ export interface ScheduleUploadedInput {
 export async function scheduleUploadedCut(scope: CutScope, ref: string, input: ScheduleUploadedInput): Promise<ReelCutView> {
   const caption = input.caption.trim();
   const { when, mode, coverAt } = input;
-  // A Story has no caption on Instagram.
-  if (!caption && mode !== "story") throw new CloudScheduleError("caption is empty");
+  const before = await getUploadedRow(scope, ref);
+  // A photo Story's shape says where it goes, with or without a mode. A Story has no caption on Instagram.
+  const story = mode === "story" || Boolean(before && isPictureStory(before.cut));
+  if (!caption && !story) throw new CloudScheduleError("caption is empty");
   if (Number.isNaN(when.getTime())) throw new CloudScheduleError("cannot read the scheduled time");
   if (when.getTime() < Date.now() + 60_000) throw new CloudScheduleError("the scheduled time is in the past; scheduled posts publish as soon as they are due");
   if (mode !== undefined && !REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
-  const collabs = collaboratorsFor(mode, input.collaborators);
+  const collabs = collaboratorsFor(story ? "story" : mode, input.collaborators);
   if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
-  const tags = userTagsFor(mode === "story", input.userTags);
+  const tags = userTagsFor(story, input.userTags);
   if (!tags.ok) throw new CloudScheduleError(tags.problem);
 
   const [brand] = await db
@@ -84,13 +104,15 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   if (!conn || conn.status !== "connected") throw new CloudScheduleError(`${brand.name} has no connected Instagram account.`);
   // A library photo as the cover (lib/reels/cover-photo.ts): worked out before the transaction (it may read R2), and
   // checked again on the locked row. A Story has no cover, and a picture piece's cover is its first picture.
-  const before = await getUploadedRow(scope, ref);
   const photoId = before && !isPictureKind(before.cut.kind) && mode !== "story" ? before.cut.coverAssetId ?? null : null;
   let cover: CoverForPost | null = null;
   try {
     cover = photoId ? await coverForPost(scope, photoId) : null;
   } catch (err) {
-    throw new CloudScheduleError((err as Error).message);
+    // Only the cover's own refusals are for the person; a database or storage error stays what it is.
+    const message = (err as Error).message;
+    if (message === COVER_PHOTO_GONE || message === COVER_PHOTO_NO_COPY) throw new CloudScheduleError(message);
+    throw err;
   }
 
   return db.transaction(async (tx) => {
@@ -98,12 +120,12 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if (!row) throw new Error("cut not found");
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
-    if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when, collabs.names, tags.names);
+    if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when, mode, collabs.names, tags.names);
     if (mode !== "story" && (cut.coverAssetId ?? null) !== (cover?.photo.id ?? null)) throw new CloudScheduleError(COVER_CHANGED);
     if (mode === undefined || (coverAt === undefined && mode !== "story" && !cover)) throw new CloudScheduleError("a video needs a mode and a cover frame");
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
     if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
-    if (cut.cloudStale?.final) throw new CloudScheduleError("The finished file in the cloud is older than the one on the editing computer. Schedule it from that computer, or sync it first.");
+    if (cut.cloudStale?.final) throw new CloudScheduleError(STALE_FINAL);
     // With a cover photo the frame is optional (kept as the cut's fallback cover); when sent it must still be inside the video.
     if (mode !== "story" && (!cover || coverAt !== undefined) && (coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5)) throw new CloudScheduleError("the cover frame is outside the video");
     // A Story must fit Instagram's limits (length and file size): refused here in plain words, not when it fails to post.
@@ -183,20 +205,24 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The pictures' half of scheduleUploadedCut, inside its transaction (row already locked and settled). */
-async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: ReelCutRow, cut: UploadedCut, caption: string, when: Date, collaborators: string[], userTags: string[]): Promise<ReelCutView> {
+async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: ReelCutRow, cut: UploadedCut, caption: string, when: Date, mode: ReelMode | undefined, collaborators: string[], userTags: string[]): Promise<ReelCutView> {
   if (cut.stage !== "final_review") throw new CloudScheduleError("this cut is not ready for final approval");
   const kind = cut.kind === "image" ? "image" : "carousel";
   const slides = cut.slides ?? [];
-  if (slides.length === 0) throw new CloudScheduleError("this piece has no pictures");
-  if (kind === "image" && slides.length !== 1) throw new CloudScheduleError("a single picture post needs exactly one picture");
-  if (kind === "carousel" && (slides.length < 2 || slides.length > MAX_SLIDES)) throw new CloudScheduleError(`a carousel needs 2 to ${MAX_SLIDES} pictures`);
-  // A whole picture of another shape posts only as its copy cut to the post's frame (made on Accept); never the whole picture.
+  const problem = picturesProblem(cut);
+  if (problem) throw new CloudScheduleError(problem);
   const frame = postFrameOf(cut);
-  const unfitted = (s: (typeof slides)[number]) => !fillsFrame(s, frame) && (!s.burned || burnedIsStale(s));
-  if (slides.some(unfitted)) throw new CloudScheduleError("a picture has not been fitted to the post yet. Send it back to Review and edit and accept it again");
+  // Checked on the locked row: the pictures may have been sent again since the caller read them.
+  const story = isPictureStory(cut);
+  if (story && mode !== undefined && mode !== "story") throw new CloudScheduleError(STORY_ONLY);
+  if (!story && mode !== undefined && mode !== "normal") throw new CloudScheduleError(mode === "story" ? GRID_PICTURE_NOT_STORY : "a carousel or picture post always goes on the grid");
+  if (!story && !caption) throw new CloudScheduleError("caption is empty");
+  if (story && collaborators.length + userTags.length > 0) throw new CloudScheduleError("A Story can't have collaborators or people tagged.");
+  const format = story ? ("story" as const) : kind;
+  const posted = story ? "" : caption;
 
   const title = `${row.job} · ${cut.title}`;
-  const tag = kind === "carousel" ? "carousel" : "picture-post";
+  const tag = story ? "story" : kind === "carousel" ? "carousel" : "picture-post";
   const thumbUrl = cut.thumb ? `${R2_URI_PREFIX}${cut.thumb.key}` : null;
   const inserted = await tx
     .insert(assets)
@@ -206,6 +232,8 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
         kind: "image" as const,
         label: `${title} - slide ${String(i + 1).padStart(2, "0")}`,
         tags: ["finished-cut", "uploaded-cut", tag],
+        // The publisher checks a Story picture's size before sending it.
+        ...(story ? { sizeBytes: (slide.burned ?? slide).sizeBytes } : {}),
         // The copy with the slide's text burned in when it has one (lib/reels/picture-render.ts).
         storageUrl: `${R2_URI_PREFIX}${postedKey(slide)}`,
         thumbnailUrl: i === 0 ? thumbUrl : null,
@@ -223,7 +251,7 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
   // A multi-row insert returns rows in the order given; the slot index below relies on it.
   const [brief] = await tx
     .insert(briefs)
-    .values({ brandId, channel: "instagram", format: kind, title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
+    .values({ brandId, channel: "instagram", format, title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
     .returning({ id: briefs.id });
   const [draft] = await tx
     .insert(drafts)
@@ -231,8 +259,8 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
       briefId: brief.id,
       brandId,
       channel: "instagram",
-      format: kind,
-      caption,
+      format,
+      caption: posted,
       status: "scheduled",
       reviewedAt: new Date(),
       metaJson: { title, reelCutId: row.id, version: row.version, slideCount: slides.length, ...(collaborators.length > 0 ? { collaborators } : {}), ...userTagsMeta(false, userTags) },
@@ -248,7 +276,9 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
 
   cut.stage = "scheduled";
   delete cut.plan;
-  cut.caption = caption;
+  // A Story posts no caption; the cut keeps the one it has.
+  if (story) cut.placement = "story";
+  else { delete cut.placement; cut.caption = caption; }
   cut.scheduledFor = when.toISOString();
   cut.postId = post.id;
   if (collaborators.length > 0) cut.collaborators = collaborators;

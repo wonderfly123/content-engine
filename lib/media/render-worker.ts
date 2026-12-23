@@ -14,7 +14,7 @@
  *     { kind: "proxy", jobId, source: { url }, output: { url, contentType }, callbackUrl }
  *       -> a small web-playable copy of a library video (lib/assets/web-copy.ts)
  *     { kind: "pictures", jobId, height, slides: [{ url, text?: { value, x, y, sizePct, widthPct, color }, crop?: { zoom, x, y }, picture?: { width, height }, output: { url, contentType: "image/jpeg" } }], callbackUrl }
- *       -> each clean slide 1080 wide by `height` (1350 for 4:5), zoomed by `crop` when it has one (zoom 1..3 on the point x, y
+ *       -> each clean slide 1080 wide by `height` (1350 for 4:5, 1920 for a photo Story), zoomed by `crop` when it has one (zoom 1..3 on the point x, y
  *          of the picture, 0..1) and with its text burned in, laid out as the video's opening text is (centre x, y in percent of
  *          the picture), a JPEG at q 2 with no metadata (lib/reels/picture-render.ts). A slide has `text`, `crop` or both.
  *          `picture` (the clean picture's size, sent with a `crop`) marks a whole picture of another shape: the crop is cut

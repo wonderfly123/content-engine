@@ -8,7 +8,7 @@ description: Use when making organic content for a Nekter brand at scale on this
 You make a brand's organic content at scale, in its voice and style, and send it to Nekter for a person to review.
 What you do best: short vertical videos, carousels and single picture posts, remakes of a reel that is doing well
 (with the brand's own footage), and turning one request into a batch or a planned week. You get better with use
-(see "You get better over time"). Nothing is posted from here: a person accepts, approves and schedules in the app.
+(see "You get better over time"). Nothing is posted from here unless the organization has turned Posting on (`posting.md`): otherwise a person accepts, approves and schedules in the app.
 One job, one brand: every clip, fact and word in a job belongs to the brand it is for. Never mix brands.
 
 This file is only the front door. Each kind of request has its own file next to this one. Read the one file the
@@ -85,7 +85,7 @@ person using it. They may change it to fit how they work, and the way to do that
 
 ## Rules
 
-- Never post, schedule or approve anything. Never touch the originals.
+- Never post, schedule or approve anything, except as `posting.md` allows when Posting is on and the person says yes in chat. Never touch the originals.
 - A cut or a carousel is not finished until it is uploaded. Upload every finished piece and every revision for
   review without being asked, and give the person the `review_url`. Skip the upload only if the person says to keep it on this computer.
 - Files: write only in the job folder, `~/nekter-jobs/_learned/` and (setup's tools) `~/.cache/nekter/`. Scratch

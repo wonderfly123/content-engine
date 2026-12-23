@@ -1,6 +1,6 @@
 /**
  * The `pictures` job: zoom and text burned into copies of a carousel's clean slides. Each slide is read from its presigned
- * link and framed to 1080 x `height` (1350 for 4:5; the app sends the post's own shape), its one block of text drawn
+ * link and framed to 1080 x `height` (1350 for 4:5, 1920 for a photo Story; the app sends the post's own shape), its one block of text drawn
  * exactly as the video's opening text is (src/text.ts: same wrap table, sizes in percent of the 1080 width, centre at
  * x%, y% of the picture), and written as a JPEG at quality 2 with no metadata, then PUT to its own presigned link.
  * Framing: a slide without `picture` is a clean picture of the frame's shape, scaled and cropped to fill 1080 x `height`
@@ -19,10 +19,11 @@ import { drawtextFilters, TEXT_DEFAULT_COLOR, TEXT_DEFAULT_SIZE_PCT, TEXT_DEFAUL
 
 /** Instagram takes at most 10 pictures in one carousel. */
 export const MAX_PICTURES = 10;
-/** Every picture is 1080 wide; its height is from 566 (1.91:1) to 1350 (4:5). */
+/** Every picture is 1080 wide; its height is from 566 (1.91:1) to 1350 (4:5) on the grid, or exactly 1920 (a 9:16 Story). */
 export const PICTURE_WIDTH = TEXT_FRAME_WIDTH;
 export const PICTURE_MIN_HEIGHT = 566;
 export const PICTURE_MAX_HEIGHT = 1350;
+export const PICTURE_STORY_HEIGHT = 1920;
 export const PICTURE_TEXT_MAX_CHARS = 120;
 export const PICTURE_MAX_ZOOM = 3;
 /** The largest clean picture side a `picture` may declare. */
@@ -147,8 +148,8 @@ export function cropRect(crop: PictureCrop | null, width: number, height: number
 /** The height and slides of a pictures job, or the plain sentence that says what is wrong. */
 export function validPictures(raw: Record<string, unknown>, opts: ValidateOptions): { height: number; slides: PictureSlide[] } | { error: string } {
   const height = raw.height;
-  if (typeof height !== "number" || !Number.isInteger(height) || height < PICTURE_MIN_HEIGHT || height > PICTURE_MAX_HEIGHT) {
-    return { error: `"height" must be a whole number of pixels from ${PICTURE_MIN_HEIGHT} to ${PICTURE_MAX_HEIGHT}.` };
+  if (typeof height !== "number" || !Number.isInteger(height) || height < PICTURE_MIN_HEIGHT || (height > PICTURE_MAX_HEIGHT && height !== PICTURE_STORY_HEIGHT)) {
+    return { error: `"height" must be a whole number of pixels from ${PICTURE_MIN_HEIGHT} to ${PICTURE_MAX_HEIGHT}, or ${PICTURE_STORY_HEIGHT} for a Story.` };
   }
   if (!Array.isArray(raw.slides) || raw.slides.length < 1 || raw.slides.length > MAX_PICTURES) return { error: `"slides" must hold 1 to ${MAX_PICTURES} pictures.` };
   const slides: PictureSlide[] = [];

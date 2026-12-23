@@ -41,6 +41,7 @@ import { userTagsFor } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, setCutUserTags, type ReelMode } from "@/lib/reels/placement";
 import { checkPlan, type PlanInput } from "@/lib/reels/plan";
 import { setCoverPhoto } from "@/lib/reels/cover-photo";
+import { isPictureStory } from "../slide-frame";
 import { isPictureKind, type CloudClip, type CutScope, type ReelCutView, type UploadedCut } from "./types";
 
 export { NEEDS_LOCAL, inFirstReview };
@@ -92,7 +93,7 @@ export function applyPlan(c: UploadedCut, plan: PlanInput | null | undefined): v
     delete c.plan;
     return;
   }
-  const checked = checkPlan(plan, isPictureKind(c.kind));
+  const checked = checkPlan(plan, isPictureKind(c.kind), isPictureStory(c));
   if (!checked.ok) throw new Error(checked.problem);
   c.plan = checked.plan;
 }
@@ -221,6 +222,11 @@ export interface AcceptInput {
 export interface AcceptContext {
   by: string;
   origin?: string | null;
+  /**
+   * An extra condition of the caller's, run on the cut under the row lock before an accept changes anything; it throws
+   * to refuse (the connector refuses to accept over a person's notes, lib/mcp/tools/posting.ts). The app passes none.
+   */
+  check?: (cut: UploadedCut) => void;
 }
 
 /** Saves a recording in the job's `_cuts/vo` folder as `<cut>-take<n>.<ext>`; returns its path relative to `_cuts`. */
@@ -269,6 +275,7 @@ export async function acceptCut(scope: CutScope, ref: string, input: AcceptInput
   const sent = cap.local && input.placement ? parseHookPlacement(input.placement, row.cut.seconds) : null;
 
   return updateUploadedCut(scope, ref, (c, _row, now) => {
+    ctx.check?.(c);
     if (!inFirstReview(c.stage)) throw new Error("this cut is not waiting for review");
     if (liveRender(c, new Date())) throw new Error(RENDERING_NOW);
     if (acceptFinishing(c, new Date())) throw new Error(ACCEPT_ALREADY_IN);

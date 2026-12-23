@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { allows, defaultMcpAccess, MCP_FEATURES, mcpAccessPatchSchema, parseMcpAccess, refusalMessage } from "../access";
 
 describe("parseMcpAccess", () => {
-  it("defaults every feature to read when nothing is stored", () => {
+  it("defaults every feature to read, and posting to off, when nothing is stored", () => {
     for (const raw of [null, undefined, {}, [], "write", 5]) {
       const access = parseMcpAccess(raw);
       expect(Object.keys(access).sort()).toEqual([...MCP_FEATURES].sort());
-      expect(Object.values(access).every((l) => l === "read")).toBe(true);
+      expect(access.posting).toBe("off");
+      expect(Object.entries(access).filter(([f]) => f !== "posting").every(([, l]) => l === "read")).toBe(true);
     }
   });
   it("keeps stored levels and fills missing keys with the default", () => {

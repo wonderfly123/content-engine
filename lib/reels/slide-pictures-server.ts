@@ -34,6 +34,7 @@ import {
   addPrepare, applyRemoveSlide, clearStalePrepares, dropPrepare, failPrepare, landPrepare, livePrepares, planAdd, planReplace, refusePictureChange,
   MAX_PICTURE_UPLOAD_BYTES, NOT_A_PICTURE_TYPE, PICTURE_UPLOAD_LINK_SECONDS, PICTURES_NO_ROOM, PREPARE_NEEDS_NEW_SERVICE, PREPARE_TOO_LONG, SLIDE_ROOM_BYTES, UPLOAD_MISSING, UPLOAD_TOO_BIG, UPLOADS_KEPT,
 } from "./slide-pictures";
+import { OLD_SERVICE_HEIGHT } from "./picture-render-rules";
 import { coversFrame, postFrameOf, type PictureSize } from "./slide-frame";
 import { getUploadedRow, updateUploadedCut } from "./stores/cloud";
 import type { CutScope, ReelCutView, SlidePrepare, UploadedCut } from "./stores/types";
@@ -152,7 +153,7 @@ export async function startSlidePicture(scope: CutScope, ref: string, input: Sli
     dropPrepare(c, jobId);
     if (uploadEntry && !c.pictureUploads?.some((u) => u.id === uploadEntry.id)) c.pictureUploads = [...(c.pictureUploads ?? []), uploadEntry].slice(-UPLOADS_KEPT);
   }, admin).catch(() => undefined);
-  throw new Error(refusedAsOldService(sent.error) ? PREPARE_NEEDS_NEW_SERVICE : sent.error);
+  throw new Error(refusedAsOldService(sent.error) || OLD_SERVICE_HEIGHT.test(sent.error) ? PREPARE_NEEDS_NEW_SERVICE : sent.error);
 }
 
 /** Removes slide `file` at once (its text goes with it). */

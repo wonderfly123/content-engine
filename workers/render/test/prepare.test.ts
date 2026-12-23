@@ -33,7 +33,8 @@ describe("validateJob: prepare", () => {
 
   it("refuses anything outside the contract with a plain sentence", () => {
     expect(error(job({ width: 1920 }))).toBe('"width" must be 1080.');
-    expect(error(job({ height: 1920 }))).toMatch(/"height" must be a whole number of pixels from 566 to 1350/);
+    expect("job" in validateJob(job({ height: 1920 }))).toBe(true);
+    for (const height of [1351, 1919, 1921]) expect(error(job({ height }))).toMatch(/from 566 to 1350, or 1920 for a Story/);
     expect(error(job({ height: 700.5 }))).toMatch(/height/);
     expect(error(job({ source: { url: "http://x.example.com/a.jpg" } }))).toBe('"source.url" must be an https link.');
     expect(error(job({ source: { url: "https://localhost/a.jpg" } }))).toBe('"source.url" must be an https link.');

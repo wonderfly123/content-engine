@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VIEWER_READ_ONLY } from "@/lib/auth/roles";
+import { isPictureStory } from "@/lib/reels/slide-frame";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { useCan } from "@/lib/stores/brand-store";
 import { CAPTION_MAX, CaptionField, useCaptionDraft } from "./caption-step";
@@ -88,7 +89,7 @@ export function PictureReview({ cut, onDone, onSentBack }: { cut: ReelCutView; o
   const adding = (cut.preparing?.length ?? 0) + pictures.sending.length > 0;
   const index = Math.max(cut.slides.indexOf(current), 0);
   const file = cut.slides[index] ?? current;
-  const blocked = caption.over ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : adding ? "New pictures are still being added. Accept when they are ready." : null;
+  const blocked = caption.over && !isPictureStory(cut) ? `The caption is over ${CAPTION_MAX} characters. Shorten it to accept.` : adding ? "New pictures are still being added. Accept when they are ready." : null;
 
   return (
     <Split video={<><SlideViewer cut={cut} onReorder={rendering ? undefined : reorder} clean onCurrent={onCurrent} pictures={pictures} frame={frame} frameLocked={!canEdit || busy}
@@ -100,10 +101,10 @@ export function PictureReview({ cut, onDone, onSentBack }: { cut: ReelCutView; o
       {file && <SlidePicturesPanel cut={cut} pics={pictures} file={file} index={index} disabled={busy} />}
       {file && <SlideFramePanel cut={cut} file={file} index={index} draft={frame} disabled={busy} />}
       {file && <SlideTextPanel cut={cut} file={file} index={index} draft={text} disabled={busy} />}
-      <section className="flex flex-col gap-2">
+      {isPictureStory(cut) ? <p className="text-xs text-muted-foreground">A photo Story. A Story has no caption, collaborators or tags.</p> : <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Caption</h3>
         <CaptionField draft={caption} disabled={busy} />
-      </section>
+      </section>}
       <Button className="min-h-10" onClick={() => accept.mutate()} disabled={busy || blocked !== null}>
         <Check className="mr-2 h-4 w-4" aria-hidden="true" />{accept.isPending ? "Saving…" : "Accept"}
       </Button>

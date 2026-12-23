@@ -153,7 +153,7 @@ export async function renderOriginals(scope: CutScope, list: CloudClip[]): Promi
  * reviewer's choices are kept on the cut, and the cut leaves Review and edit at once (`finishing`).
  * A trim is not offered for a cut with clips, so none is looked at.
  */
-export async function acceptDuringRender(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView> {
+export async function acceptDuringRender(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null; check?: (cut: UploadedCut) => void }): Promise<ReelCutView> {
   if (input.audio) throw new Error(RECORDING_IN_FORM);
   const at = new Date();
   const live = liveRender(row.cut, at);
@@ -165,6 +165,7 @@ export async function acceptDuringRender(scope: CutScope, ref: string, row: Reel
   // The recording is checked now, so a missing one is said at once; the accept render plays it when the edit lands.
   const voice = queue && input.voice ? await checkedRecording(row.cut) : null;
   return updateUploadedCut(scope, ref, (c) => {
+    ctx.check?.(c);
     const now = new Date();
     const current = liveRender(c, now);
     if (!current || current.jobId !== live.jobId) throw new Error("The new video just finished. Press Accept again.");
@@ -209,7 +210,7 @@ export async function acceptPlan(scope: CutScope, row: ReelCutRow, input: Pick<C
   return { placement, palette, style, wanted, captions, needed: textChange || voiceChange || captionsChange };
 }
 
-export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null }): Promise<ReelCutView | null> {
+export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutRow, input: CloudAcceptInput, admin: boolean, ctx: { by: string; origin?: string | null; check?: (cut: UploadedCut) => void }): Promise<ReelCutView | null> {
   if (input.audio) throw new Error(RECORDING_IN_FORM);
   const { placement, palette, style, wanted, captions, needed } = await acceptPlan(scope, row, input);
   if (!needed) return null;
@@ -228,6 +229,7 @@ export async function acceptCloudCut(scope: CutScope, ref: string, row: ReelCutR
     accept: true,
     by: ctx.by,
     change: (c, at) => {
+      ctx.check?.(c);
       refuseExtras(c, at);
       if (!sameClips(c.clips!.list, list) || c.preview !== row.cut.preview) throw new Error("the clips changed; reload and try again");
       if (!sameCaptions(resolveCaptions(c.captions, list, palette), captions)) throw new Error("The captions changed meanwhile. Accept again.");

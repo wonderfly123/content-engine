@@ -25,8 +25,9 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 /** Where the post goes, as one of the Plan page's marks. The cut's own record wins; else the draft's format and meta. */
 export function postMark(post: Pick<PostLike, "format" | "metaJson">, cut?: Pick<PostCut, "kind" | "trial" | "placement"> | null): PlaceMark {
   if (cut) {
-    if (cut.kind === "carousel" || cut.kind === "image") return "carousel";
+    // A photo Story is a picture too, so the Story check comes first.
     if (cut.placement === "story") return "story";
+    if (cut.kind === "carousel" || cut.kind === "image") return "carousel";
     if (cut.trial) return "trial";
     return cut.placement === "reels-only" ? "reels" : "grid";
   }

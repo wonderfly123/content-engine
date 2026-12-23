@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { userTagsFor } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, REEL_MODES, type ReelMode } from "./placement";
+import { STORY_ONLY } from "./slide-frame";
 
 export const PLAN_SEASONS = ["xmas", "fall", "winter", "ever"] as const;
 export type PlanSeason = (typeof PLAN_SEASONS)[number];
@@ -57,18 +58,20 @@ export type PlanInput = z.input<typeof planInputSchema>;
 export const isTrialMode = (mode: ReelMode): boolean => mode === "trial-manual" || mode === "trial-auto";
 
 /**
- * The plan to store, or the problem in plain words. A picture piece is always a grid post ("normal"). Collaborators
+ * The plan to store, or the problem in plain words. A picture piece is always a grid post ("normal"), except a photo
+ * Story (`story`), which is always "story". Collaborators
  * are cleaned and checked like Final review's (up to 3); a trial Reel or a Story takes none.
  */
-export function checkPlan(input: unknown, picture: boolean): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
+export function checkPlan(input: unknown, picture: boolean, story = false): { ok: true; plan: CutPlan } | { ok: false; problem: string } {
   const parsed = planInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, problem: parsed.error.issues[0]?.message ?? "invalid plan" };
   const p = parsed.data;
-  if (picture && p.mode !== "normal") return { ok: false, problem: "A carousel or picture post always goes on the grid." };
-  const collabs = collaboratorsFor(picture ? undefined : p.mode, p.collaborators);
+  if (story && p.mode !== "story") return { ok: false, problem: STORY_ONLY };
+  if (picture && !story && p.mode !== "normal") return { ok: false, problem: "A carousel or picture post always goes on the grid." };
+  const collabs = collaboratorsFor(picture && !story ? undefined : p.mode, p.collaborators);
   if (!collabs.ok) return { ok: false, problem: collabs.problem };
   if (isTrialMode(p.mode) && collabs.names.length > 0) return { ok: false, problem: "A trial Reel can't have collaborators in the plan. Take them off or pick another place." };
-  const tags = userTagsFor(!picture && p.mode === "story", p.userTags);
+  const tags = userTagsFor((!picture || story) && p.mode === "story", p.userTags);
   if (!tags.ok) return { ok: false, problem: tags.problem };
   const note = p.note?.trim();
   return {

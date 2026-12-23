@@ -66,7 +66,9 @@ describe("the MCP conversation", () => {
     const names = result.tools.map((t: { name: string }) => t.name);
     expect(names).toEqual(expect.arrayContaining(["list_brands", "whoami", "search_assets", "approve_brief", "get_analytics_summary"]));
     const writes = new Set(allTools.filter((t) => t.mode === "write").map((t) => t.name));
-    for (const tool of result.tools) expect(tool.annotations).toMatchObject({ readOnlyHint: !writes.has(tool.name), destructiveHint: false });
+    // Only the two posting tools that put a post out, or take one back, are destructive; only the first reaches outside.
+    const destructive = ["schedule_cuts", "unschedule_cut"];
+    for (const tool of result.tools) expect(tool.annotations).toMatchObject({ readOnlyHint: !writes.has(tool.name), destructiveHint: destructive.includes(tool.name), openWorldHint: tool.name === "schedule_cuts" });
     for (const name of ["list_brands", "whoami"]) expect(result.tools.find((t: { name: string }) => t.name === name).annotations.readOnlyHint).toBe(true);
   });
 });

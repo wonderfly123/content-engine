@@ -4,8 +4,11 @@ import { MCP_FEATURES, MCP_FEATURE_LABELS, MCP_LEVELS, type McpAccess, type McpF
 import { cn } from "@/lib/utils";
 
 const LEVEL_LABEL: Record<McpLevel, string> = { off: "Off", read: "Read", write: "Write" };
+/** Posting has no read level: it is off or on (stored as write). */
+const POSTING_LEVELS = ["off", "write"] as const;
+const POSTING_LABEL: Record<McpLevel, string> = { ...LEVEL_LABEL, write: "On" };
 
-/** One row per feature with a three-way Off / Read / Write control. Used by Settings and by Admin. */
+/** One row per feature with a three-way Off / Read / Write control (Posting: Off / On). Used by Settings and by Admin. */
 export function ClaudeAccessSwitches({
   value,
   onChange,
@@ -22,9 +25,12 @@ export function ClaudeAccessSwitches({
     <div className="flex flex-col divide-y" aria-label={label}>
       {MCP_FEATURES.map((feature) => (
         <div key={feature} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-          <span className="text-sm font-medium">{MCP_FEATURE_LABELS[feature]}</span>
+          <span className="flex flex-col">
+            <span className="text-sm font-medium">{MCP_FEATURE_LABELS[feature]}</span>
+            {feature === "posting" && <span className="text-xs text-muted-foreground">Claude can accept, schedule and post for brand admins.</span>}
+          </span>
           <div role="radiogroup" aria-label={`${MCP_FEATURE_LABELS[feature]} access`} className="inline-flex overflow-hidden rounded-md border">
-            {MCP_LEVELS.map((level) => (
+            {(feature === "posting" ? POSTING_LEVELS : MCP_LEVELS).map((level) => (
               <button
                 key={level}
                 type="button"
@@ -37,7 +43,7 @@ export function ClaudeAccessSwitches({
                   value[feature] === level ? "bg-primary text-primary-foreground" : "hover:bg-muted disabled:hover:bg-transparent disabled:opacity-60",
                 )}
               >
-                {LEVEL_LABEL[level]}
+                {(feature === "posting" ? POSTING_LABEL : LEVEL_LABEL)[level]}
               </button>
             ))}
           </div>

@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 import { moveItem } from "@/lib/reels/slide-order";
+import { isPictureStory } from "@/lib/reels/slide-frame";
 import { slideAlt, slideAspect, slideUrl, stepSlide } from "./picture-logic";
 import { adjustImageStyle, FrameDragLayer, framedImageStyle } from "./slide-frame-panel";
 import type { SlideFrameDraft } from "./use-slide-frame";
@@ -75,6 +76,7 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
   }, [frame, current, canFrame]);
   // The small pictures are 4:5 boxes: the same crop fits them only for 4:5 slides.
   const thumbsFramed = Math.abs(slideAspect(cut) - 0.8) < 0.005;
+  const story = isPictureStory(cut);
   const showStrip = pager || pendingAdds.length > 0 || canChange;
   const [fileOver, setFileOver] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -165,7 +167,8 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
         aria-roledescription={pager ? "carousel" : undefined}
         aria-label={pager ? `${cut.title}: slide ${at + 1} of ${total}` : cut.title}
         className="relative w-full overflow-hidden rounded-md bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        style={{ aspectRatio: String(slideAspect(cut)), containerType: "inline-size" }}
+        // A Story is tall: keep it on screen, as for a video.
+        style={{ aspectRatio: String(slideAspect(cut)), containerType: "inline-size", ...(story ? { maxWidth: "calc(70dvh * 9 / 16)", marginInline: "auto" } : {}) }}
       >
         {slides.map((file, i) => (
           // Every slide is in the page so the frame never changes size; only the current one is visible.
@@ -225,13 +228,13 @@ export function SlideViewer({ cut, onReorder, clean = false, overlay, onCurrent,
                   onDragEnd={canReorder ? endDrag : undefined}
                   aria-label={`Show slide ${i + 1} of ${total}`}
                   aria-current={i === at ? "true" : undefined}
-                  className={`relative block aspect-[4/5] h-14 overflow-hidden rounded bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${i === at ? "ring-2 ring-primary" : "opacity-70 hover:opacity-100"} ${fileOver === file ? "ring-2 ring-primary opacity-100" : ""} ${canReorder ? "cursor-grab active:cursor-grabbing" : ""} ${dragging === file ? "opacity-30" : ""} ${drop === i && dragging ? "before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-1 before:bg-primary" : ""} ${drop === i + 1 && i === total - 1 && dragging ? "after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-1 after:bg-primary" : ""}`}
+                  className={`relative block ${story ? "aspect-[9/16]" : "aspect-[4/5]"} h-14 overflow-hidden rounded bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${i === at ? "ring-2 ring-primary" : "opacity-70 hover:opacity-100"} ${fileOver === file ? "ring-2 ring-primary opacity-100" : ""} ${canReorder ? "cursor-grab active:cursor-grabbing" : ""} ${dragging === file ? "opacity-30" : ""} ${drop === i && dragging ? "before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-1 before:bg-primary" : ""} ${drop === i + 1 && i === total - 1 && dragging ? "after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-1 after:bg-primary" : ""}`}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={slideUrl(cut, file, clean)} alt="" loading="lazy" draggable={false}
-                    className={thumbsFramed && styleOf(file) ? "object-fill" : "h-full w-full object-cover"}
-                    style={thumbsFramed ? styleOf(file) : undefined}
+                    className={(thumbsFramed || story) && styleOf(file) ? "object-fill" : "h-full w-full object-cover"}
+                    style={thumbsFramed || story ? styleOf(file) : undefined}
                   />
                   {replacing(file) && <Pending url={replacing(file)!.url} label={`Getting a new picture ready for slide ${i + 1}`} small />}
                 </button>
