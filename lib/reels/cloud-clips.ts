@@ -8,6 +8,7 @@
  * lands; one started by Accept (`render.accept`) also sets the cut's opening text and mode and moves it to Final review.
  */
 import { ACCEPT_NOT_FINISHED, finishing, landedQueue, pendingQueue, queueStalled } from "./accept-queue";
+import type { OriginalWords } from "./burned-words";
 import { resolveCaptions, sameCaptions, type ResolvedCaptions } from "./captions";
 import { totalSeconds, type Clip } from "./clips";
 import { clampHookSeconds, placementOf, samePlacement, type HookPlacement } from "./hook-placement";
@@ -140,6 +141,15 @@ export interface RowState {
   version: number;
 }
 
+/** The words in the cut's video now, to keep with the original. */
+function wordsOf(cut: UploadedCut): OriginalWords {
+  return {
+    ...(cut.hookBurned ? { hookBurned: cut.hookBurned } : {}),
+    ...(cut.clips?.burned ? { burned: cut.clips.burned } : {}),
+    ...(cut.clips?.burnedCaptions ? { burnedCaptions: cut.clips.burnedCaptions } : {}),
+  };
+}
+
 /** The cut's current video goes to `history` (both files when the finished one differs). */
 function retire(cut: UploadedCut, history: CutVersion[], version: number, now: Date): void {
   if (cut.preview) history.push({ version, key: cut.preview, mediaId: cut.mediaId ?? null, replacedAt: now.toISOString() });
@@ -174,7 +184,7 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
   cut.clips = {
     ...kept,
     list: render.list,
-    original: clips.original ?? { list: clips.list, key: oldKey, seconds: cut.seconds },
+    original: clips.original ?? { list: clips.list, key: oldKey, seconds: cut.seconds, ...wordsOf(input.cut) },
     render: null,
     lastRender: { at: done.now.toISOString(), jobId: render.jobId, ok: true, computeSeconds: done.computeSeconds },
     ...(text ? { burned: text } : {}),
@@ -222,8 +232,9 @@ export function failRender(cut: UploadedCut, error: string, computeSeconds: numb
 
 /**
  * Pure: the row after "Back to the original cut": the uploader's list and video come back (no render), the edited
- * video goes to history, version + 1. The original key's own history entry is taken out (it is current again). Text
- * captions and a voice-over a cloud render added are gone with the edited video (`hookBurned` back to none).
+ * video goes to history, version + 1. The original key's own history entry is taken out (it is current again). Text,
+ * captions and a voice-over a cloud render added are gone with the edited video; the words the uploader's own video
+ * had in it (`original`) are recorded as in the video again.
  */
 export function revertToOriginal(input: RowState, now: Date): RowState {
   const cut: UploadedCut = structuredClone(input.cut);
@@ -232,10 +243,17 @@ export function revertToOriginal(input: RowState, now: Date): RowState {
   const restored = input.history.find((h) => h.key === original.key);
   const history = input.history.filter((h) => h.key !== original.key);
   retire(cut, history, input.version, now);
-  // The uploader's video has none of the text or voice-over a cloud render added.
+  // The uploader's video has none of what a cloud render added, only the words it was uploaded with.
   const { original: _o, burned, voice: _v, burnedCaptions: _c, queuedAccept: _q, ...rest } = cut.clips;
-  cut.clips = { ...rest, list: original.list, render: null };
-  if (burned) cut.hookBurned = "";
+  cut.clips = {
+    ...rest,
+    list: original.list,
+    render: null,
+    ...(original.burned ? { burned: original.burned } : {}),
+    ...(original.burnedCaptions ? { burnedCaptions: original.burnedCaptions } : {}),
+  };
+  if (original.hookBurned !== undefined) cut.hookBurned = original.hookBurned;
+  else if (burned) cut.hookBurned = "";
   cut.preview = original.key;
   cut.final = original.key;
   if (restored?.mediaId) cut.mediaId = restored.mediaId;

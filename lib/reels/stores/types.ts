@@ -20,7 +20,7 @@
  */
 import type { LutName } from "@/lib/builder/luts";
 import type { StoredCutMusic } from "@/lib/editor/manifest";
-import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions";
+import type { CaptionLine, CaptionStyle, CaptionWindow, CutCaptions, ResolvedCaptions } from "@/lib/reels/captions"; import type { BurnedWords, OriginalWords, VideoWordsView } from "../burned-words";
 import type { BedContentType, VoiceContentType } from "@/lib/storage/keys";
 import type { ReelCut } from "@/lib/reels/store";
 import type { PictureSize, PostShape, SlideFrame } from "@/lib/reels/slide-frame"; import type { SlideTextBlock } from "@/lib/reels/slide-text";
@@ -274,7 +274,7 @@ export interface CloudClips {
   /** The shots of the current video, in play order. */
   list: CloudClip[];
   /** Set by the first edit saved in the app: what the uploader made (its list, video key and length), for "Back to the original cut". */
-  original?: { list: CloudClip[]; key: string; seconds: number };
+  original?: { list: CloudClip[]; key: string; seconds: number } & OriginalWords;
   /** A render in flight, or null. One older than 30 minutes counts as failed (lib/reels/cloud-clips.ts). */
   render?: CloudRender | null;
   /**
@@ -381,7 +381,7 @@ export interface PendingEdit {
 }
 
 /** A cut as the review pages see it. */
-export interface ReelCutView extends Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "slideFrame" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare" | "postFrame"> {
+export interface ReelCutView extends VideoWordsView, Omit<UploadedCut, "preview" | "final" | "mediaId" | "finalMediaId" | "music" | "local" | "cloudStale" | "clips" | "kind" | "slides" | "thumb" | "captions" | "slideText" | "slideFrame" | "pictureRender" | "lastPictureRender" | "pictureUploads" | "slidePrepares" | "lastSlidePrepare" | "postFrame"> {
   /** The cut's captions, or null when it has none. */
   captions: CaptionsView | null;
   /** video, carousel or image. */
@@ -468,6 +468,7 @@ export interface PendingUpload {
   caption: string;
   coverAt: number | null;
   music: StoredCutMusic | null;
+  words?: BurnedWords | null; // from_render only: the words in that video, null for none
   /** Absent for a video upload. A picture upload: `key` is the first slide's key and `sizeBytes` the total of the slides. */
   kind?: PictureKind;
   /** A picture upload's slides as declared at start, in order. */

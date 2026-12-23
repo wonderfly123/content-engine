@@ -16,6 +16,10 @@
  * `clips`: they are kept as settings (nothing is burned in), the reviewer sees them on Review and edit, and Accept
  * renders them in. Without `clips` the editor burns them into the video as before.
  *
+ * A video that already has the words in it records them as burned (lib/reels/burned-words.ts), so Accept renders only
+ * what the reviewer changes: a cloud render's own record (`fromRender.words`, which also fills whatever finish leaves
+ * out), or an uploaded file finished with `words_in_video`.
+ *
  * `bed` (optional, on start) declares the cut's sound bed: its music and voice-over without any shot's own sound, as
  * long as the video, sent to a second link next to the video. Finish checks it arrived whole and keeps it with the clip
  * list (`clips.bed`, one more media row so it counts against storage); a clip list with a shot that keeps its own sound
@@ -44,8 +48,11 @@ import { copyObject, headObject, presignPut } from "@/lib/storage/r2";
 import { postStates, type ReelCutRow, type Tx } from "./stores/cloud";
 import { isPictureKind, type CloudClip, type CutVersion, type PendingUpload, type UploadedCut } from "./stores/types";
 import { brandTextPalette } from "./brand-text-color";
+import { finishWords, type BurnedWords } from "./burned-words";
+import { captionStyleOf, type CutCaptions } from "./captions";
+import type { TextPalette } from "./text-style";
 import { checkUploadClips } from "./upload-clips";
-import { checkUploadCaptions, checkUploadHook, type UploadHookInput } from "./upload-text";
+import { checkUploadCaptions, checkUploadHook, uploadCaptionsStyleSchema, type UploadHookInput } from "./upload-text";
 import { DEFAULT_HOOK_PLACEMENT, clampHookSeconds } from "./hook-placement";
 
 const { mediaObjects, reelCuts } = schema;
@@ -82,7 +89,7 @@ export type StartUploadInput = z.input<typeof uploadSchema> & {
    * A finished cloud render of this brand's (lib/builder/job-state.ts finishedRender): its video, and its sound bed (declare
    * it as `bed`, audio/mp4, with the bed's size), are copied to this version's keys inside storage, so no file is uploaded.
    */
-  fromRender?: { videoKey: string; bedKey?: string | null };
+  fromRender?: { videoKey: string; bedKey?: string | null; words?: BurnedWords | null };
 };
 
 /** What finish_cut_upload may send besides the clip list. */
@@ -90,11 +97,17 @@ export interface FinishExtras {
   hook?: Partial<Record<keyof UploadHookInput, unknown>>;
   captions?: unknown;
   captionsStyle?: unknown;
+  /** The uploaded video already has exactly this hook and these captions in its picture. */
+  wordsInVideo?: boolean;
 }
 
 export const TEXT_NEEDS_CLIPS =
   "The opening text (hook) and captions are sent as settings only with clips, so the app can render them. Without clips, burn them into the video and leave them out " +
   "(an upload started with hook is finished with clips, or started again without it).";
+
+export const WORDS_NEED_CLIPS =
+  "words_in_video says the uploaded video already has the hook and captions in it, so it goes with clips and with hook or captions. Pass them, or leave words_in_video out.";
+export const RENDER_HAS_NO_WORDS = "That render has no opening text or captions in it, so leave words_in_video out.";
 
 export interface UploadStarted {
   cutRef: string;
@@ -195,6 +208,7 @@ export async function startUpload(access: BrandAccess, input: StartUploadInput):
       ...(d.hookOptions.length ? { hookOptions: d.hookOptions } : {}),
       ...(bed ? { bed } : {}),
       ...(hook ? { hook } : {}),
+      ...(from ? { words: from.words ?? null } : {}),
     };
     await tx.update(reelCuts).set({ pending, updatedAt: row.updatedAt }).where(eq(reelCuts.id, row.id));
     return { rowId: row.id, version: next, key: fileKey, bedKey: bed?.key ?? null };
@@ -224,6 +238,20 @@ function hookOptionsWith(options: string[], hook: string | undefined): { hookOpt
   return all.length ? { hookOptions: all } : {};
 }
 
+/**
+ * The cut's captions: the lines sent (checked), else the ones a cloud render was given. A style sent says only what it
+ * changes from that render's.
+ */
+function finishCaptions(extras: FinishExtras, source: CutCaptions | null, list: CloudClip[], palette: TextPalette): CutCaptions | null {
+  const sent = extras.captionsStyle;
+  const style = source && (sent === undefined || sent === null || (typeof sent === "object" && !Array.isArray(sent))) ? { ...source.style, ...sent } : sent;
+  if (extras.captions !== undefined && extras.captions !== null) return checkUploadCaptions(extras.captions, style, list, palette);
+  if (!source) return null;
+  const parsed = uploadCaptionsStyleSchema.safeParse(style);
+  if (!parsed.success) throw refuse(parsed.error.issues[0]?.message ?? "captions_style is not valid.");
+  return { ...source, style: captionStyleOf({ ...source.style, ...parsed.data }, palette) };
+}
+
 export const notFound = () => new AccessError(404, "No uploaded cut with that cut_ref belongs to this brand. Use the cut_ref start_cut_upload returned, with the same brand.");
 
 /**
@@ -242,11 +270,20 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
   }
   if (pending.kind) throw refuse("That upload is a carousel or picture post. Finish it with finish_carousel_upload.");
   if (Date.now() - Date.parse(pending.startedAt) > FINISH_WITHIN_MS) throw refuse("That upload was started more than a day ago. Start a new one with start_cut_upload.");
-  const hook = checkUploadHook(extras.hook ?? {}) ?? pending.hook ?? null;
+  const given = checkUploadHook(extras.hook ?? {}) ?? pending.hook ?? null;
   const hasCaptions = extras.captions !== undefined && extras.captions !== null;
-  if (!clips && (hook || hasCaptions || (extras.captionsStyle !== undefined && extras.captionsStyle !== null))) throw refuse(TEXT_NEEDS_CLIPS);
+  const hasStyle = extras.captionsStyle !== undefined && extras.captionsStyle !== null;
+  const render = pending.words ?? null;
+  // A render's words are recorded already; the flag only speaks for a file the person uploaded.
+  const inVideo = extras.wordsInVideo === true && !render;
+  if (extras.wordsInVideo === true && pending.words === null) throw refuse(RENDER_HAS_NO_WORDS);
+  if (inVideo && (!clips || (!given && !hasCaptions))) throw refuse(WORDS_NEED_CLIPS);
+  if (!clips && (given || hasCaptions || hasStyle)) throw refuse(TEXT_NEEDS_CLIPS);
   const list: CloudClip[] | null = clips === undefined || clips === null ? null : await checkUploadClips(access, clips, pending.seconds, Boolean(pending.bed));
-  const captions = list && hasCaptions ? checkUploadCaptions(extras.captions, extras.captionsStyle, list, await brandTextPalette(access.brandId)) : null;
+  const palette = await brandTextPalette(access.brandId);
+  const captions = list ? finishCaptions(extras, render?.source ?? null, list, palette) : null;
+  const words = finishWords({ given, render, inVideo, captions, list, seconds: pending.seconds, palette });
+  const hook = words.hook;
 
   const head = await withStorage(() => headObject(pending.key));
   const again = "Upload it with the curl command from start_cut_upload (the link lasts an hour; start again if it ran out), then call finish_cut_upload again.";
@@ -313,9 +350,9 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
       stage: "cut_review",
       preview: pending.key,
       final: pending.key,
-      // A suggested opening text is the reviewer's starting choice; nothing is burned in.
+      // The opening text is the reviewer's starting choice; `hookBurned` is only what is in the video already.
       hook: hook?.value ?? "",
-      hookBurned: "",
+      hookBurned: words.text?.value ?? "",
       ...(hook ? {
         hookSeconds: clampHookSeconds(hook.seconds ?? DEFAULT_HOOK_PLACEMENT.seconds, pending.seconds),
         ...(hook.pos ? { hookPos: hook.pos } : {}),
@@ -328,7 +365,7 @@ export async function finishUpload(access: BrandAccess, cutRef: string, clips?: 
       mediaId: media.id,
       music: pending.music,
       ...(hookOptionsWith(pending.hookOptions ?? [], hook?.value)),
-      ...(list ? { clips: { list, ...(bed ? { bed } : {}) } } : {}),
+      ...(list ? { clips: { list, ...(bed ? { bed } : {}), ...(words.text ? { burned: words.text } : {}), ...(words.captions ? { burnedCaptions: words.captions } : {}) } } : {}),
       ...(captions ? { captions } : {}),
       updatedAt: now.toISOString(),
     };

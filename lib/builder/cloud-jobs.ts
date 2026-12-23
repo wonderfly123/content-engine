@@ -18,12 +18,11 @@ import { z } from "zod";
 import { clipAssets } from "@/lib/reels/cloud-assets";
 import { brandTextPalette } from "@/lib/reels/brand-text-color";
 import { resolveCaptions, shotsOfClips } from "@/lib/reels/captions";
-import { cutText, toClip } from "@/lib/reels/cloud-clips";
-import { clampHookPos, clampHookSeconds, DEFAULT_HOOK_PLACEMENT } from "@/lib/reels/hook-placement";
+import { hookText, storedWords } from "@/lib/reels/burned-words";
+import { toClip } from "@/lib/reels/cloud-clips";
 import { jobCaptions, jobText } from "@/lib/reels/render-job";
 import { checkUploadCaptions, checkUploadHook, type UploadHookInput } from "@/lib/reels/upload-text";
 import { checkClipList } from "@/lib/reels/upload-clips";
-import { hookStyleOf, type TextPalette } from "@/lib/reels/text-style";
 import { storageRoom } from "@/lib/limits/storage";
 import { postRenderJob, type RenderJob, type RenderJobClip, type TranscribeJob } from "@/lib/media/render-worker";
 import { BUILDER_AUDIO_TYPES, buildBuilderAudioKey, builderAudioKeyCandidates, type BuilderAudioType } from "@/lib/storage/keys";
@@ -137,16 +136,6 @@ function checkMusic(music: PreviewMusic | undefined): void {
   }
 }
 
-/** The opening text for the job: placement and look as the app burns it in on Accept, in the brand's palette. */
-function previewText(hook: NonNullable<ReturnType<typeof checkUploadHook>>, total: number, palette: TextPalette) {
-  const placement = {
-    seconds: clampHookSeconds(hook.seconds ?? DEFAULT_HOOK_PLACEMENT.seconds, total),
-    ...clampHookPos(hook.pos?.x ?? DEFAULT_HOOK_PLACEMENT.x, hook.pos?.y ?? DEFAULT_HOOK_PLACEMENT.y),
-  };
-  const style = hookStyleOf({ hookSize: hook.size, hookColor: hook.color, hookWidth: hook.width }, palette);
-  return jobText(cutText(hook.value, placement, style));
-}
-
 /**
  * The Epidemic Sound track as a file in this brand's builder audio area, keyed by its recording id (so the same track is
  * copied once per brand). The one-use download link is fetched here and the bytes go to R2, because the render service
@@ -203,7 +192,10 @@ export async function startPreviewRender(scope: BuilderScope, input: PreviewInpu
   const hook = checkUploadHook(input.hook ?? {});
   const hasCaptions = input.captions !== undefined && input.captions !== null;
   if (!hasCaptions && input.captionsStyle !== undefined && input.captionsStyle !== null) throw refuse("captions_style goes with captions. Pass captions too, or leave it out.");
-  const captions = hasCaptions ? resolveCaptions(checkUploadCaptions(input.captions, input.captionsStyle, list, palette), shotsOfClips(clips), palette) : null;
+  const source = hasCaptions ? checkUploadCaptions(input.captions, input.captionsStyle, list, palette) : null;
+  const captions = resolveCaptions(source, shotsOfClips(clips), palette);
+  // The opening text as the app burns it in on Accept, in the brand's palette.
+  const text = hook ? hookText(hook, total, palette) : null;
 
   checkMusic(input.music);
   if (input.coverAt !== undefined && !(input.coverAt >= 0 && input.coverAt < total)) throw refuse(`cover_at is 0 to ${Number(total.toFixed(2))} seconds, inside the cut.`);
@@ -256,15 +248,19 @@ export async function startPreviewRender(scope: BuilderScope, input: PreviewInpu
     audio: musicUrl ? { url: musicUrl, ...(input.music?.start ? { in: input.music.start } : {}), ...(input.music?.gainDb !== undefined ? { gainDb: input.music.gainDb } : {}), ...(input.music?.fadeOut ? { fadeOut: input.music.fadeOut } : {}) } : null,
     output: { url: presignPut(jobKey(scope, jobId, "video.mp4"), BUILDER_LINK_SECONDS), contentType: "video/mp4" },
     bedOutput: { url: presignPut(jobKey(scope, jobId, "bed.m4a"), BUILDER_LINK_SECONDS), contentType: "audio/mp4" },
-    ...(hook ? { text: previewText(hook, total, palette) } : {}),
+    ...(text ? { text: jobText(text) } : {}),
     ...(voiceKey ? { voice: { url: presignGet(voiceKey, BUILDER_LINK_SECONDS) } } : {}),
     ...(captions ? { captions: jobCaptions(captions) } : {}),
     ...(sheets.length ? { report: { sheets: sheets.map((s) => ({ url: presignPut(jobKey(scope, jobId, sheetFile(s.index)), BUILDER_LINK_SECONDS), times: s.times, columns: s.columns })) } } : {}),
   };
 
-  // What each sheet shows, kept next to the files so get_cloud_job can say it later (best effort: the render does not need it).
+  // What each sheet shows and the words burned into the video, kept next to the files for get_cloud_job and
+  // start_cut_upload. Best effort without words; with words the render is not sent unless they are kept.
   const described = sheets.map((s) => ({ sheet: s.index, description: s.description }));
-  await putObjectText(jobKey(scope, jobId, "meta.json"), JSON.stringify({ seconds: total, sheets: described, hookBurned: Boolean(hook), captionsBurned: Boolean(captions) }), "application/json").catch(() => undefined);
+  const words = text || source ? { words: storedWords({ text, captions, source }) } : {};
+  await putObjectText(jobKey(scope, jobId, "meta.json"), JSON.stringify({ seconds: total, sheets: described, hookBurned: Boolean(text), captionsBurned: Boolean(captions), ...words }), "application/json").catch(() => {
+    if (text || captions) throw refuse("File storage did not keep the record of the words in this render. Try again in a moment.");
+  });
 
   const sent = await postRenderJob(target, job);
   if (!sent.ok) throw refuse(sent.error);

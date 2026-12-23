@@ -70,7 +70,8 @@ export const renderPreviewTool = defineTool({
     "Poll get_cloud_job with the render_id about every 15 seconds. When done it gives download links for the video, the sound bed (music and voice-over without any clip's own sound), and a report: " +
     "black and frozen stretches, loudness, and contact sheets. The sheets are described in this answer too: one sheet per 5 shots (a row per shot, frames at 10, 30, 50, 70, 90 % of the shot) and one `moments` sheet " +
     "(1.0, 2.5 and 4.0 s, the cover frame, the middle of each caption). Look at them before showing anyone the cut. " +
-    "Then either send it for review with start_cut_upload (from_render: render_id, no upload needed) or change it and render again. Results are kept for 24 hours.",
+    "Then either send it for review with start_cut_upload (from_render: render_id, no upload needed) or change it and render again. Render with the opening text and captions in: there is no need for a clean copy. " +
+    "The app records what this render burned in, and Accept renders again only if the reviewer changes something. Results are kept for 24 hours.",
   feature: "reels",
   mode: "write",
   minRole: "editor",

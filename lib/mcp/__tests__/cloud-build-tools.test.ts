@@ -179,9 +179,9 @@ describe("start_cut_upload from_render", () => {
     expect(ready.cut.clips?.bed?.key).toBe(bedDst);
   });
 
-  it("refuses a render that has its opening text or captions burned in, and copies nothing", async () => {
+  it("refuses a render with words burned in that it has no record of, and copies nothing", async () => {
     r2.getObjectText.mockImplementation(async () => JSON.stringify({ seconds: 6, sheets: [], hookBurned: true, captionsBurned: false }));
-    await expect(startCutUpload.handler({ title: "Beach", mode: "music", from_render: RENDER } as never, ctxOf(a))).rejects.toThrow(/uploaded clean so Accept can render the text/);
+    await expect(startCutUpload.handler({ title: "Beach", mode: "music", from_render: RENDER } as never, ctxOf(a))).rejects.toThrow(/no record of the exact words/);
     expect(r2.copyObject).not.toHaveBeenCalled();
     r2.getObjectText.mockImplementation(async () => null);
   });
