@@ -77,7 +77,7 @@ struct ScheduledPanel: View {
                 }
             }
             CutSections(
-                cut: cut, api: api, choices: $choices, editable: sections, shownPlace: cut.destination, shownTime: time,
+                cut: cut, api: api, brandID: brand.id, choices: $choices, editable: sections, shownPlace: cut.destination, shownTime: time,
                 noPeople: "None", coverSaves: false, typing: $typing, video: video, busy: saving || busy
             )
             .disabled(saving)

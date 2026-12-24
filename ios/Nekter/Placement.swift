@@ -45,6 +45,11 @@ enum Where: CaseIterable {
 }
 
 extension ReelCut {
+    /// Said instead of the caption before Final review, where there can be none.
+    var noCaption: String? {
+        (isPicture ? isPictureStory : chosenPlace == .story) ? "A Story has no caption." : nil
+    }
+
     /// From the plan if there is one, else the saved choices, else a trial Reel.
     var startingPlacement: (place: Where, autoGraduate: Bool) {
         if let mode = plan?.mode.flatMap(ReelMode.init(rawValue:)) {

@@ -43,6 +43,8 @@ struct HomeView: View {
         TabView(selection: $tab) {
             ReviewView(store: store, model: reviews, visible: tab == .review)
                 .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
+                // What waits in Review and in Final review.
+                .badge(reviews.cuts.listed(on: .cuts).count + reviews.cuts.listed(on: .final).count)
                 .tag(Tab.review)
             CalendarScreen(store: store, reviews: reviews, visible: tab == .calendar)
                 .tabItem { Label("Calendar", systemImage: "calendar") }
@@ -55,6 +57,10 @@ struct HomeView: View {
         }
         .tint(.orange)
         .task { await store.load(api) }
+        // So the badge is the picked brand's even when the pick was made away from Review.
+        .task(id: store.brand(brandID)?.slug) {
+            if let slug = store.brand(brandID)?.slug { await reviews.load(api, slug: slug) }
+        }
         .onChange(of: hasChats) { if !hasChats && tab == .chats { tab = .review } }
     }
 }

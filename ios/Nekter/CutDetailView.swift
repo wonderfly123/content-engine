@@ -18,6 +18,7 @@ struct CutDetailView: View {
     @State private var screenHeight: CGFloat = 800
     /// Kept here without being watched, so the video's clock does not redraw the whole screen.
     @StateObject private var video = VideoHolder()
+    @StateObject private var actions = CutMenuActions()
 
     private var cut: ReelCut? {
         model.cuts.first { cut in
@@ -37,8 +38,12 @@ struct CutDetailView: View {
                         Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.subheadline).foregroundStyle(.secondary)
                         StageTag(cut: cut).padding(.top, 6)
                     }
+                    CutActionStatus(actions: actions)
+                    if let id = postedID(cut) { PostedNumbers(postID: id, api: api) }
                     if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7, player: video.player) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
+                        // A trim belongs to Review and edit; the next stage plays its video whole.
+                        .onChange(of: cut.stage) { video.player.keep = [] }
                 }
                 .padding(16)
             }
@@ -51,13 +56,21 @@ struct CutDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .modifier(CutMenu(cut: cut, brand: brand, api: api, actions: actions, done: done))
         // The cut left this list (approved or sent back somewhere else): the screen closes, as on the website.
         .onChange(of: cut == nil) { if cut == nil { close() } }
     }
 
+    /// The post whose numbers to show: a cut that has gone out. A Story has none on the website.
+    private func postedID(_ cut: ReelCut) -> String? {
+        guard cut.stage == "posted" || post?.status == "published" else { return nil }
+        guard cut.destination != .story, !cut.isPictureStory else { return nil }
+        return post?.id ?? cut.postId
+    }
+
     @ViewBuilder private func panel(_ cut: ReelCut) -> some View {
         if cut.sentBack || cut.stage == "editing" {
-            SentBackPanel(cut: cut, api: api, video: video.player)
+            SentBackPanel(cut: cut)
         } else if cut.inFirstReview {
             FirstReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, lost: { model.saveError = $0 })
         } else if cut.stage == "final_review" {
