@@ -12,6 +12,14 @@ export interface SettingsTabContext {
   organizationAdmin: boolean;
 }
 
+/**
+ * Whether the page was rendered for a brand other than the switcher's. The switcher's choice lives in the
+ * browser (null until it is known), so the server can pick a different brand, or still show the previous one.
+ */
+export function showsAnotherBrand(activeBrandId: string | null | undefined, renderedBrandId: string | null): boolean {
+  return Boolean(activeBrandId) && activeBrandId !== renderedBrandId;
+}
+
 /** Old links to tabs that were folded into the former Integrations tab. */
 const OLD_INTEGRATIONS = ["integrations", "app", "connections", "channels"];
 

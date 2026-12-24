@@ -22,7 +22,7 @@ import { PhoneCard } from "@/components/settings/phone-card";
 import { phoneForCaller } from "@/lib/conversations/phones";
 import { Suspense } from "react";
 import { AppColorsCard } from "./app-colors/app-colors-card";
-import { SettingsBrandSync } from "./brand-sync";
+import { SettingsBrandContent, SettingsBrandSync } from "./brand-sync";
 import { EditorStyle } from "./editor-style/editor-style";
 import { MusicLibrary } from "./music/music-library";
 import { ChatsSettings } from "./chats/chats-settings";
@@ -161,7 +161,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </TabsContent>
 
         {activeBrand && (
-          <>
+          <SettingsBrandContent key={activeBrand.id} renderedBrandId={activeBrand.id}>
             <TabsContent value="persona" className="space-y-4 pt-4">
               <Step3ReviewProfile brand={activeBrand} />
               {brandAdmin && <AppColorsCard key={activeBrand.id} brandId={activeBrand.id} brandName={activeBrand.name} />}
@@ -208,7 +208,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
                 </CardContent>
               </Card>
             </TabsContent>
-          </>
+          </SettingsBrandContent>
         )}
 
         <TabsContent value="ai-keys" className="space-y-4 pt-4">
