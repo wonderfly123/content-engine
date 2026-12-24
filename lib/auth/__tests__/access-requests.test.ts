@@ -201,23 +201,23 @@ describe("newcomers who are turned away", () => {
 
 describe("the request form", () => {
   const post = async (body: unknown) => {
-    // A handle is required, so one is sent unless the test says otherwise (`instagram: undefined` leaves it out).
-    const sent = body && { instagram: "brand", ...(body as object) };
+    // The names and a handle are required, so they are sent unless the test says otherwise (`undefined` leaves one out).
+    const sent = body && { firstName: "Hi", lastName: "There", instagram: "brand", ...(body as object) };
     const res = await callRoute("app/auth/request-access/route.ts", "POST", { body: sent });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   it("stores a new email, lowercased", async () => {
-    expect(await post({ name: "Hi", email: " Hello@Example.test ", website: "" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await post({ email: " Hello@Example.test ", website: "" })).toEqual({ status: 200, body: { ok: true } });
     expect(await rows()).toMatchObject([{ email: "hello@example.test", source: "form", status: "new", requestCount: 1 }]);
   });
   it("bumps the count for the same email", async () => {
-    await post({ name: "Hi", email: "hello@example.test" });
-    await post({ name: "Hi", email: "HELLO@example.test" });
+    await post({ email: "hello@example.test" });
+    await post({ email: "HELLO@example.test" });
     expect(await rows()).toMatchObject([{ requestCount: 2 }]);
   });
   it("answers 400 to a missing or blank handle", async () => {
     for (const instagram of [undefined, null, "", "   "]) {
-      expect(await post({ name: "Hi", email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "Enter your Instagram handle.", field: "instagram" } });
+      expect(await post({ email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "Enter your Instagram handle.", field: "instagram" } });
     }
     expect(await rows()).toHaveLength(0);
   });
@@ -227,47 +227,61 @@ describe("the request form", () => {
   });
   it("answers the same for an email that has an account, and stores nothing", async () => {
     person({ email: "has@example.test", meta: { ce_status: "active" } });
-    expect(await post({ name: "Has", email: "has@example.test" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await post({ email: "has@example.test" })).toEqual({ status: 200, body: { ok: true } });
     expect(await rows()).toHaveLength(0);
   });
   it("answers 400 to an invalid email", async () => {
-    expect(await post({ name: "Hi", email: "nope" })).toEqual({ status: 400, body: { error: "Enter a valid email address.", field: "email" } });
+    expect(await post({ email: "nope" })).toEqual({ status: 400, body: { error: "Enter a valid email address.", field: "email" } });
     expect((await post(null)).status).toBe(400);
     expect(await rows()).toHaveLength(0);
   });
   it("stores nothing more after too many form rows in an hour", async () => {
     await db.insert(schema.accessRequests).values(Array.from({ length: MAX_FORM_ROWS_PER_HOUR + 1 }, (_, i) => ({ email: `p${i}@example.test`, source: "form" as const })));
-    expect(await post({ name: "Late", email: "late@example.test" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await post({ email: "late@example.test" })).toEqual({ status: 200, body: { ok: true } });
     expect(await rows()).toHaveLength(MAX_FORM_ROWS_PER_HOUR + 1);
   });
-  it("requires a name of up to 80 characters", async () => {
-    for (const name of [undefined, "", "   ", "x".repeat(81)]) expect((await post({ name, email: "a@example.test" })).status).toBe(400);
+  it.each([
+    ["firstName", "first name"],
+    ["lastName", "last name"],
+  ])("requires %s of up to 40 characters", async (field, label) => {
+    for (const value of [undefined, "", "   "]) {
+      expect(await post({ email: "a@example.test", [field]: value })).toEqual({ status: 400, body: { error: `Enter your ${label}.`, field } });
+    }
+    expect(await post({ email: "a@example.test", [field]: "x".repeat(41) })).toMatchObject({ status: 400, body: { field } });
+    expect(await rows()).toHaveLength(0);
+  });
+  it("stores the first and last name together", async () => {
+    await post({ firstName: "  Ada ", lastName: " Lovelace  ", email: "a@example.test" });
+    expect(await rows()).toMatchObject([{ name: "Ada Lovelace" }]);
+  });
+  it("answers 400 to a body with only the old name field", async () => {
+    expect(await post({ name: "Ada Lovelace", firstName: undefined, lastName: undefined, email: "a@example.test" })).toEqual({ status: 400, body: { error: "Enter your first name.", field: "firstName" } });
     expect(await rows()).toHaveLength(0);
   });
   it.each(["@Brand", "brand", " https://www.instagram.com/Brand/?igsh=abc ", "instagram.com/brand"])("stores the handle from %s", async (instagram) => {
-    await post({ name: "Hi", email: "a@example.test", instagram });
+    await post({ email: "a@example.test", instagram });
     expect(await rows()).toMatchObject([{ instagram: "brand" }]);
   });
   it("answers 400 to something that is not a handle", async () => {
     for (const instagram of ["two words", "@", "https://instagram.com/", "x".repeat(31), "https://example.com/brand"]) {
-      expect(await post({ name: "Hi", email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "That doesn't look like an Instagram handle.", field: "instagram" } });
+      expect(await post({ email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "That doesn't look like an Instagram handle.", field: "instagram" } });
     }
     expect(await rows()).toHaveLength(0);
   });
   it("saves the reason trimmed, up to 500 characters", async () => {
-    await post({ name: "Hi", email: "a@example.test", reason: `  ${"y".repeat(500)}  ` });
+    await post({ email: "a@example.test", reason: `  ${"y".repeat(500)}  ` });
     expect((await rows())[0].reason).toBe("y".repeat(500));
-    expect((await post({ name: "Hi", email: "b@example.test", reason: "y".repeat(501) })).status).toBe(400);
+    expect((await post({ email: "b@example.test", reason: "y".repeat(501) })).status).toBe(400);
     expect(await rows()).toHaveLength(1);
   });
   it("replaces details with new ones and never wipes them with blanks", async () => {
-    await post({ name: "First", email: "a@example.test", instagram: "one", reason: "Reels" });
-    await post({ name: "Second", email: "a@example.test", instagram: "one", reason: "   " });
-    expect(await rows()).toMatchObject([{ name: "Second", instagram: "one", reason: "Reels" }]);
-    await post({ name: "Second", email: "a@example.test", instagram: "two", reason: "Stories" });
+    await post({ firstName: "First", email: "a@example.test", instagram: "one", reason: "Reels" });
+    await post({ firstName: "Second", email: "a@example.test", instagram: "one", reason: "   " });
+    expect(await rows()).toMatchObject([{ name: "Second There", instagram: "one", reason: "Reels" }]);
+    await post({ firstName: "Second", email: "a@example.test", instagram: "two", reason: "Stories" });
     expect(await rows()).toMatchObject([{ instagram: "two", reason: "Stories", requestCount: 3 }]);
     await upsertRequest({ email: "a@example.test", name: "From Google", source: "google" });
-    expect(await rows()).toMatchObject([{ name: "Second", instagram: "two", reason: "Stories", source: "form" }]);
+    expect(await rows()).toMatchObject([{ name: "Second There", instagram: "two", reason: "Stories", source: "form" }]);
   });
 });
 
