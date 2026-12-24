@@ -6,6 +6,8 @@ struct VoiceOverSection: View {
     let api: API
     @ObservedObject var voice: VoiceTake
     let video: LoopPlayer
+    /// The parts a saved trim keeps.
+    let keep: [KeptRange]
     let disabled: Bool
 
     @State private var script: String
@@ -22,11 +24,12 @@ struct VoiceOverSection: View {
     /// The most the server takes.
     private static let longest = 2000
 
-    init(cut: ReelCut, api: API, voice: VoiceTake, video: LoopPlayer, disabled: Bool) {
+    init(cut: ReelCut, api: API, voice: VoiceTake, video: LoopPlayer, keep: [KeptRange], disabled: Bool) {
         self.cut = cut
         self.api = api
         self.voice = voice
         self.video = video
+        self.keep = keep
         self.disabled = disabled
         let written = cut.voiceScript ?? ""
         let kept = cut.local == true
@@ -74,7 +77,7 @@ struct VoiceOverSection: View {
         .onChange(of: typing) { if !typing { save() } }
         .onDisappear { save() }
         .fullScreenCover(item: $recorder) { start in
-            VoiceRecorderScreen(start: start, script: script.trimmingCharacters(in: .whitespacesAndNewlines), keep: cut.edits?.keep ?? [], voice: voice, video: video)
+            VoiceRecorderScreen(start: start, script: script.trimmingCharacters(in: .whitespacesAndNewlines), keep: keep, voice: voice, video: video)
         }
     }
 
