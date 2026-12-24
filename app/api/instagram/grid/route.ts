@@ -12,6 +12,8 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { guard, requireBrand } from "@/lib/auth/workspace";
 import { fetchInstagramProfile, listInstagramMedia } from "@/lib/publishing/meta-graph";
+import { stillOf } from "@/lib/analytics/post-media";
+import { resolveStorageUrl } from "@/lib/storage/r2";
 import { LIVE_TILE_CAP, showsOnGrid, toIgProfile, type IgProfile, type LiveTile } from "@/lib/instagram/grid";
 
 export const runtime = "nodejs";
@@ -104,12 +106,18 @@ export const GET = guard(async (req: NextRequest) => {
     .limit(100);
   if (pending.length > 0) {
     const rows = await db
-      .select({ draftId: schema.draftAssets.draftId, thumb: schema.assets.thumbnailUrl })
+      .select({ draftId: schema.draftAssets.draftId, role: schema.draftAssets.role, kind: schema.assets.kind, storageUrl: schema.assets.storageUrl, thumbnailUrl: schema.assets.thumbnailUrl })
       .from(schema.draftAssets)
       .innerJoin(schema.assets, eq(schema.assets.id, schema.draftAssets.assetId))
       .where(inArray(schema.draftAssets.draftId, pending.map((p) => p.draftId)))
       .orderBy(asc(schema.draftAssets.slotIndex));
-    for (const r of rows) if (r.thumb && !draftThumbs[r.draftId]) draftThumbs[r.draftId] = r.thumb;
+    // The cover picture when the draft has one, else the first attached picture; private r2:// links are swapped for short-lived ones a browser can open.
+    const byDraft = new Map<string, typeof rows>();
+    for (const r of rows) byDraft.set(r.draftId, [...(byDraft.get(r.draftId) ?? []), r]);
+    for (const [draftId, list] of byDraft) {
+      const still = stillOf(list.find((r) => r.role === "cover")) ?? list.map((r) => stillOf(r)).find(Boolean);
+      if (still) draftThumbs[draftId] = resolveStorageUrl(still);
+    }
   }
 
   return NextResponse.json(

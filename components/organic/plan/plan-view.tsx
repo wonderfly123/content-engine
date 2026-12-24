@@ -61,7 +61,8 @@ export function PlanView() {
   const tray = useMemo(() => unplannedCuts(cuts), [cuts]);
   const scheduledItems = useMemo(() => toScheduledItems(postsQ.data ?? [], cuts), [postsQ.data, cuts]);
   // Only today's and later scheduled posts go on the timeline: an old failed one would stretch it back and push today off screen.
-  const lanes = useMemo(() => planEntryLanes(planned, scheduledItems.filter((i) => localDayOf(i.post.scheduledFor) >= today)), [planned, scheduledItems, today]);
+  const upcoming = useMemo(() => scheduledItems.filter((i) => localDayOf(i.post.scheduledFor) >= today), [scheduledItems, today]);
+  const lanes = useMemo(() => planEntryLanes(planned, upcoming), [planned, upcoming]);
   const days = useMemo(() => spanDays([...lanes.keys()], today, { after: ROOM_AFTER, emptyDays: EMPTY_DAYS }), [lanes, today]);
   const problems = useMemo(() => {
     const now = new Date();
@@ -123,10 +124,16 @@ export function PlanView() {
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {canEdit && <ClaudePlanPrompt brandName={brand?.name ?? "this brand"} />}
-          {planned.length + tray.length > 0 && (
+          {planned.length + tray.length + upcoming.length > 0 && (
             <p className="text-sm text-muted-foreground">
-              <span className="font-medium tabular-nums text-foreground">{planned.length}</span> of{" "}
-              <span className="tabular-nums">{planned.length + tray.length}</span> in Final review planned
+              {planned.length + tray.length > 0 && (
+                <>
+                  <span className="font-medium tabular-nums text-foreground">{planned.length}</span> of{" "}
+                  <span className="tabular-nums">{planned.length + tray.length}</span> in Final review planned
+                </>
+              )}
+              {planned.length + tray.length > 0 && upcoming.length > 0 && <span aria-hidden="true"> · </span>}
+              {upcoming.length > 0 && <><span className="font-medium tabular-nums text-foreground">{upcoming.length}</span> scheduled</>}
             </p>
           )}
           {canApprove && planned.length > 0 && <ScheduleAll cuts={planned} />}
