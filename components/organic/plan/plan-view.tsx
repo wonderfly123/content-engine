@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -9,10 +9,12 @@ import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { plannedItems, toScheduledItems } from "@/lib/instagram/grid";
+import { CutDrawer } from "@/components/organic/cut-drawer";
 import { ScheduledPanel, type PanelPost } from "@/components/organic/scheduled-panel";
 import { cutsByPost, localDayOf } from "@/lib/calendar/post-view";
 import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey } from "@/lib/instagram/grid-client";
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
+import { canOpen } from "@/lib/reels/review-lists";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
 import {
   dropPlan, laneWeeks, localDay, plannedCuts, planProblems, spanDays, unplannedCuts, type Lane, type PlanProblem,
@@ -101,6 +103,12 @@ export function PlanView() {
   };
 
   const plannedGrid = useMemo(() => plannedItems(cuts, planInstant), [cuts]);
+  // A cut opened from the strip, in the drawer. It closes by itself when the cut leaves Final review (deleted, scheduled).
+  const [drawerRef, setDrawerRef] = useState<string | null>(null);
+  const drawerCut = cuts.find((c) => c.ref === drawerRef && c.stage === "final_review" && canOpen(c)) ?? null;
+  useEffect(() => {
+    if (drawerRef && cutsQ.data && !drawerCut) setDrawerRef(null);
+  }, [drawerRef, cutsQ.data, drawerCut]);
   const isLoading = (!brandsLoaded || Boolean(brand?.slug)) && cutsQ.isPending;
 
   return (
@@ -136,7 +144,7 @@ export function PlanView() {
                 : `There are no cuts in Final review for ${brand?.name ?? "this brand"} yet.${scheduledItems.length > 0 ? " Posts already scheduled are on the timeline." : ""}`}
             </p>
           )}
-          <PlanTray cuts={tray} planned={planned} canEdit={canEdit} onAdd={(c) => addToPlan(c, planned)} onRemove={removeFromPlan} />
+          <PlanTray cuts={tray} planned={planned} canEdit={canEdit} onOpen={setDrawerRef} onAdd={(c) => addToPlan(c, planned)} onRemove={removeFromPlan} />
           <PlanTimeline
             days={days}
             weeks={laneWeeks(days, lanes)}
@@ -196,6 +204,7 @@ export function PlanView() {
           </div>
         </>
       )}
+      <CutDrawer cut={drawerCut} onClose={() => setDrawerRef(null)} onDone={refreshPosts} />
     </div>
   );
 }
