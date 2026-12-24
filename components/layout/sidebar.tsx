@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FolderOpen,
   LayoutDashboard,
+  Lightbulb,
   Megaphone,
   Share2,
   TrendingUp,
@@ -29,6 +30,7 @@ const mainLinks = [
   { href: "/paid", icon: Megaphone, label: "Paid" },
   { href: "/calendar", icon: Calendar, label: "Calendar" },
   { href: "/assets", icon: FolderOpen, label: "Assets" },
+  { href: "/inspiration", icon: Lightbulb, label: "Inspiration" },
 ];
 
 const analyticsLinks = [

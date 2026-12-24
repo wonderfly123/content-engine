@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calendar, FolderOpen, LayoutDashboard, Megaphone, MoreHorizontal, Share2, TrendingUp, type LucideIcon } from "lucide-react";
+import { Calendar, FolderOpen, LayoutDashboard, Lightbulb, Megaphone, MoreHorizontal, Share2, TrendingUp, type LucideIcon } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { BrandSwitcher } from "./brand-switcher";
@@ -11,7 +11,7 @@ import { UserMenu, useCurrentUser } from "./user-menu";
 
 interface Tab { href: string; icon: LucideIcon; label: string }
 
-// The same icons as the desktop sidebar. Paid and Organic analytics live behind More.
+// The same icons as the desktop sidebar. Inspiration, Paid and Organic analytics live behind More.
 const tabs: Tab[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/organic", icon: Share2, label: "Organic" },
@@ -19,6 +19,7 @@ const tabs: Tab[] = [
   { href: "/assets", icon: FolderOpen, label: "Assets" },
 ];
 const moreLinks: Tab[] = [
+  { href: "/inspiration", icon: Lightbulb, label: "Inspiration" },
   { href: "/paid", icon: Megaphone, label: "Paid" },
   { href: "/analytics", icon: TrendingUp, label: "Organic analytics" },
 ];
@@ -78,7 +79,7 @@ export function MobileNav() {
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent side="bottom" className="gap-3 rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden">
           <SheetTitle>More</SheetTitle>
-          <SheetDescription className="sr-only">Paid, organic analytics, switch brand and your account.</SheetDescription>
+          <SheetDescription className="sr-only">Inspiration, paid, organic analytics, switch brand and your account.</SheetDescription>
           <div className="flex flex-col gap-1">
             {moreLinks.map(({ href, icon: Icon, label }) => (
               <Link key={href} href={href} className={cn("flex items-center gap-3 rounded-md px-3 py-2.5 text-sm", isActive(pathname, href) ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-accent")}>

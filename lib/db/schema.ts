@@ -88,6 +88,8 @@ export * from "./schema-usage";
 export * from "./schema-support";
 // Library originals replaced by a smaller copy, kept until removed on purpose (lib/library-replace).
 export * from "./schema-replace";
+// Outside Instagram creators and their reels (lib/inspiration).
+export * from "./schema-inspiration";
 
 const ts = () => timestamp({ withTimezone: true }).defaultNow().notNull();
 const tsNullable = () => timestamp({ withTimezone: true });
@@ -295,21 +297,6 @@ export const icps = pgTable("icps", {
 
 // Not used by the app at present; kept for a possible return of research.
 export const competitors = pgTable("competitors", {
-  id: uuid().primaryKey().defaultRandom(),
-  brandId: uuid("brand_id")
-    .notNull()
-    .references(() => brands.id, { onDelete: "cascade" }),
-  handle: text().notNull(),
-  platform: competitorPlatformEnum().notNull(),
-  url: text(),
-  notes: text(),
-  pullWindowDays: integer("pull_window_days").notNull().default(30),
-  lastScrapedAt: tsNullable(),
-  createdAt: ts(),
-});
-
-// Not used by the app at present; kept for a possible return of research.
-export const inspirationAccounts = pgTable("inspiration_accounts", {
   id: uuid().primaryKey().defaultRandom(),
   brandId: uuid("brand_id")
     .notNull()
