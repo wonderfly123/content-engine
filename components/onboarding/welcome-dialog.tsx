@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCurrentUser } from "@/components/layout/user-menu";
+import { useWelcomeStore } from "@/lib/stores/welcome-store";
 import { createClient } from "@/lib/supabase/browser";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { shouldShowWelcome, welcomeKey, WELCOME_SEEN_FIELD } from "@/lib/onboarding/welcome";
@@ -18,8 +19,12 @@ export function WelcomeDialog() {
   // Set once the dialog has been decided for this visit, so a storage-blocked browser sees it once at most.
   const decided = useRef(false);
   const userId = user?.userId ?? null;
+  // Other first-visit pop-ups wait until this one has been decided and closed.
+  const setSettled = useWelcomeStore((s) => s.setSettled);
 
   useEffect(() => {
+    // Without sign-in there is nobody to welcome.
+    if (!supabaseEnv()) setSettled(true);
     if (decided.current || !userId) return;
     let cancelled = false;
     let seen: string | null = null;
@@ -28,7 +33,10 @@ export function WelcomeDialog() {
     } catch {
       // Storage blocked: the account's own flag below still applies.
     }
-    if (!shouldShowWelcome(pathname, seen, userId)) return;
+    if (!shouldShowWelcome(pathname, seen, userId)) {
+      setSettled(true);
+      return;
+    }
     // The lasting record is on the account, so a cleared cache or another computer does not bring the welcome back.
     const supabase = supabaseEnv() ? createClient() : null;
     void (supabase ? supabase.auth.getUser().then(({ data }) => data.user?.user_metadata?.[WELCOME_SEEN_FIELD] === true, () => false) : Promise.resolve(false)).then((onAccount) => {
@@ -39,18 +47,21 @@ export function WelcomeDialog() {
         } catch {
           // Not cached; the account is asked again next visit.
         }
+        setSettled(true);
         return;
       }
       decided.current = true;
+      setSettled(false);
       setOpen(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [pathname, userId]);
+  }, [pathname, userId, setSettled]);
 
   const close = () => {
     setOpen(false);
+    setSettled(true);
     if (!userId) return;
     try {
       window.localStorage.setItem(welcomeKey(userId), "1");

@@ -1,6 +1,6 @@
 /**
  * /api/brands
- *   GET  → list brands (id, name, slug, status, chatsEnabled, role) — drives sidebar switcher
+ *   GET  → list brands (id, name, slug, status, chatsEnabled, appColors, role) — drives sidebar switcher
  *          and onboarding entry "Continue setup" list — plus `role`, the caller's role in their
  *          home workspace (the UI hides owner-only controls with it; the server enforces them).
  *   POST → create a draft brand from { websiteUrl?, description? } (workspace owner only).
@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { brands, events } from "@/lib/db/schema";
 import { createBrandSchema } from "@/lib/onboarding/types";
 import { callerMemberships, guard, listBrandIds, requireOrganizationAdmin, requireUser } from "@/lib/auth/workspace";
+import { readAppColors } from "@/lib/brands/app-colors";
 import { chatsEnabled } from "@/lib/brands/chats";
 
 export const runtime = "nodejs";
@@ -42,9 +43,9 @@ export const GET = guard(async () => {
       .from(brands)
       .where(inArray(brands.id, brandIds))
       .orderBy(desc(brands.updatedAt));
-    // Only the Chats switch leaves with the list, never the rest of the settings.
+    // Only the Chats switch and the app colours leave with the list, never the rest of the settings.
     return NextResponse.json({
-      brands: rows.map(({ settings, workspaceId, ...row }) => ({ ...row, chatsEnabled: chatsEnabled(settings), role: roleIn.get(workspaceId) ?? "editor" })),
+      brands: rows.map(({ settings, workspaceId, ...row }) => ({ ...row, chatsEnabled: chatsEnabled(settings), appColors: readAppColors(settings), role: roleIn.get(workspaceId) ?? "editor" })),
       role,
     });
   } catch (err) {

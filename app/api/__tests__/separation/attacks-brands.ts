@@ -62,6 +62,12 @@ export const routes: RouteAttack[] = [
   { route: "app/api/brands/[id]/text-color/route.ts", method: "PATCH", build: (victim) => ({ ...brandParam(victim), body: { color: null } }) },
   { route: "app/api/brands/[id]/storage/route.ts", method: "PUT", build: (victim) => ({ ...brandParam(victim), body: { retention: "after_post" } }) },
 
+  // ---- app colours (Settings > Persona & Voice) ----------------------------
+  { route: "app/api/brands/[id]/app-colors/route.ts", method: "GET", build: brandParam },
+  { route: "app/api/brands/[id]/app-colors/route.ts", method: "PATCH", build: (victim) => ({ ...brandParam(victim), body: { status: "kept", accent: "#2f6f4e" } }) },
+  // For the victim this answers 409 (no website), so it never fetches anything in tests.
+  { route: "app/api/brands/[id]/app-colors/route.ts", method: "POST", build: brandParam },
+
   // ---- chats on or off (Settings > Chats) ------------------------------------
   { route: "app/api/brands/[id]/chats/route.ts", method: "GET", build: brandParam },
   { route: "app/api/brands/[id]/chats/route.ts", method: "PATCH", name: "turn off", build: (victim) => ({ ...brandParam(victim), body: { enabled: false } }) },

@@ -1,3 +1,4 @@
+import { AppColorsTheme } from "@/components/brands/app-colors-theme";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { SupportViewBanner } from "@/components/support/view-banner";
@@ -12,6 +13,7 @@ export default function ClaudeCodeLayout({ children }: { children: React.ReactNo
         <main className="flex-1 overflow-auto p-6">{children}</main>
       </div>
       <SupportViewBanner />
+      <AppColorsTheme />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { AppColorsDialog } from "@/components/brands/app-colors-dialog";
+import { AppColorsTheme } from "@/components/brands/app-colors-theme";
 import { ConnectionsBanner } from "@/components/layout/connections-banner";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { Sidebar } from "@/components/layout/sidebar";
@@ -37,6 +39,8 @@ export default async function BrandLayout({
       <SupportViewBanner />
       <Toaster />
       <WelcomeDialog />
+      <AppColorsDialog />
+      <AppColorsTheme />
     </div>
   );
 }
