@@ -91,8 +91,6 @@ Read `epidemicSound` in the brief.
   connect Epidemic Sound in Settings > AI keys; upload tracks they have the rights to in Settings > Music (Meta Sound
   Collection and Pixabay Music are free sources); or keep cuts without music and add a sound in Instagram when posting.
 
-Never fetch audio from a video site or a pasted video link for use as music.
-
 Remake one cut with the pick (`guide/SKILL.md`, "Change the song") and upload it as a new version (same `job`
 and `cut_id`). Record the kept and
 rejected tracks in the learned file.
