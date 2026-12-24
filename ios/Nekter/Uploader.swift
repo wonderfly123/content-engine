@@ -162,7 +162,7 @@ final class Uploader: ObservableObject {
             mediaId = started.mediaId
             if proxies, case .asset(let assetID) = source { LocalClips.remember(mediaID: started.mediaId, assetID: assetID) }
             update(id) { $0.mediaId = started.mediaId }
-            let etags = try await uploadParts(of: output, started: started, api: api) { [weak self] sent in
+            let etags = try await Self.uploadParts(of: output, started: started, api: api) { [weak self] sent in
                 Task { @MainActor in self?.update(id) { if $0.stage == .uploading { $0.fraction = Double(sent) / Double(max(1, output.size)) } } }
             }
             try await api.complete(mediaId: started.mediaId, etags: etags)
@@ -176,11 +176,13 @@ final class Uploader: ObservableObject {
     }
 
     /// Splits the file into the server's part size and sends a few parts at a time; each part is
-    /// tried up to four times, with a fresh link for every retry.
-    private nonisolated func uploadParts(of output: ClipExporter.Output, started: UploadAPI.Started, api: UploadAPI, onSent: @escaping @Sendable (Int64) -> Void) async throws -> [Int: String] {
+    /// tried up to four times, with a fresh link for every retry. The library's uploads use this too.
+    nonisolated static func uploadParts(of output: ClipExporter.Output, started: UploadAPI.Started, api: UploadAPI, onSent: @escaping @Sendable (Int64) -> Void) async throws -> [Int: String] {
         let numbers = Array(1...started.partCount)
         let urls = try await api.partURLs(mediaId: started.mediaId, partNumbers: numbers)
         let tally = Tally(onSent: onSent)
+        // Not the media id: a library upload's is a long signed token, too long for a file name.
+        let stem = UUID().uuidString
         let handle = try FileHandle(forReadingFrom: output.file)
         defer { try? handle.close() }
 
@@ -188,13 +190,13 @@ final class Uploader: ObservableObject {
             var etags: [Int: String] = [:]
             var inFlight = 0
             for n in numbers {
-                if inFlight >= Self.partsAtOnce, let (done, etag) = try await group.next() {
+                if inFlight >= partsAtOnce, let (done, etag) = try await group.next() {
                     etags[done] = etag
                     inFlight -= 1
                 }
                 try handle.seek(toOffset: UInt64((n - 1) * started.partSize))
                 let data = try handle.read(upToCount: started.partSize) ?? Data()
-                let part = FileManager.default.temporaryDirectory.appendingPathComponent("\(started.mediaId)-\(n).part")
+                let part = FileManager.default.temporaryDirectory.appendingPathComponent("\(stem)-\(n).part")
                 try data.write(to: part)
                 let first = urls[n]
                 inFlight += 1

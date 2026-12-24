@@ -25,15 +25,17 @@ final class BrandStore: ObservableObject {
     }
 }
 
-/// Signed in: the review pipeline first, the calendar, then chats when the brand has them.
+/// Signed in: the review pipeline first, the calendar, the library, then chats when the brand has them.
 struct HomeView: View {
-    enum Tab { case review, calendar, chats }
+    enum Tab { case review, calendar, library, chats }
 
     @EnvironmentObject private var auth: AuthStore
     @AppStorage("brandID") private var brandID = ""
     @StateObject private var store = BrandStore()
     /// The cuts, shared by Review and the calendar.
     @StateObject private var reviews = ReviewModel()
+    /// Kept here so library uploads carry on while another tab is up.
+    @StateObject private var uploads = LibraryUploader()
     @State private var tab = Tab.review
 
     private var api: API { API(token: { [auth] in await auth.token() }) }
@@ -49,6 +51,9 @@ struct HomeView: View {
             CalendarScreen(store: store, reviews: reviews, visible: tab == .calendar)
                 .tabItem { Label("Calendar", systemImage: "calendar") }
                 .tag(Tab.calendar)
+            LibraryView(store: store, uploads: uploads)
+                .tabItem { Label("Library", systemImage: "photo.on.rectangle") }
+                .tag(Tab.library)
             if hasChats {
                 ChatsView(store: store)
                     .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
