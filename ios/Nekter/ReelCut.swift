@@ -31,6 +31,7 @@ struct ReelCut: Decodable, Identifiable, Hashable {
     let seconds: Double?
     let mode: String?
     let script: String?
+    let voiceScript: String?
     let recorded: Bool?
     let localOrigin: Bool?
     let local: Bool?

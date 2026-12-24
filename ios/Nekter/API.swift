@@ -91,6 +91,14 @@ struct CutSchedule: Decodable {
     let when: String?
 }
 
+/// A file in a form body.
+struct FormFile: Sendable {
+    let name: String
+    let filename: String
+    let type: String
+    let data: Data
+}
+
 /// The website's own routes, called as the signed-in person.
 struct API: Sendable {
     let token: @Sendable () async -> String?
@@ -188,8 +196,8 @@ struct API: Sendable {
         return try await perform(req)
     }
 
-    /// The same, with a form (multipart) body of plain text fields.
-    func sendForm<T: Decodable>(_ path: String, fields: [(String, String)], timeout: TimeInterval = 120) async throws -> T {
+    /// The same, with a form (multipart) body of plain text fields, and at most one file.
+    func sendForm<T: Decodable>(_ path: String, fields: [(String, String)], file: FormFile? = nil, timeout: TimeInterval = 120) async throws -> T {
         var req = try await request("POST", path, timeout: timeout)
         let boundary = "nekter-\(UUID().uuidString)"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -197,8 +205,14 @@ struct API: Sendable {
         for (name, value) in fields {
             body += "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n"
         }
-        body += "--\(boundary)--\r\n"
-        req.httpBody = Data(body.utf8)
+        var data = Data(body.utf8)
+        if let file {
+            data.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(file.name)\"; filename=\"\(file.filename)\"\r\nContent-Type: \(file.type)\r\n\r\n".utf8))
+            data.append(file.data)
+            data.append(Data("\r\n".utf8))
+        }
+        data.append(Data("--\(boundary)--\r\n".utf8))
+        req.httpBody = data
         return try await perform(req)
     }
 
