@@ -15,7 +15,7 @@ extension API {
     func reelMediaURL(ref: String, file: String, version: String) async throws -> URL {
         var parts = URLComponents(url: Config.appBase.appendingPathComponent("api/reels/media"), resolvingAgainstBaseURL: false)!
         parts.queryItems = [.init(name: "ref", value: ref), .init(name: "file", value: file), .init(name: "v", value: version)]
-        return try await redirect(from: parts.url!, failure: file.hasSuffix(".jpg") ? "That picture could not be opened." : "That video could not be opened.")
+        return try await redirect(from: parts.url!, failure: file.hasSuffix(".jpg") || file == "cover-photo" ? "That picture could not be opened." : "That video could not be opened.")
     }
 
     /// Accept from Review and edit, with the reviewer's take or with no voice-over. A trim saved earlier
@@ -38,8 +38,23 @@ extension API {
         let _: Done = try await sendForm("api/reels/accept", fields: fields, file: audio)
     }
 
-    func requestChanges(ref: String, note: String) async throws {
-        let _: Done = try await send("PATCH", "api/reels", body: ["ref": ref, "action": "request_changes", "note": note])
+    /// Sends a cut back with a note on the whole of it, notes pinned to its clips, or both.
+    func requestChanges(ref: String, note: String, clipNotes: [PinnedNote] = []) async throws {
+        var body: [String: Any] = ["ref": ref, "action": "request_changes", "note": note]
+        if !clipNotes.isEmpty { body["clipNotes"] = clipNotes.map(\.body) }
+        let _: Done = try await send("PATCH", "api/reels", body: body)
+    }
+
+    /// A moment in the video as its cover. It takes off a library photo cover.
+    func saveCover(ref: String, at seconds: Double) async throws {
+        let _: Done = try await send("PATCH", "api/reels", body: ["ref": ref, "action": "save_cover", "coverAt": seconds])
+    }
+
+    /// Final review's choices kept without scheduling ("Save for later").
+    func saveChoices(_ choices: [String: Any]) async throws {
+        var body = choices
+        body["action"] = "save_choices"
+        let _: Done = try await send("PATCH", "api/reels", body: body)
     }
 
     func saveCaption(ref: String, caption: String) async throws {

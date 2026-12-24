@@ -5,27 +5,43 @@ struct FinalReviewPanel: View {
     let cut: ReelCut
     let brand: Brand
     let api: API
+    let video: LoopPlayer
     let done: (String) async -> Void
     /// A save that failed after this screen was left, to be said on the list.
     let lost: (String) -> Void
+    /// Fetches the list again after a save that keeps this screen open.
+    let changed: () async -> Void
 
     @State private var caption: String
     @State private var savedCaption: String
     @State private var place: Where
     @State private var autoGraduate: Bool
     @State private var when: Date
+    @State private var cover: CoverChoice
+    @State private var invited: [String]
+    @State private var tagged: [String]
+    /// Whether "Collab with" was ever chosen: an untouched, never chosen list is not saved.
+    @State private var invitesChosen: Bool
+    @State private var suggestions: [CollabSuggestion] = []
+    @State private var saving = false
     @State private var busy = false
     @State private var scheduled = false
     @State private var error: String?
-    @State private var sendingBack = false
+    @State private var sendingBack: SendBackStart?
     @FocusState private var typing: Bool
 
-    init(cut: ReelCut, brand: Brand, api: API, done: @escaping (String) async -> Void, lost: @escaping (String) -> Void) {
+    init(cut: ReelCut, brand: Brand, api: API, video: LoopPlayer, done: @escaping (String) async -> Void, lost: @escaping (String) -> Void, changed: @escaping () async -> Void) {
         self.cut = cut
         self.brand = brand
         self.api = api
+        self.video = video
         self.done = done
         self.lost = lost
+        self.changed = changed
+        _cover = State(initialValue: CoverChoice(at: cut.coverAt, photo: cut.coverAssetId))
+        _invited = State(initialValue: cut.startingCollaborators)
+        _tagged = State(initialValue: cut.startingUserTags)
+        _invitesChosen = State(initialValue: cut.plan != nil || cut.collaborators != nil)
         _caption = State(initialValue: cut.caption ?? "")
         _savedCaption = State(initialValue: cut.caption ?? "")
         let start = cut.startingPlacement
@@ -35,12 +51,12 @@ struct FinalReviewPanel: View {
     }
 
     private var story: Bool { cut.isPicture ? cut.isPictureStory : place == .story }
-    private var collaborators: [String] { story ? [] : cut.startingCollaborators }
+    private var collaborators: [String] { story ? [] : invited }
 
     private var missing: String? {
         if story { return nil }
         if caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add a caption to schedule." }
-        if !cut.isPicture && cut.coverAt == nil && cut.coverAssetId == nil { return "Pick a cover on the website to schedule." }
+        if !cut.isPicture && cover.at == nil && cover.photo == nil { return "Pick a cover to schedule." }
         return nil
     }
 
@@ -48,6 +64,9 @@ struct FinalReviewPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             if cut.isPicture { Text(cut.postsToLine).font(.subheadline).foregroundStyle(.secondary) }
             if !story { captionField }
+            if !story && !cut.isPicture {
+                CoverSection(cut: cut, api: api, cover: $cover, canChange: brand.canEdit, disabled: busy, video: video, changed: changed)
+            }
             if !brand.canEdit {
                 Text("Viewers can look and download, not change things.").font(.subheadline).foregroundStyle(.secondary)
             } else {
@@ -61,7 +80,8 @@ struct FinalReviewPanel: View {
                 if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             }
         }
-        .sheet(isPresented: $sendingBack) { SendBackSheet(cut: cut, api: api, done: done) }
+        .sheet(item: $sendingBack) { SendBackSheet(cut: cut, api: api, startAt: $0.seconds, done: done) }
+        .task { if brand.canApprove { suggestions = await api.collabSuggestions(ref: cut.ref) } }
         .onChange(of: typing) { if !typing { saveCaption() } }
         .onDisappear { saveCaption() }
     }
@@ -98,13 +118,21 @@ struct FinalReviewPanel: View {
         }
     }
 
+    /// "Collab with" (not on a Story) and "Tag people" ("Mention people" on a Story). Nothing is filled in by
+    /// itself. Under "Collab with" only people on screen are suggested, never an event's or client's account.
     @ViewBuilder private var people: some View {
-        if !collaborators.isEmpty {
-            Text("Collab with \(collaborators.map { "@\($0)" }.joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary)
+        if !story {
+            AccountField(
+                label: "Collab with", names: Binding(get: { invited }, set: { invited = $0; invitesChosen = true }),
+                max: 3, tooMany: "Instagram allows up to 3 collaborators on a post.",
+                suggestions: suggestions.filter(\.isPersonOnScreen), recents: false, ref: cut.ref, api: api
+            )
         }
-        if !cut.startingUserTags.isEmpty {
-            Text("\(story ? "Mentions" : "Tagged") \(cut.startingUserTags.map { "@\($0)" }.joined(separator: ", "))").font(.footnote).foregroundStyle(.secondary)
-        }
+        AccountField(
+            label: story ? "Mention people" : "Tag people", names: $tagged, max: 20,
+            tooMany: story ? "You can mention up to 20 people." : "Instagram allows up to 20 people tagged on a post.",
+            help: story ? "Public accounts only." : nil, suggestions: suggestions, recents: true, ref: cut.ref, api: api
+        )
     }
 
     private var actions: some View {
@@ -119,23 +147,35 @@ struct FinalReviewPanel: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
-                .disabled(busy || missing != nil)
+                .disabled(busy || saving || missing != nil)
+                // As on the website, only a video's choices can be kept for later.
+                if !cut.isPicture {
+                    Button { Task { await saveForLater() } } label: {
+                        HStack {
+                            if saving { ProgressView() }
+                            Text("Save for later")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busy || saving || missing != nil)
+                }
             } else {
                 Text("Only a Brand admin can approve or schedule a video. Ask one to approve it.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { sendingBack = true } label: { Text("Send back to Claude").frame(maxWidth: .infinity, minHeight: 32) }
+            Button { sendingBack = SendBackStart(pausing: video) } label: { Text("Send back to Claude").frame(maxWidth: .infinity, minHeight: 32) }
                 .buttonStyle(.bordered)
-                .disabled(busy)
+                .disabled(busy || saving)
         }
     }
 
     /// Reads the text now, not later: the screen may be gone by the time the server answers.
     private func saveCaption() {
         let text = caption
-        guard brand.canEdit, !scheduled, !busy, text != savedCaption else { return }
+        guard brand.canEdit, !scheduled, !busy, !saving, text != savedCaption else { return }
         savedCaption = text
         Task {
             do {
@@ -158,11 +198,32 @@ struct FinalReviewPanel: View {
             let burned = cut.hookBurned ?? ""
             body["mode"] = place.mode(autoGraduate: autoGraduate).rawValue
             body["hook"] = cut.local == true ? (cut.hook ?? burned).trimmingCharacters(in: .whitespacesAndNewlines) : burned
-            if !story, let coverAt = cut.coverAt { body["coverAt"] = coverAt }
+            if !story, let coverAt = cover.at { body["coverAt"] = coverAt }
         }
         if !collaborators.isEmpty { body["collaborators"] = collaborators }
-        if !cut.startingUserTags.isEmpty { body["userTags"] = cut.startingUserTags }
+        if !tagged.isEmpty { body["userTags"] = tagged }
         return body
+    }
+
+    private func saveForLater() async {
+        typing = false
+        saving = true
+        error = nil
+        var choices: [String: Any] = [
+            "ref": cut.ref, "mode": place.mode(autoGraduate: autoGraduate).rawValue,
+            "coverAt": story ? NSNull() : cover.at.map { $0 as Any } ?? NSNull(),
+            "userTags": tagged, "caption": story ? "" : caption,
+        ]
+        if !story && invitesChosen { choices["collaborators"] = invited }
+        if cut.local == true { choices["hook"] = (cut.hook ?? cut.hookBurned ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        do {
+            try await api.saveChoices(choices)
+            savedCaption = caption
+            await done("Saved. Ready to schedule.")
+        } catch {
+            self.error = error.localizedDescription
+        }
+        saving = false
     }
 
     private func schedule() async {
