@@ -75,20 +75,21 @@ export function PlanView() {
   const qc = useQueryClient();
   const refreshPosts = () => { void qc.invalidateQueries({ queryKey: postsKey(brandId) }); void qc.invalidateQueries({ queryKey: ["reels"] }); };
   const asOf = asOfChoice ?? selected?.plan.date ?? planned[0]?.plan.date ?? today;
+  // Picking a post keeps the grid where it is; it moves forward only when the post is later than the day shown (not on the grid yet).
+  const keepInView = useCallback((day: string) => setAsOf(day > asOf ? day : asOf), [asOf]);
 
   const select = useCallback((ref: string | null) => {
     setOpenPostId(null);
     const q = withCut(search, ref);
     router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
     const cut = ref ? planned.find((c) => c.ref === ref) : null;
-    if (cut) setAsOf(cut.plan.date);
-  }, [router, pathname, search, planned]);
+    if (cut) keepInView(cut.plan.date);
+  }, [router, pathname, search, planned, keepInView]);
 
-  // From the timeline the grid also moves to the post's day, as it does for a planned one.
   const openScheduled = (id: string) => {
     setOpenPostId(id);
     const post = scheduledItems.find((i) => i.post.id === id)?.post;
-    if (post) setAsOf(localDayOf(post.scheduledFor));
+    if (post) keepInView(localDayOf(post.scheduledFor));
   };
 
   const save = (ref: string, plan: CutPlan | null) => setPlan.mutate({ ref, plan });
