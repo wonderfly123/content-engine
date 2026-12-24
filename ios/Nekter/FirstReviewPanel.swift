@@ -84,6 +84,7 @@ struct FirstReviewPanel: View {
         .onChange(of: keep, initial: true) { video.keep = keep }
         // Leaving in the middle of sending would hide whether it worked.
         .navigationBarBackButtonHidden(busy)
+        .preference(key: CutBusy.self, value: busy)
     }
 
     /// Reads the text now, not later: the screen may be gone by the time the server answers.

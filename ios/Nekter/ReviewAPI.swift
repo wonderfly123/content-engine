@@ -13,9 +13,11 @@ extension API {
     }
 
     /// A short link to a cut's video or picture. `version` only keeps each new file at its own address.
-    func reelMediaURL(ref: String, file: String, version: String) async throws -> URL {
+    func reelMediaURL(ref: String, file: String, version: String, download: Bool = false) async throws -> URL {
         var parts = URLComponents(url: Config.appBase.appendingPathComponent("api/reels/media"), resolvingAgainstBaseURL: false)!
         parts.queryItems = [.init(name: "ref", value: ref), .init(name: "file", value: file), .init(name: "v", value: version)]
+        // A download link carries the file's name.
+        if download { parts.queryItems?.append(.init(name: "download", value: "1")) }
         return try await redirect(from: parts.url!, failure: file.hasSuffix(".jpg") || file == "cover-photo" ? "That picture could not be opened." : "That video could not be opened.")
     }
 

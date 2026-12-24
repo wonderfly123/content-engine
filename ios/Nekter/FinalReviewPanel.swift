@@ -71,6 +71,7 @@ struct FinalReviewPanel: View {
         .onChange(of: choices.invited) { invitesChosen = true }
         .onChange(of: typing) { if !typing { saveCaption() } }
         .onDisappear { saveCaption() }
+        .preference(key: CutBusy.self, value: busy || saving)
     }
 
     private var actions: some View {

@@ -18,6 +18,7 @@ struct CutDetailView: View {
     @State private var screenHeight: CGFloat = 800
     /// Kept here without being watched, so the video's clock does not redraw the whole screen.
     @StateObject private var video = VideoHolder()
+    @StateObject private var actions = CutMenuActions()
 
     private var cut: ReelCut? {
         model.cuts.first { cut in
@@ -37,6 +38,7 @@ struct CutDetailView: View {
                         Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.subheadline).foregroundStyle(.secondary)
                         StageTag(cut: cut).padding(.top, 6)
                     }
+                    CutActionStatus(actions: actions)
                     if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7, player: video.player) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
                         // A trim belongs to Review and edit; the next stage plays its video whole.
@@ -53,6 +55,7 @@ struct CutDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .modifier(CutMenu(cut: cut, brand: brand, api: api, actions: actions, done: done))
         // The cut left this list (approved or sent back somewhere else): the screen closes, as on the website.
         .onChange(of: cut == nil) { if cut == nil { close() } }
     }

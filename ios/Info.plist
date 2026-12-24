@@ -17,5 +17,7 @@
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Nekter uses the microphone to record your voice-over for a video.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Nekter saves a video to your library when you choose Save video.</string>
 </dict>
 </plist>
