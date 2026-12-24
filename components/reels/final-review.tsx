@@ -22,10 +22,11 @@ import { TagPeople } from "./tag-people";
 import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
+import { CoverFramePicker, isCoverConfirmed } from "./cover-frame-picker";
 import { CoverPhotoChosen, UsePhotoButton } from "./cover-photo-choice";
 import { PostSummary, PostTabs } from "./post-tabs";
 import { DownloadCut } from "./download-cut";
-import { HookPicker, Player, Split, cutIds, mediaUrl, patch, send } from "./shared";
+import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
 
 function localDateTimeValue(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -92,7 +93,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const canPin = cut.clips && !cut.edits;
   // The cover is the frame people see on the profile grid. It must be confirmed here, even when the editor suggested one.
   const [coverAt, setCoverAt] = useState<number | null>(cut.coverAt ?? null);
-  const [coverConfirmed, setCoverConfirmed] = useState(Boolean(cut.choicesSavedAt) && cut.coverAt != null);
+  const [coverConfirmed, setCoverConfirmed] = useState(isCoverConfirmed(cut));
   // Or a photo from the brand's library as the cover: saved as soon as it is picked, and a confirmed cover on its own.
   const [photoId, setPhotoId] = useState<string | null>(cut.coverAssetId ?? null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -146,24 +147,11 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     <div className="flex flex-col gap-2">
       <span className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</span>
       {photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={busy} /> : (
-      <div className="flex items-center gap-3">
-        {coverAt === null ? (
-          <div className="flex aspect-[9/16] w-16 shrink-0 items-center justify-center rounded-md border border-dashed text-[10px] text-muted-foreground">none</div>
-        ) : (
-          <video key={coverAt} src={`${mediaUrl(cut, file)}#t=${coverAt.toFixed(2)}`} muted playsInline preload="metadata" className="aspect-[9/16] w-16 shrink-0 rounded-md bg-black object-cover" aria-label="Chosen cover frame" />
-        )}
-        <div className="flex flex-1 flex-col gap-2">
-          <p className="text-xs text-muted-foreground">
-            {coverAt === null ? "Pause the video on the frame you want as the cover." : coverConfirmed ? `Cover confirmed at ${coverAt.toFixed(1)}s.` : `Suggested cover at ${coverAt.toFixed(1)}s. Confirm it or pick another frame.`}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => { setCoverAt(Number((videoRef.current?.currentTime ?? 0).toFixed(2))); setCoverConfirmed(true); }}>Use current frame</Button>
-            {coverAt !== null && !coverConfirmed && <Button size="sm" onClick={() => setCoverConfirmed(true)}>Confirm cover</Button>}
-            {coverAt !== null && coverConfirmed && <Button size="sm" variant="ghost" onClick={() => setCoverConfirmed(false)}>Change cover</Button>}
-            <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
-          </div>
-        </div>
-      </div>
+        // The photo was taken off here before the cut reloaded, so the picker is not given the old one.
+        <CoverFramePicker cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} coverAt={coverAt} confirmed={coverConfirmed} canSave={canEdit} disabled={busy}
+          onSaved={(at) => { setCoverAt(at); setCoverConfirmed(true); }} onUnconfirm={() => setCoverConfirmed(false)}>
+          <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
+        </CoverFramePicker>
       )}
     </div>
   );

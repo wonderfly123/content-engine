@@ -29,14 +29,14 @@ const refOf = (body: unknown): unknown => (body as { ref?: unknown } | null)?.re
 
 const patchSchema = z.object({
   ref: z.string().uuid(),
-  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions", "set_plan", "save_cover_photo"]),
+  action: z.enum(["request_changes", "remove_note", "save_caption", "save_choices", "save_hook", "save_voice_script", "save_captions", "set_plan", "save_cover_photo", "save_cover"]),
   // One waiting note to take back: its place in the list, and its text so a list that changed meanwhile is not cut wrongly.
   remove: z.object({ kind: z.enum(["overall", "clip"]), index: z.number().int().min(0), text: z.string().min(1) }).optional(),
   note: z.string().max(2000).optional(),
   // Notes on specific clips: the clip's position in the cut (from 1) and the section it covers, in seconds into the cut.
   clipNotes: z.array(z.object({ clip: z.number().int().min(1), from: z.number().min(0), to: z.number().min(0), text: z.string().min(1).max(MAX_CLIP_NOTE_TEXT) })).max(MAX_CLIP_NOTES).optional(),
   caption: z.string().max(2200).optional(),
-  // Final review choices saved without scheduling: where it goes and the cover frame (with `caption`).
+  // Final review choices saved without scheduling: where it goes and the cover frame (with `caption`). `coverAt` alone: save_cover.
   mode: z.enum(REEL_MODES).optional(),
   coverAt: z.number().min(0).finite().nullable().optional(),
   // Instagram usernames to invite as collaborators (save_choices); checked in patchCut.

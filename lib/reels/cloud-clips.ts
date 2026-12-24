@@ -212,7 +212,10 @@ export function landRender(input: RowState, done: { key: string; mediaId: string
   cut.mediaId = done.mediaId;
   delete cut.finalMediaId;
   cut.seconds = seconds;
-  if (cut.coverAt !== undefined && cut.coverAt > seconds) cut.coverAt = 0;
+  if (cut.coverAt !== undefined && cut.coverAt > seconds) {
+    cut.coverAt = 0;
+    delete cut.coverConfirmedAt;
+  }
   delete cut.edits;
   return { cut, history, version: input.version + 1 };
 }
@@ -260,7 +263,10 @@ export function revertToOriginal(input: RowState, now: Date): RowState {
   else delete cut.mediaId;
   delete cut.finalMediaId;
   cut.seconds = original.seconds;
-  if (cut.coverAt !== undefined && cut.coverAt > original.seconds) cut.coverAt = 0;
+  if (cut.coverAt !== undefined && cut.coverAt > original.seconds) {
+    cut.coverAt = 0;
+    delete cut.coverConfirmedAt;
+  }
   delete cut.edits;
   return { cut, history, version: input.version + 1 };
 }
