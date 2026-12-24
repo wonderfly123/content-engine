@@ -27,6 +27,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!parsed.success) return invalid(parsed.error.issues[0].message, String(parsed.error.issues[0].path[0]));
   const instagram = normalizeInstagram(parsed.data.instagram);
   if (instagram === false) return invalid("That doesn't look like an Instagram handle.", "instagram");
+  if (instagram === null) return invalid("Enter your Instagram handle.", "instagram");
   try {
     await submitFormRequest({ ...parsed.data, instagram }, { findUserIdByEmail });
   } catch (err) {

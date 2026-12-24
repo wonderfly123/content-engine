@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import * as schema from "@/lib/db/schema";
-import { MAX_FORM_ROWS_PER_HOUR, upsertRequest } from "../access-requests";
+import { countRequests, listRequestEmails, listRequestsPage, MAX_FORM_ROWS_PER_HOUR, upsertRequest } from "../access-requests";
 import { finishSignIn } from "../finish-sign-in";
 
 let db: TestDb;
@@ -201,7 +201,9 @@ describe("newcomers who are turned away", () => {
 
 describe("the request form", () => {
   const post = async (body: unknown) => {
-    const res = await callRoute("app/auth/request-access/route.ts", "POST", { body });
+    // A handle is required, so one is sent unless the test says otherwise (`instagram: undefined` leaves it out).
+    const sent = body && { instagram: "brand", ...(body as object) };
+    const res = await callRoute("app/auth/request-access/route.ts", "POST", { body: sent });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   it("stores a new email, lowercased", async () => {
@@ -213,8 +215,14 @@ describe("the request form", () => {
     await post({ name: "Hi", email: "HELLO@example.test" });
     expect(await rows()).toMatchObject([{ requestCount: 2 }]);
   });
+  it("answers 400 to a missing or blank handle", async () => {
+    for (const instagram of [undefined, null, "", "   "]) {
+      expect(await post({ name: "Hi", email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "Enter your Instagram handle.", field: "instagram" } });
+    }
+    expect(await rows()).toHaveLength(0);
+  });
   it("answers ok to a filled honeypot and stores nothing", async () => {
-    expect(await post({ email: "bot@example.test", website: "http://spam" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await post({ email: "bot@example.test", instagram: undefined, website: "http://spam" })).toEqual({ status: 200, body: { ok: true } });
     expect(await rows()).toHaveLength(0);
   });
   it("answers the same for an email that has an account, and stores nothing", async () => {
@@ -254,11 +262,36 @@ describe("the request form", () => {
   });
   it("replaces details with new ones and never wipes them with blanks", async () => {
     await post({ name: "First", email: "a@example.test", instagram: "one", reason: "Reels" });
-    await post({ name: "Second", email: "a@example.test", instagram: "", reason: "   " });
+    await post({ name: "Second", email: "a@example.test", instagram: "one", reason: "   " });
     expect(await rows()).toMatchObject([{ name: "Second", instagram: "one", reason: "Reels" }]);
     await post({ name: "Second", email: "a@example.test", instagram: "two", reason: "Stories" });
     expect(await rows()).toMatchObject([{ instagram: "two", reason: "Stories", requestCount: 3 }]);
     await upsertRequest({ email: "a@example.test", name: "From Google", source: "google" });
     expect(await rows()).toMatchObject([{ name: "Second", instagram: "two", reason: "Stories", source: "form" }]);
+  });
+});
+
+describe("listing for Support", () => {
+  const add = (email: string, status: "new" | "declined", day: number) =>
+    db.insert(schema.accessRequests).values({ email, status, source: "form", createdAt: new Date(Date.UTC(2026, 11, day)) });
+
+  beforeEach(async () => {
+    await add("a@example.test", "new", 1);
+    await add("b@example.test", "new", 3);
+    await add("c@example.test", "new", 2);
+    await add("d@example.test", "declined", 4);
+  });
+
+  it("counts every status, with zero for those with none", async () => {
+    expect(await countRequests()).toEqual({ new: 3, approved: 0, joined: 0, declined: 1 });
+  });
+  it("pages one status, newest first", async () => {
+    expect((await listRequestsPage("new", 1, 2)).map((r) => r.email)).toEqual(["b@example.test", "c@example.test"]);
+    expect((await listRequestsPage("new", 2, 2)).map((r) => r.email)).toEqual(["a@example.test"]);
+    expect(await listRequestsPage("new", 3, 2)).toEqual([]);
+  });
+  it("lists the emails of one status, up to the cap", async () => {
+    expect(await listRequestEmails("new")).toEqual(["b@example.test", "c@example.test", "a@example.test"]);
+    expect(await listRequestEmails("new", 2)).toEqual(["b@example.test", "c@example.test"]);
   });
 });
