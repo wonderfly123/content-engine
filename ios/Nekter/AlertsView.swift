@@ -70,7 +70,7 @@ struct AlertsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Text("Failed jobs, expired channel connections, and posts that exhausted retries.")
+                Text("Posts that did not go out, edits that failed, and accounts that need reconnecting.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
@@ -78,14 +78,14 @@ struct AlertsSheet: View {
                 if model.loading {
                     Text("Loading alerts…").font(.subheadline).foregroundStyle(.secondary)
                 } else if model.alerts.isEmpty && !model.failed {
-                    ContentUnavailableView("No alerts", systemImage: "exclamationmark.triangle", description: Text("The system has nothing to flag right now."))
+                    ContentUnavailableView("No alerts", systemImage: "checkmark.circle", description: Text("Nothing needs your attention right now."))
                         .listRowSeparator(.hidden)
                 }
                 ForEach(model.alerts) { row($0) }
             }
             .listStyle(.plain)
             .refreshable { await model.load(api, brandID: brand.id) }
-            .navigationTitle("System alerts")
+            .navigationTitle("Alerts")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(for: String.self) { ChatView(threadID: $0, api: api) }
