@@ -50,7 +50,8 @@ struct ClipTrimBar: View {
                 }
             }
             .frame(height: 48)
-            Text(spare).font(.footnote).foregroundStyle(.secondary)
+            // Always room for two lines, so the buttons below stay under a finger tapping them.
+            Text(spare).font(.footnote).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
         }
         // The Shorter and Longer buttons do the same for VoiceOver.
         .accessibilityElement(children: .ignore)

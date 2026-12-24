@@ -183,6 +183,7 @@ struct ClipEditorView: View {
 
     private func card(_ index: Int, _ span: ClipSpan) -> some View {
         let clip = items[index].clip
+        let id = items[index].id
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 FootageThumb(cut: cut, api: api, clip: clip)
@@ -203,31 +204,32 @@ struct ClipEditorView: View {
             VStack(alignment: .leading, spacing: 12) {
                 ClipTrimBar(
                     clip: clip,
-                    moveStart: { replace(index, with: $0, showEnd: false) },
-                    moveEnd: { replace(index, with: $0, showEnd: true) }
+                    moveStart: { new in change(id, showEnd: false) { _ in new } },
+                    moveEnd: { new in change(id, showEnd: true) { _ in new } }
                 )
                 // A new bar for another clip, so a drag never carries over.
-                .id(items[index].id)
-                nudges("Start", "the start of clip \(index + 1)", shorter: clip.movingStart(by: Self.step), longer: clip.movingStart(by: -Self.step), of: clip) { replace(index, with: $0, showEnd: false) }
-                nudges("End", "the end of clip \(index + 1)", shorter: clip.movingEnd(by: -Self.step), longer: clip.movingEnd(by: Self.step), of: clip) { replace(index, with: $0, showEnd: true) }
+                .id(id)
+                nudges("Start", "the start of clip \(index + 1)", of: clip, shorter: { $0.movingStart(by: Self.step) }, longer: { $0.movingStart(by: -Self.step) }) { change(id, showEnd: false, $0) }
+                nudges("End", "the end of clip \(index + 1)", of: clip, shorter: { $0.movingEnd(by: -Self.step) }, longer: { $0.movingEnd(by: Self.step) }) { change(id, showEnd: true, $0) }
                 Text("Drag an orange handle, or tap to change 0.1s at a time.").font(.footnote).foregroundStyle(.secondary)
                 actions(index, span)
             }
-            .disabled(player.playing || !player.ready)
+            // Not while the preview is being put together: a change counts straight away and the picture follows.
+            .disabled(player.playing)
             .opacity(player.playing ? 0.4 : 1)
         }
         .padding(12)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func nudges(_ label: String, _ what: String, shorter: CutClip, longer: CutClip, of clip: CutClip, _ change: @escaping (CutClip) -> Void) -> some View {
+    private func nudges(_ label: String, _ what: String, of clip: CutClip, shorter: @escaping (CutClip) -> CutClip, longer: @escaping (CutClip) -> CutClip, _ change: @escaping ((CutClip) -> CutClip) -> Void) -> some View {
         HStack(spacing: 8) {
             Text(label).font(.subheadline.weight(.medium)).frame(width: 48, alignment: .leading)
             button("Shorter", "minus") { change(shorter) }
-                .disabled(shorter.sameShot(as: clip))
+                .disabled(shorter(clip).sameShot(as: clip))
                 .accessibilityLabel("Cut 0.1 seconds from \(what)")
             button("Longer", "plus") { change(longer) }
-                .disabled(longer.sameShot(as: clip))
+                .disabled(longer(clip).sameShot(as: clip))
                 .accessibilityLabel("Add 0.1 seconds to \(what)")
         }
     }
@@ -283,10 +285,12 @@ struct ClipEditorView: View {
     /// The clip the video is on.
     private var current: Int? { clips.shownSpans.clip(at: player.time).map { $0.clip - 1 } }
 
-    /// A changed clip, with the video on the end that moved.
-    private func replace(_ index: Int, with clip: CutClip, showEnd: Bool) {
+    /// Changes a clip as it is now, with the video on the end that moved. Quick taps each count: the change is worked out
+    /// from the last one, not from what the screen last drew.
+    private func change(_ id: UUID, showEnd: Bool, _ edit: (CutClip) -> CutClip) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         var next = items
-        next[index].clip = clip
+        next[index].clip = edit(next[index].clip)
         apply(next, at: index, showEnd: showEnd)
     }
 

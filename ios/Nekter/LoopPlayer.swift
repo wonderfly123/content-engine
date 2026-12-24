@@ -14,16 +14,23 @@ struct LoopVideo: View {
     @State private var attempt = 0
     /// The first picture is on screen: until then the spinner stays over the black.
     @State private var showing = false
+    /// The first picture has taken too long to come.
+    @State private var slow = false
+
+    private var waiting: Bool { player.error == nil && (!player.ready || !showing) }
+    private var problem: String? {
+        player.error ?? (slow && waiting ? "The video is taking too long to open. Check your connection, then try again." : nil)
+    }
 
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
                 Color.black
                 PlayerSurface(player: player.player) { showing = $0 }
-                if let error = player.error {
+                if let problem {
                     VStack(spacing: 8) {
-                        Text(error).font(.footnote).foregroundStyle(.white)
-                        Button("Try again") { attempt += 1 }.buttonStyle(.borderedProminent)
+                        Text(problem).font(.footnote).foregroundStyle(.white).multilineTextAlignment(.center)
+                        Button("Try again") { slow = false; attempt += 1 }.buttonStyle(.borderedProminent)
                     }
                     .padding()
                 } else if !player.ready || !showing {
@@ -35,9 +42,11 @@ struct LoopVideo: View {
             .aspectRatio(player.aspect, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
-            .onTapGesture { player.toggle() }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(player.playing ? "Pause" : "Play")
+            .onTapGesture { if problem == nil { player.toggle() } }
+            // A problem is read out, with its own button.
+            .accessibilityElement(children: problem == nil ? .ignore : .contain)
+            .accessibilityAddTraits(problem == nil ? .isButton : [])
+            .accessibilityLabel(problem != nil ? "Video" : player.playing ? "Pause" : "Play")
             // Full width, unless that would make it taller than maxHeight: then narrower and centered.
             .frame(maxWidth: maxHeight * player.aspect)
             .frame(maxWidth: .infinity)
@@ -50,6 +59,13 @@ struct LoopVideo: View {
             }
         }
         .task(id: player.source(of: cut, attempt: attempt)) { await player.load(cut: cut, api: api, attempt: attempt) }
+        // Never a spinner without end.
+        .task(id: "\(waiting)-\(attempt)") {
+            slow = false
+            guard waiting else { return }
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled { slow = true }
+        }
         // The recorder covering this screen is not leaving it.
         .onDisappear { if !player.held { player.leave() } }
         .onChange(of: scenePhase) { if scenePhase != .active { player.pause() } }
@@ -124,6 +140,8 @@ final class LoopPlayer: ObservableObject {
 
     private var clock: Any?
     private var ended: NSObjectProtocol?
+    private var failed: NSObjectProtocol?
+    private var watch: NSKeyValueObservation?
     private var wasPlaying = false
     private var seeking = false
     /// Seeks that have not landed: until they do the player's clock still says the old place.
@@ -198,6 +216,15 @@ final class LoopPlayer: ObservableObject {
                 self.play()
             }
         }
+        // A video can fail after it opened, with nothing on screen or halfway through.
+        if let failed { NotificationCenter.default.removeObserver(failed) }
+        failed = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fail() }
+        }
+        watch = item.observe(\.status) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in if self?.player.currentItem === item { self?.fail() } }
+        }
         if clock == nil {
             clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] now in
                 MainActor.assumeIsolated {
@@ -212,6 +239,18 @@ final class LoopPlayer: ObservableObject {
     deinit {
         if let clock { player.removeTimeObserver(clock) }
         if let ended { NotificationCenter.default.removeObserver(ended) }
+        if let failed { NotificationCenter.default.removeObserver(failed) }
+    }
+
+    /// Says so on screen, with a way to try again from the same place.
+    private func fail() {
+        pause()
+        ready = false
+        if clips != nil {
+            if landAt == nil { landAt = time }
+            ClipFootage.shared.forget()
+        }
+        error = clips == nil ? "The video could not be played." : "The preview could not be played. Your changes are still here."
     }
 
     func play() {

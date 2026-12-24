@@ -42,6 +42,9 @@ final class ClipFootage {
         }
     }
 
+    /// After a failure everything is asked for again.
+    func forget() { opened = [:] }
+
     private func open(_ key: String, _ link: @escaping @Sendable () async throws -> URL) async throws -> AVURLAsset {
         opened = opened.filter { Date.now.timeIntervalSince($0.value.at) < Self.fresh }
         if let there = opened[key] { return try await there.task.value }
@@ -105,7 +108,9 @@ enum ClipPlayback {
         }
 
         let item = AVPlayerItem(asset: whole)
-        item.videoComposition = built.video
+        let video = built.video.mutableCopy() as! AVMutableVideoComposition
+        video.customVideoCompositorClass = ClipCompositor.self
+        item.videoComposition = video
         item.audioTimePitchAlgorithm = .spectral
         if let mix {
             let audio = AVMutableAudioMix()
