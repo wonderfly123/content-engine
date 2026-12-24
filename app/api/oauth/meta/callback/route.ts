@@ -22,22 +22,13 @@ import { db } from "@/lib/db";
 import { channelConnections, events } from "@/lib/db/schema";
 import type { ConnectedAdAccount } from "@/lib/db/types";
 import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
+import { metaScopes } from "@/lib/connections/meta-scopes";
 
 export const runtime = "nodejs";
 
 const META_API = "https://graph.facebook.com/v21.0";
 
-const META_SCOPES = [
-  "pages_show_list",
-  "pages_read_engagement",
-  "instagram_basic",
-  "instagram_content_publish",
-  "instagram_manage_insights",
-  "pages_manage_posts",
-  "read_insights",
-  "ads_read",
-  "business_management",
-];
+const META_SCOPES = metaScopes();
 
 const stateSchema = z
   .string()
