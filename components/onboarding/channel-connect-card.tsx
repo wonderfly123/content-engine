@@ -3,6 +3,7 @@
 import { Check, ExternalLink, Facebook, Instagram } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { metaScopes } from "@/lib/connections/meta-scopes";
 
 interface ChannelConnectCardProps {
   channel: "instagram" | "facebook";
@@ -17,17 +18,7 @@ interface ChannelConnectCardProps {
 /** Must match the name the callback reads (app/api/oauth/meta/callback/route.ts). */
 const OAUTH_NONCE_COOKIE = "ce_meta_oauth";
 
-const SCOPES = [
-  "pages_show_list",
-  "pages_read_engagement",
-  "instagram_basic",
-  "instagram_content_publish",
-  "instagram_manage_insights",
-  "pages_manage_posts",
-  "read_insights",
-  "ads_read",
-  "business_management",
-];
+const SCOPES = metaScopes();
 
 export function ChannelConnectCard({
   channel,
