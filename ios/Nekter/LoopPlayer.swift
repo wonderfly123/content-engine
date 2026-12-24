@@ -91,6 +91,8 @@ final class LoopPlayer: ObservableObject {
     private var ended: NSObjectProtocol?
     private var wasPlaying = false
     private var seeking = false
+    /// A jump over a trimmed part has not landed yet.
+    private var skipping = false
 
     func load(cut: ReelCut, api: API, attempt: Int) async {
         let key = "\(cut.ref)-\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)"
@@ -208,13 +210,14 @@ final class LoopPlayer: ObservableObject {
 
     /// Jumps over what a trim cuts out. At its end a held video stops and any other starts over.
     private func skipTrimmed(_ now: Double) {
-        guard playing, !keep.isEmpty, !keep.contains(where: { now >= $0.from - 0.05 && now < $0.to }) else { return }
-        if let next = keep.first(where: { $0.from > now }) {
-            seek(next.from)
-        } else if held {
-            pause()
-        } else {
-            seek(keep[0].from)
+        guard playing, !skipping, !keep.isEmpty, !keep.contains(where: { now >= $0.from - 0.05 && now < $0.to }) else { return }
+        let next = keep.first { $0.from > now }
+        guard let to = next?.from ?? (held ? nil : keep[0].from) else { return pause() }
+        // One jump at a time: a second would cancel the first before the picture is there.
+        skipping = true
+        time = to
+        player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.skipping = false }
         }
     }
 
