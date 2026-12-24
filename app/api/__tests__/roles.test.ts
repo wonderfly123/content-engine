@@ -144,6 +144,7 @@ describe("Brand admin: approving and scheduling", () => {
     await actAs("editor");
     const cut = { ref: await seedReelCut(db, org, "Org", "final_review"), caption: "Words", when: new Date(Date.now() + 86_400_000).toISOString() };
     expect(await status("app/api/reels/schedule/route.ts", "POST", { body: cut })).toBe(403);
+    expect(await status("app/api/reels/schedule/route.ts", "PATCH", { body: { ref: cut.ref, caption: "Words" } })).toBe(403);
   });
 });
 

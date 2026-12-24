@@ -19,6 +19,9 @@ let updatedDrafts: FakeRow[] = [];
 let recordedEvents: FakeRow[] = [];
 
 const dbMock = {
+  transaction<T>(run: (tx: unknown) => Promise<T>): Promise<T> {
+    return run(dbMock);
+  },
   select() {
     return {
       from() {
@@ -34,6 +37,9 @@ const dbMock = {
         return this;
       },
       orderBy() {
+        return this;
+      },
+      for() {
         return this;
       },
       limit() {
@@ -92,6 +98,7 @@ vi.mock("@/lib/db/schema", () => ({
   posts: { _name: "posts" },
   drafts: { _name: "drafts" },
   events: { _name: "events" },
+  reelCuts: { _name: "reel_cuts" },
 }));
 vi.mock("drizzle-orm", () => ({
   and: (...a: unknown[]) => ({ _and: a }),
@@ -278,7 +285,8 @@ describe("POST /api/posts/[id]/schedule", () => {
 
 describe("PATCH /api/posts/[id]", () => {
   it("rejects non-queued posts", async () => {
-    selectQueue = [[{ id: POST, status: "published" }]];
+    // The post's cut is looked up first (none here), then the post.
+    selectQueue = [[], [{ id: POST, status: "published" }]];
     const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const res = await postPatch(
       makeReq(`http://localhost/api/posts/${POST}`, {

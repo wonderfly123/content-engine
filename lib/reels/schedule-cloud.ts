@@ -7,6 +7,7 @@
  *                            piece (carousel or single image) gets one image asset per slide instead, and one
  *                            draft_assets row per slide (slot = swipe position); the draft's format is
  *                            "carousel" or "image" and the publisher (lib/publishing/meta.ts) builds the post.
+ *                            (Changing one that is already scheduled: ./schedule-edit.ts.)
  *   unscheduleUploadedCut -> takes the post off the calendar if it has not started publishing; the cut goes
  *                            back to Final review.
  *
@@ -60,6 +61,36 @@ export function picturesProblem(cut: UploadedCut): string | null {
   return isStoryFrame(frame) && slides.some((s) => (s.burned ?? s).sizeBytes > STORY_MAX_PICTURE_BYTES) ? STORY_PICTURE_TOO_BIG : null;
 }
 
+/** Why a post cannot go out at this time, in plain words; null when it can. Pure. */
+export function timeProblem(when: Date): string | null {
+  if (Number.isNaN(when.getTime())) return "cannot read the scheduled time";
+  return when.getTime() < Date.now() + 60_000 ? "the scheduled time is in the past; scheduled posts publish as soon as they are due" : null;
+}
+
+/** Why this frame cannot be the cover of a video this long, in plain words; null when it can. Pure. */
+export function coverFrameProblem(coverAt: number | undefined, seconds: number): string | null {
+  return coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > seconds + 0.5 ? "the cover frame is outside the video" : null;
+}
+
+/** Why a picture piece cannot go where the person chose (its shape decides: the grid, or Story); null when it can. Pure. */
+export function pictureModeProblem(story: boolean, mode: ReelMode | undefined): string | null {
+  if (story) return mode !== undefined && mode !== "story" ? STORY_ONLY : null;
+  if (mode === undefined || mode === "normal") return null;
+  return mode === "story" ? GRID_PICTURE_NOT_STORY : "a carousel or picture post always goes on the grid";
+}
+
+/** The library photo as a post's cover (lib/reels/cover-photo.ts), worked out before the transaction: it may read R2. */
+export async function photoCover(scope: CutScope, photoId: string): Promise<CoverForPost> {
+  try {
+    return await coverForPost(scope, photoId);
+  } catch (err) {
+    // Only the cover's own refusals are for the person; a database or storage error stays what it is.
+    const message = (err as Error).message;
+    if (message === COVER_PHOTO_GONE || message === COVER_PHOTO_NO_COPY) throw new CloudScheduleError(message);
+    throw err;
+  }
+}
+
 export interface ScheduleUploadedInput {
   caption: string;
   when: Date;
@@ -82,8 +113,8 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   // A photo Story's shape says where it goes, with or without a mode. A Story has no caption on Instagram.
   const story = mode === "story" || Boolean(before && isPictureStory(before.cut));
   if (!caption && !story) throw new CloudScheduleError("caption is empty");
-  if (Number.isNaN(when.getTime())) throw new CloudScheduleError("cannot read the scheduled time");
-  if (when.getTime() < Date.now() + 60_000) throw new CloudScheduleError("the scheduled time is in the past; scheduled posts publish as soon as they are due");
+  const badTime = timeProblem(when);
+  if (badTime) throw new CloudScheduleError(badTime);
   if (mode !== undefined && !REEL_MODES.includes(mode)) throw new CloudScheduleError(`unknown mode ${mode}`);
   const collabs = collaboratorsFor(story ? "story" : mode, input.collaborators);
   if (!collabs.ok) throw new CloudScheduleError(collabs.problem);
@@ -105,15 +136,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   // A library photo as the cover (lib/reels/cover-photo.ts): worked out before the transaction (it may read R2), and
   // checked again on the locked row. A Story has no cover, and a picture piece's cover is its first picture.
   const photoId = before && !isPictureKind(before.cut.kind) && mode !== "story" ? before.cut.coverAssetId ?? null : null;
-  let cover: CoverForPost | null = null;
-  try {
-    cover = photoId ? await coverForPost(scope, photoId) : null;
-  } catch (err) {
-    // Only the cover's own refusals are for the person; a database or storage error stays what it is.
-    const message = (err as Error).message;
-    if (message === COVER_PHOTO_GONE || message === COVER_PHOTO_NO_COPY) throw new CloudScheduleError(message);
-    throw err;
-  }
+  const cover = photoId ? await photoCover(scope, photoId) : null;
 
   return db.transaction(async (tx) => {
     const [row] = await tx.select().from(reelCuts).where(and(inScope(scope, ref), eq(reelCuts.status, "ready"))).for("update");
@@ -127,7 +150,8 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
     if (cut.cloudStale?.final) throw new CloudScheduleError(STALE_FINAL);
     // With a cover photo the frame is optional (kept as the cut's fallback cover); when sent it must still be inside the video.
-    if (mode !== "story" && (!cover || coverAt !== undefined) && (coverAt === undefined || !Number.isFinite(coverAt) || coverAt < 0 || coverAt > cut.seconds + 0.5)) throw new CloudScheduleError("the cover frame is outside the video");
+    const badFrame = mode !== "story" && (!cover || coverAt !== undefined) ? coverFrameProblem(coverAt, cut.seconds) : null;
+    if (badFrame) throw new CloudScheduleError(badFrame);
     // A Story must fit Instagram's limits (length and file size): refused here in plain words, not when it fails to post.
     if (mode === "story") {
       const fileId = cut.finalMediaId ?? cut.mediaId;
@@ -214,8 +238,8 @@ async function schedulePictures(tx: Tx, scope: CutScope, brandId: string, row: R
   const frame = postFrameOf(cut);
   // Checked on the locked row: the pictures may have been sent again since the caller read them.
   const story = isPictureStory(cut);
-  if (story && mode !== undefined && mode !== "story") throw new CloudScheduleError(STORY_ONLY);
-  if (!story && mode !== undefined && mode !== "normal") throw new CloudScheduleError(mode === "story" ? GRID_PICTURE_NOT_STORY : "a carousel or picture post always goes on the grid");
+  const badMode = pictureModeProblem(story, mode);
+  if (badMode) throw new CloudScheduleError(badMode);
   if (!story && !caption) throw new CloudScheduleError("caption is empty");
   if (story && collaborators.length > 0) throw new CloudScheduleError("A Story can't have collaborators.");
   const format = story ? ("story" as const) : kind;

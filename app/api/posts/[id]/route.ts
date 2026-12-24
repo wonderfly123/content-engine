@@ -1,7 +1,7 @@
 /**
  * /api/posts/[id]
  *   GET    → fetch one post with its draft fields
- *   PATCH  → update scheduled_for (drag-drop reschedule on calendar); a brand admin's (403 for editors)
+ *   PATCH  → update scheduled_for (drag-drop reschedule on calendar), and its cut's time with it; a brand admin's (403 for editors)
  *   DELETE → cancel a queued post (NOT used for published posts); a brand admin's (403 for editors)
  *
  * Only `status='queued'` posts may be PATCHed or DELETEd; the calendar UI
@@ -15,6 +15,7 @@ import { db } from "@/lib/db";
 import { drafts, posts } from "@/lib/db/schema";
 import { recordEvent } from "@/lib/pipelines/events";
 import { guard, requireOwned, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
+import { movePost } from "@/lib/calendar/move-post";
 
 export const runtime = "nodejs";
 
@@ -81,31 +82,20 @@ export const PATCH = guard(async (req: NextRequest, ctx: RouteContext) => {
   }
 
   const access = await requireOwnedBrandAdmin(posts, id);
-  const mine = and(eq(posts.id, id), eq(posts.brandId, access.brandId));
-  const existing = await db
-    .select({ id: posts.id, status: posts.status })
-    .from(posts)
-    .where(mine)
-    .limit(1);
-  const row = existing[0];
-  if (!row) {
+  // The cut the post was made from moves with it.
+  const moved = await movePost(access.brandId, id, target);
+  if (!moved.ok && moved.reason === "not_found") {
     return NextResponse.json(
       { data: null, error: { code: "not_found" } },
       { status: 404 },
     );
   }
-  if (row.status !== "queued") {
+  if (!moved.ok) {
     return NextResponse.json(
       { data: null, error: { code: "not_queued", message: "Only queued posts can be rescheduled" } },
       { status: 409 },
     );
   }
-
-  const [updated] = await db
-    .update(posts)
-    .set({ scheduledFor: target, updatedAt: new Date() })
-    .where(mine)
-    .returning();
 
   await recordEvent({
     entityType: "post",
@@ -115,7 +105,7 @@ export const PATCH = guard(async (req: NextRequest, ctx: RouteContext) => {
     note: `Rescheduled to ${target.toISOString()}`,
   });
 
-  return NextResponse.json({ data: { post: updated }, error: null });
+  return NextResponse.json({ data: { post: moved.post }, error: null });
 });
 
 export const DELETE = guard(async (_req: NextRequest, ctx: RouteContext) => {

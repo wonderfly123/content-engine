@@ -5,6 +5,7 @@ import { schema } from "@/lib/db";
 import { checkUserTags } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, REEL_MODES } from "@/lib/reels/placement";
 import { unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
+import { editScheduledCut, HOOK_IN_VIDEO } from "@/lib/reels/schedule-edit";
 import { approveCut } from "@/lib/reels/schedule-row";
 import { readsLocalReels } from "@/lib/reels/stores/local-files";
 
@@ -45,6 +46,33 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   try {
     const done = await approveCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook, collaborators: collabs.names, userTags: tags.names }, await readsLocalReels());
     return NextResponse.json(done);
+  } catch (err) {
+    if (err instanceof AccessError) throw err;
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+  }
+});
+
+/** The fields of a scheduled cut that can change; the ones left out stay as they are. Anything else is refused. */
+const editSchema = z.strictObject({
+  ref: z.string().uuid(),
+  caption: bodySchema.shape.caption.optional(),
+  when: bodySchema.shape.when.optional(),
+  mode: bodySchema.shape.mode,
+  coverAt: bodySchema.shape.coverAt,
+  collaborators: bodySchema.shape.collaborators,
+  userTags: bodySchema.shape.userTags,
+});
+
+/** Changes a cut that is already on the calendar, without taking its post off it (lib/reels/schedule-edit.ts). */
+export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
+  const body: unknown = await req.json().catch(() => null);
+  const access = await requireOwnedBrandAdmin(schema.reelCuts, (body as { ref?: unknown } | null)?.ref);
+  if ((body as { hook?: unknown }).hook !== undefined) return NextResponse.json({ error: HOOK_IN_VIDEO }, { status: 400 });
+  const parsed = editSchema.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+  const { ref, when, ...change } = parsed.data;
+  try {
+    return NextResponse.json({ cut: await editScheduledCut(access, ref, { ...change, ...(when ? { when: new Date(when) } : {}) }, await readsLocalReels()) });
   } catch (err) {
     if (err instanceof AccessError) throw err;
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
