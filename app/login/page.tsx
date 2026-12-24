@@ -19,9 +19,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Logo dark />
         <div className="relative z-10">
           <p className="text-5xl font-bold leading-tight text-white">
-            Raw clips in.
+            Quality content
             <br />
-            <span className="bg-gradient-to-r from-amber-400 to-orange-500 bg-clip-text text-transparent">Finished reels out.</span>
+            <span className="bg-gradient-to-r from-amber-400 to-orange-500 bg-clip-text text-transparent">at scale.</span>
           </p>
           <p className="mt-4 text-lg text-gray-400">Edited by AI, approved by you.</p>
         </div>
