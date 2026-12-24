@@ -164,7 +164,7 @@ struct ClaudeQueueView: View {
                         Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.caption).foregroundStyle(.secondary)
                         if let note = cut.note, !note.isEmpty { Text(note).font(.subheadline) }
                         ForEach(Array((cut.clipNotes ?? []).enumerated()), id: \.offset) { _, pinned in
-                            Text("\(pinned.clip.map { "Clip \($0): " } ?? "")\(pinned.text ?? "")").font(.subheadline)
+                            Text("\(pinned.label.map { "\($0): " } ?? "")\(pinned.text ?? "")").font(.subheadline)
                         }
                         if cut.queueNote.isEmpty { Text("No note.").font(.subheadline).foregroundStyle(.secondary) }
                     }

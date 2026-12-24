@@ -13,7 +13,8 @@ struct FirstReviewPanel: View {
     @State private var own: String
     @State private var busy = false
     @State private var error: String?
-    @State private var sendingBack = false
+    /// Where the video was when "Send back" was tapped; set while its sheet is up.
+    @State private var sendingBack: SendBackStart?
     /// What is happening to the take right now, shown in the button that sends it.
     @State private var sending = ""
     @StateObject private var voice = VoiceTake()
@@ -60,7 +61,7 @@ struct FirstReviewPanel: View {
                 if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             }
         }
-        .sheet(isPresented: $sendingBack) { SendBackSheet(cut: cut, api: api, done: done) }
+        .sheet(item: $sendingBack) { SendBackSheet(cut: cut, api: api, startAt: $0.seconds, done: done) }
         // Leaving in the middle of sending would hide whether it worked.
         .navigationBarBackButtonHidden(busy)
     }
@@ -106,7 +107,7 @@ struct FirstReviewPanel: View {
             } else {
                 accept("Accept", withTake: false)
             }
-            Button { sendingBack = true } label: { Text("Send back to Claude").frame(maxWidth: .infinity, minHeight: 32) }
+            Button { sendingBack = SendBackStart(pausing: video) } label: { Text("Send back to Claude").frame(maxWidth: .infinity, minHeight: 32) }
                 .buttonStyle(.bordered)
                 .disabled(busy || (cut.isPicture && cut.rendering != nil))
         }

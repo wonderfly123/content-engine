@@ -50,7 +50,9 @@ struct CutDetailView: View {
         if cut.inFirstReview {
             FirstReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done)
         } else if cut.stage == "final_review" {
-            FinalReviewPanel(cut: cut, brand: brand, api: api, done: done, lost: { model.saveError = $0 })
+            FinalReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, lost: { model.saveError = $0 }, changed: {
+                if let slug = brand.slug { await model.load(api, slug: slug) }
+            })
         } else if cut.stage == "scheduled" {
             ScheduledPanel(cut: cut, brand: brand, api: api, done: done, post: post, moved: moved)
         } else {
@@ -65,60 +67,4 @@ struct CutDetailView: View {
 @MainActor
 private final class VideoHolder: ObservableObject {
     let player = LoopPlayer()
-}
-
-/// "Send back to Claude": a note on what should change.
-struct SendBackSheet: View {
-    let cut: ReelCut
-    let api: API
-    let done: (String) async -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var note = ""
-    @State private var busy = false
-    @State private var error: String?
-
-    private var trimmed: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                TextField("Say what should change", text: $note, axis: .vertical)
-                    .lineLimit(5...10)
-                    .padding(12)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-                Button { Task { await send() } } label: {
-                    HStack {
-                        if busy { ProgressView().tint(.white) }
-                        Text("Send back").font(.headline)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.orange)
-                .disabled(busy || trimmed.isEmpty)
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                Spacer()
-            }
-            .padding(20)
-            .navigationTitle("Send back to Claude")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
-        }
-        .presentationDetents([.medium, .large])
-        .interactiveDismissDisabled(busy)
-    }
-
-    private func send() async {
-        busy = true
-        error = nil
-        do {
-            // The server takes at most 2000 characters.
-            try await api.requestChanges(ref: cut.ref, note: String(trimmed.prefix(2000)))
-            dismiss()
-            await done("Sent back with your note")
-        } catch {
-            self.error = error.localizedDescription
-            busy = false
-        }
-    }
 }

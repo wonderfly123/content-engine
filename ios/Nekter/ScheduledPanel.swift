@@ -20,7 +20,12 @@ struct ScheduledPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Scheduled").font(.headline)
-            Text("\(when) · \(cut.placementLabel)\(post == nil ? ". See the Calendar." : "")").font(.subheadline).foregroundStyle(.secondary)
+            Text(when).font(.subheadline)
+            WhereItGoes(place: cut.destination)
+            // A carousel or single picture has no "Where it goes" to pick again.
+            if brand.canApprove && !cut.isPicture {
+                Text("To change where it goes, unschedule it and pick again in Final review.").font(.footnote).foregroundStyle(.secondary)
+            }
             if let names = cut.collaborators, !names.isEmpty {
                 Text("Collab with \(names.map { "@\($0)" }.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary)
             }

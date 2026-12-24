@@ -4,7 +4,13 @@ import Foundation
 // promise is optional, so a new or missing field never breaks the list.
 
 struct ReelCut: Decodable, Identifiable, Hashable {
-    struct ClipNote: Decodable, Hashable { let clip: Int?; let text: String? }
+    struct ClipNote: Decodable, Hashable {
+        let clip: Int?
+        let text: String?
+        /// The section of the cut it is about, in seconds.
+        let at: Double?
+        let until: Double?
+    }
     struct Plan: Decodable, Hashable {
         let date: String?
         let time: String?
@@ -46,6 +52,8 @@ struct ReelCut: Decodable, Identifiable, Hashable {
     let pendingEdit: PendingEdit?
     let note: String?
     let clipNotes: [ClipNote]?
+    /// Whether the server has the cut's clip list, so notes can be pinned to clips.
+    let clips: Bool?
     let caption: String?
     let hook: String?
     let hookBurned: String?

@@ -49,10 +49,9 @@ struct PostDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(post.name(cut)).font(.title3.bold())
-                    Text("\(post.date.formatted(date: .abbreviated, time: .shortened)) · \(post.whereText(cut))")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(post.date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
                 }
+                WhereItGoes(place: post.destination(cut))
                 if let status = post.statusLabel {
                     Text(status).font(.subheadline.weight(.medium)).foregroundStyle(post.status == "failed" ? Color.red : Color.secondary)
                 }
@@ -106,7 +105,7 @@ struct PostDetailView: View {
     }
 
     @ViewBuilder private var details: some View {
-        let story = post.whereText(cut) == "Story"
+        let story = post.destination(cut) == .story
         let names = post.collaborators(cut)
         let tags = post.tags(cut)
         if !story && !names.isEmpty {
