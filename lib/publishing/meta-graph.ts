@@ -318,6 +318,8 @@ export interface InstagramMediaItem {
   timestamp: string;
   /** Short-lived CDN URL of a still image for the post. Copy it somewhere durable. */
   imageUrl: string | null;
+  /** Reels only: false when the Reel is kept off the profile grid (Reels tab only, or a trial Reel). Undefined when Instagram does not say. */
+  sharedToFeed?: boolean;
 }
 
 /** Everything the account has published (newest first), following pagination. */
@@ -328,12 +330,12 @@ export async function listInstagramMedia(args: {
 }): Promise<InstagramMediaItem[]> {
   const out: InstagramMediaItem[] = [];
   let url: string | undefined = withParams(`/${args.accountId}/media`, {
-    fields: "id,caption,media_type,media_product_type,permalink,timestamp,thumbnail_url,media_url",
+    fields: "id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp,thumbnail_url,media_url",
     limit: "100",
     access_token: args.accessToken,
   });
   while (url && out.length < (args.maxItems ?? 2000)) {
-    const page: { data?: Array<Record<string, string>>; paging?: { next?: string } } = await graphCall(url);
+    const page: { data?: Array<Record<string, string> & { is_shared_to_feed?: boolean }>; paging?: { next?: string } } = await graphCall(url);
     for (const m of page.data ?? []) {
       out.push({
         id: m.id,
@@ -343,6 +345,7 @@ export async function listInstagramMedia(args: {
         permalink: m.permalink ?? "",
         timestamp: m.timestamp,
         imageUrl: m.thumbnail_url ?? (m.media_type === "VIDEO" ? null : (m.media_url ?? null)),
+        ...(typeof m.is_shared_to_feed === "boolean" ? { sharedToFeed: m.is_shared_to_feed } : {}),
       });
     }
     url = page.paging?.next;

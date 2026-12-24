@@ -84,6 +84,15 @@ export type GridTile =
 export const LIVE_TILE_CAP = 30;
 
 /**
+ * Whether a published post shows on the profile grid. A Story never does, and neither does a Reel Instagram reports
+ * as not shared to the feed (kept to the Reels tab, or a trial Reel). A Reel Instagram says nothing about counts as on the grid.
+ */
+export function showsOnGrid(m: { productType: string; sharedToFeed?: boolean }): boolean {
+  if (m.productType === "STORY") return false;
+  return !(m.productType === "REELS" && m.sharedToFeed === false);
+}
+
+/**
  * Why a post stays off the profile grid: a Story, a Trial Reel (shown to non-followers only) or a Reel kept to the
  * Reels tab. The cut's own record wins; without a cut the draft's meta says the same thing. Null means it is on the grid.
  */
