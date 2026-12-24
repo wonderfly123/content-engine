@@ -3,7 +3,7 @@ import { CalendarRange } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** Videos | Plan tabs (with a "Plan" button on the right) under the Final review title. Links, so each tab is its own page and `?cut=` deep links keep working. */
+/** Videos | Plan tabs (with a "See plan" button on the right) under the Final review title. Links, so each tab is its own page and `?cut=` deep links keep working. */
 export function FinalReviewTabs({ active }: { active: "videos" | "plan" }) {
   const tabs = [
     { key: "videos", label: "Videos", href: "/instagram/final" },
@@ -28,7 +28,7 @@ export function FinalReviewTabs({ active }: { active: "videos" | "plan" }) {
       {active !== "plan" && (
         <Button asChild variant="outline" size="sm" className="mb-1.5 ml-auto h-8">
           <Link href="/instagram/plan">
-            <CalendarRange className="mr-1.5 h-4 w-4" aria-hidden="true" />Plan
+            <CalendarRange className="mr-1.5 h-4 w-4" aria-hidden="true" />See plan
           </Link>
         </Button>
       )}

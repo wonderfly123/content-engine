@@ -60,7 +60,8 @@ export function PlanView() {
   const planned = useMemo(() => plannedCuts(cuts), [cuts]);
   const tray = useMemo(() => unplannedCuts(cuts), [cuts]);
   const scheduledItems = useMemo(() => toScheduledItems(postsQ.data ?? [], cuts), [postsQ.data, cuts]);
-  const lanes = useMemo(() => planEntryLanes(planned, scheduledItems), [planned, scheduledItems]);
+  // Only today's and later scheduled posts go on the timeline: an old failed one would stretch it back and push today off screen.
+  const lanes = useMemo(() => planEntryLanes(planned, scheduledItems.filter((i) => localDayOf(i.post.scheduledFor) >= today)), [planned, scheduledItems, today]);
   const days = useMemo(() => spanDays([...lanes.keys()], today, { after: ROOM_AFTER, emptyDays: EMPTY_DAYS }), [lanes, today]);
   const problems = useMemo(() => {
     const now = new Date();
