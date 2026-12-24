@@ -201,7 +201,9 @@ describe("newcomers who are turned away", () => {
 
 describe("the request form", () => {
   const post = async (body: unknown) => {
-    const res = await callRoute("app/auth/request-access/route.ts", "POST", { body });
+    // A handle is required, so one is sent unless the test says otherwise (`instagram: undefined` leaves it out).
+    const sent = body && { instagram: "brand", ...(body as object) };
+    const res = await callRoute("app/auth/request-access/route.ts", "POST", { body: sent });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   it("stores a new email, lowercased", async () => {
@@ -213,8 +215,14 @@ describe("the request form", () => {
     await post({ name: "Hi", email: "HELLO@example.test" });
     expect(await rows()).toMatchObject([{ requestCount: 2 }]);
   });
+  it("answers 400 to a missing or blank handle", async () => {
+    for (const instagram of [undefined, null, "", "   "]) {
+      expect(await post({ name: "Hi", email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "Enter your Instagram handle.", field: "instagram" } });
+    }
+    expect(await rows()).toHaveLength(0);
+  });
   it("answers ok to a filled honeypot and stores nothing", async () => {
-    expect(await post({ email: "bot@example.test", website: "http://spam" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await post({ email: "bot@example.test", instagram: undefined, website: "http://spam" })).toEqual({ status: 200, body: { ok: true } });
     expect(await rows()).toHaveLength(0);
   });
   it("answers the same for an email that has an account, and stores nothing", async () => {
@@ -254,7 +262,7 @@ describe("the request form", () => {
   });
   it("replaces details with new ones and never wipes them with blanks", async () => {
     await post({ name: "First", email: "a@example.test", instagram: "one", reason: "Reels" });
-    await post({ name: "Second", email: "a@example.test", instagram: "", reason: "   " });
+    await post({ name: "Second", email: "a@example.test", instagram: "one", reason: "   " });
     expect(await rows()).toMatchObject([{ name: "Second", instagram: "one", reason: "Reels" }]);
     await post({ name: "Second", email: "a@example.test", instagram: "two", reason: "Stories" });
     expect(await rows()).toMatchObject([{ instagram: "two", reason: "Stories", requestCount: 3 }]);

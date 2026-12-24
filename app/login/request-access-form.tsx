@@ -70,9 +70,9 @@ export function RequestAccessForm() {
       </div>
       <div>
         <label htmlFor="request-instagram" className={LABEL}>
-          Instagram handle <span className="font-normal text-gray-400">(optional)</span>
+          Instagram handle
         </label>
-        <input {...field("instagram")} type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} placeholder="@yourbrand" className={`${FIELD} h-10`} />
+        <input {...field("instagram")} type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} required maxLength={200} placeholder="@yourbrand" className={`${FIELD} h-10`} />
       </div>
       <div>
         <label htmlFor="request-reason" className={LABEL}>
