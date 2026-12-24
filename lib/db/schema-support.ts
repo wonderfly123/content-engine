@@ -7,7 +7,7 @@
  * No route lets an organization read these rows.
  */
 import { sql } from "drizzle-orm";
-import { check, date, index, numeric, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, date, index, integer, numeric, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { workspaces } from "./schema";
 
 export const supportViews = pgTable(
@@ -63,4 +63,36 @@ export const spendAlertsSent = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [unique("spend_alerts_sent_month_kind_scope_key").on(t.month, t.kind, t.scope), check("spend_alerts_sent_kind_check", sql`${t.kind} in ('total', 'organization')`)],
+);
+
+/**
+ * People who asked for an account and do not have one yet (lib/auth/access-requests.ts): from the sign-in page's
+ * form, or by signing in with a Google account that has no Nekter account. One row per email (trimmed and
+ * lowercased). Nekter Support approves or declines them in Support > Requests; an approved row becomes `joined`
+ * when that email signs in. Written and read only by the server.
+ */
+export const accessRequests = pgTable(
+  "access_requests",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    email: text().notNull().unique("access_requests_email_unique"),
+    name: text(),
+    /** Their Instagram handle, without "@", lowercase. */
+    instagram: text(),
+    /** What they said they will use Nekter for. */
+    reason: text(),
+    source: text({ enum: ["form", "google"] }).notNull(),
+    status: text({ enum: ["new", "approved", "declined", "joined"] }).notNull().default("new"),
+    requestCount: integer("request_count").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    lastRequestedAt: timestamp("last_requested_at", { withTimezone: true }).defaultNow().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** Supabase auth user id of the Nekter Support person who approved or declined it. */
+    decidedBy: uuid("decided_by"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }),
+  },
+  (t) => [
+    check("access_requests_source_check", sql`${t.source} in ('form', 'google')`),
+    check("access_requests_status_check", sql`${t.status} in ('new', 'approved', 'declined', 'joined')`),
+  ],
 );

@@ -163,6 +163,9 @@ describe("coverage", () => {
       // The first time each person's Claude used the connector (lib/mcp/first-use.ts): one row per person, written by the
       // connector's tool runner with the caller's own id and read only for the signed-in person's own dashboard.
       "connector_first_use",
+      // People asking for an account (lib/auth/access-requests.ts): they belong to no organization yet. Listed and
+      // decided only by the Support route (requireSupport); written by sign-in and the public request form.
+      "access_requests",
     ];
     const missing = (Object.values(schema) as unknown[])
       .filter((t): t is PgTable => is(t, PgTable))

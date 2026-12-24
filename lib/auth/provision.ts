@@ -64,7 +64,7 @@ export interface AccessOutcome {
 }
 
 /** Whether the person already belongs to any workspace (an account from before approval existed). */
-async function hasMembership(userId: string): Promise<boolean> {
+export async function hasMembership(userId: string): Promise<boolean> {
   const [row] = await db.select({ workspaceId: schema.workspaceMembers.workspaceId }).from(schema.workspaceMembers).where(eq(schema.workspaceMembers.userId, userId)).limit(1);
   return Boolean(row);
 }

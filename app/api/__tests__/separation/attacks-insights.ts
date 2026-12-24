@@ -125,6 +125,14 @@ export const routes: RouteAttack[] = [
     build: () => ({ body: { month: "2026-12", service: "Vercel", amountUsd: 20, note: "taken over" } }),
     skipOwnerControl: ADMIN_ONLY,
   },
+  // Access requests (Nekter Support only): the list of people asking for an account, and approving one.
+  { route: "app/api/support/access-requests/route.ts", method: "GET", build: () => ({}), skipOwnerControl: ADMIN_ONLY },
+  {
+    route: "app/api/support/access-requests/route.ts",
+    method: "PATCH",
+    build: () => ({ body: { id: "00000000-0000-4000-8000-000000000001", action: "approve" } }),
+    skipOwnerControl: ADMIN_ONLY,
+  },
   { route: "app/api/support/skill/history/route.ts", method: "GET", build: () => ({ query: { path: "hooks.md" } }), skipOwnerControl: ADMIN_ONLY },
 
   // Reels: every cut is a reel_cuts row named by `ref` and checked against the row's brand. With `brand`, any member
