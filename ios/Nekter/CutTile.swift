@@ -21,7 +21,10 @@ struct CutTile: View {
                 }
             Text(cut.title).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             Text(cut.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            if cut.stage == "scheduled" { Text(postsAt).font(.caption.weight(.medium)).foregroundStyle(.orange) }
+            if cut.stage == "scheduled" {
+                Text(postsAt).font(.caption.weight(.medium)).foregroundStyle(.orange)
+                PlaceLine(place: cut.destination)
+            }
             if cut.stage == "editing" { Text("With the editor").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

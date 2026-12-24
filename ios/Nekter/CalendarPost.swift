@@ -18,6 +18,8 @@ struct CalendarPost: Decodable, Identifiable, Hashable {
     struct Meta: Decodable, Hashable {
         var title: String?
         var trialReel = false
+        /// The trial Reel is one Instagram moves to everyone by itself.
+        var trialAuto = false
         var reelsOnly = false
         var collaborators: [String] = []
         var userTags: [String] = []
@@ -28,7 +30,10 @@ struct CalendarPost: Decodable, Identifiable, Hashable {
             guard let box = try? decoder.container(keyedBy: Key.self) else { return }
             title = try? box.decode(String.self, forKey: .title)
             if let flag = try? box.decode(Bool.self, forKey: .trialReel) { trialReel = flag }
-            else if let text = try? box.decode(String.self, forKey: .trialReel) { trialReel = !text.isEmpty }
+            else if let text = try? box.decode(String.self, forKey: .trialReel) {
+                trialReel = !text.isEmpty
+                trialAuto = text == "auto"
+            }
             reelsOnly = (try? box.decode(Bool.self, forKey: .reelsOnly)) ?? false
             collaborators = (try? box.decode([String].self, forKey: .collaborators)) ?? []
             userTags = (try? box.decode([String].self, forKey: .userTags)) ?? []
@@ -49,21 +54,6 @@ struct CalendarPost: Decodable, Identifiable, Hashable {
         }
     }
 
-    /// Where it goes, in the website's words. The cut's own record wins, else the draft's.
-    func whereText(_ cut: ReelCut?) -> String {
-        if let cut {
-            if cut.placement == "story" { return "Story" }
-            if cut.isPicture { return cut.kind == "image" ? "Single picture" : "Carousel" }
-            if cut.trial != nil { return "Trial Reel" }
-            return cut.placement == "reels-only" ? "Reels tab only" : "Reels and grid"
-        }
-        if format == "story" { return "Story" }
-        if format == "image" { return "Single picture" }
-        if format == "carousel" || format == "post" { return "Carousel" }
-        if metaJson?.trialReel == true { return "Trial Reel" }
-        return metaJson?.reelsOnly == true ? "Reels tab only" : "Reels and grid"
-    }
-
     /// The cut's title, else the draft's, else the start of the caption, else what it is.
     func name(_ cut: ReelCut?) -> String {
         for title in [cut?.title, metaJson?.title] {
@@ -72,11 +62,11 @@ struct CalendarPost: Decodable, Identifiable, Hashable {
         let line = (cut?.caption ?? caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").first ?? ""
         let words = line.split(whereSeparator: \.isWhitespace)
         if !words.isEmpty { return words.prefix(6).joined(separator: " ") + (words.count > 6 ? "…" : "") }
-        switch whereText(cut) {
-        case "Story": return "Story"
-        case "Trial Reel": return "Trial Reel"
-        case "Carousel", "Single picture": return "Picture post"
-        default: return "Reel"
+        switch destination(cut) {
+        case .story: return "Story"
+        case .trial: return "Trial Reel"
+        case .carousel, .picture: return "Picture post"
+        case .grid, .reelsOnly: return "Reel"
         }
     }
 
@@ -126,11 +116,4 @@ extension ReelCut {
         return f.date(from: "\(date)T\(time)")
     }
 
-    /// Where a planned cut would go, in the website's words.
-    var plannedWhere: String {
-        if isPictureStory || plan?.mode == "story" { return "Story" }
-        if isPicture { return kind == "image" ? "Single picture" : "Carousel" }
-        if plan?.mode?.hasPrefix("trial") == true { return "Trial Reel" }
-        return plan?.mode == "reels-only" ? "Reels tab only" : "Reels and grid"
-    }
 }

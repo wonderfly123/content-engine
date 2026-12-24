@@ -79,12 +79,4 @@ extension ReelCut {
     var startingCollaborators: [String] { plan.map { $0.collaborators ?? [] } ?? collaborators ?? [] }
     var startingUserTags: [String] { plan.map { $0.userTags ?? [] } ?? userTags ?? [] }
 
-    /// How a scheduled cut reads.
-    var placementLabel: String {
-        if isPictureStory { return "photo Story" }
-        if isPicture { return kind == "image" ? "picture post" : "carousel" }
-        if placement == "story" { return "Story" }
-        if let trial { return trial == "auto" ? "Trial Reel, graduates automatically" : "Trial Reel, you graduate it" }
-        return placement == "reels-only" ? "Reel in the Reels tab only" : "Reel on the Reels tab and grid"
-    }
 }

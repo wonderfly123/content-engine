@@ -21,7 +21,7 @@ struct AgendaRow: View {
                 Text(entry.date.formatted(date: .omitted, time: .shortened)).font(.caption.weight(.semibold)).foregroundStyle(.orange)
                 switch entry {
                 case .post(let post, let cut):
-                    lines(post.name(cut), post.whereText(cut), collab: !post.collaborators(cut).isEmpty)
+                    lines(post.name(cut), post.destination(cut), collab: !post.collaborators(cut).isEmpty)
                     if let status = post.statusLabel {
                         Text(status).font(.caption.weight(.medium)).foregroundStyle(post.status == "failed" ? Color.red : Color.secondary)
                     }
@@ -29,7 +29,7 @@ struct AgendaRow: View {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(3)
                     }
                 case .planned(let cut, _):
-                    lines(cut.title, cut.plannedWhere, collab: !(cut.plan?.collaborators ?? []).isEmpty)
+                    lines(cut.title, cut.plannedDestination, collab: !(cut.plan?.collaborators ?? []).isEmpty)
                     Text("Planned, not scheduled").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -41,10 +41,10 @@ struct AgendaRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func lines(_ name: String, _ place: String, collab: Bool) -> some View {
+    @ViewBuilder private func lines(_ name: String, _ place: Destination, collab: Bool) -> some View {
         Text(name).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
         HStack(spacing: 4) {
-            Text(place)
+            PlaceLine(place: place)
             if collab { Image(systemName: "person.2").accessibilityLabel("With collaborators") }
         }
         .font(.caption)
