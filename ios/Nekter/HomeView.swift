@@ -18,6 +18,8 @@ final class BrandStore: ObservableObject {
             let stored = UserDefaults.standard.string(forKey: "brandID") ?? ""
             if let pick = brand(stored), pick.id != stored { UserDefaults.standard.set(pick.id, forKey: "brandID") }
         } catch {
+            // A refresh stopped because the screen changed is not a failure.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
             self.error = error.localizedDescription
         }
     }
