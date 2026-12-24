@@ -35,6 +35,9 @@ apply. Pass the person's request as `request`. Then write, in the job folder:
   differs from `intake.md`, `hooks.md`, `captions.md` or the profiles, it wins (the request still wins over it).
 - The music: download each track from its link with `curl -fsSL -o "music/<file>" "<url>"`, using the `file`
   name the brief gives. Links expire, so download at the start. List in `job.json` only the tracks that arrived.
+- No tracks and `epidemicSound` false: the cut is made without music. Tell the person once how to add some: connect
+  Epidemic Sound in Settings > AI keys, upload tracks they have the rights to in Settings > Music, or add a sound in
+  Instagram when posting.
 
 ## Edit
 

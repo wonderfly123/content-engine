@@ -1,9 +1,10 @@
 /**
  * The editor's music library, per brand: tracks on R2 (`music/library/...`) that each brand lists,
- * uploads and switches on or off in Settings > Music. A brand starts with a copy of the platform
- * library (rows with no brand and no workspace), imported from the owner's music folder by
- * scripts/import-music.ts, which reads that folder's index.tsv (tempo, first beat, beat strength,
- * loudest 15 s) so the editor can cut on the beat. Several brands' rows may share one R2 object.
+ * uploads and switches on or off in Settings > Music. A brand starts with no tracks. Only brands of the
+ * organizations listed in MUSIC_STARTER_WORKSPACE_IDS start with a copy of the platform library (rows
+ * with no brand and no workspace), imported from the owner's music folder by scripts/import-music.ts,
+ * which reads that folder's index.tsv (tempo, first beat, beat strength, loudest 15 s) so the editor
+ * can cut on the beat. Several brands' rows may share one R2 object.
  */
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -18,12 +19,18 @@ export type MusicTrack = typeof musicTracks.$inferSelect;
 /** One brand's own tracks (brand and its workspace both match). */
 const ownedBy = (brandId: string, workspaceId: string) => and(eq(musicTracks.brandId, brandId), eq(musicTracks.workspaceId, workspaceId));
 
+/** The organizations (workspace ids) whose new brands get the platform library: MUSIC_STARTER_WORKSPACE_IDS, comma separated. */
+export function starterWorkspaceIds(env: Record<string, string | undefined> = process.env): Set<string> {
+  return new Set((env.MUSIC_STARTER_WORKSPACE_IDS ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean));
+}
+
 /**
- * Gives a brand its starting library once: a copy of the platform library, the first time its
- * tracks are listed or an editor job is built. Marked done with `musicSeeded` in the brand's
- * settings in the same transaction (the brand row is locked meanwhile), so a brand that later turns
- * off or loses all its tracks is never refilled. A brand that already has tracks of its own is only
- * marked. While the platform library is empty there is nothing to copy and the brand stays unmarked.
+ * Settles a brand's starting library once, the first time its tracks are listed or an editor job is
+ * built: a brand of a listed organization (starterWorkspaceIds) gets a copy of the platform library,
+ * every other brand starts empty. Marked done with `musicSeeded` in the brand's settings in the same
+ * transaction (the brand row is locked meanwhile), so a brand is never filled or refilled later. A
+ * brand that already has tracks of its own is only marked. For a listed organization, while the
+ * platform library is empty there is nothing to copy and the brand stays unmarked.
  */
 export async function ensureBrandTracks(brandId: string, workspaceId: string): Promise<void> {
   const seeded = async (q: Pick<typeof db, "select">, lock: boolean) => {
@@ -39,7 +46,7 @@ export async function ensureBrandTracks(brandId: string, workspaceId: string): P
   await db.transaction(async (tx) => {
     if ((await seeded(tx, true)) !== false) return;
     const [own] = await tx.select({ id: musicTracks.id }).from(musicTracks).where(eq(musicTracks.brandId, brandId)).limit(1);
-    if (!own) {
+    if (!own && starterWorkspaceIds().has(workspaceId.toLowerCase())) {
       const platform = await tx.select().from(musicTracks).where(and(isNull(musicTracks.brandId), isNull(musicTracks.workspaceId)));
       if (platform.length === 0) return;
       await tx
@@ -79,7 +86,7 @@ export async function usableTracks(job: { workspaceId: string; brandId: string |
   return new Map(rows.map((t) => [t.id, t]));
 }
 
-/** Every track in the brand's library (on and off), for Settings > Music. Seeds a new brand first. */
+/** Every track in the brand's library (on and off), for Settings > Music. Settles a new brand's starting library first. */
 export async function listBrandTracks(brandId: string, workspaceId: string): Promise<MusicTrack[]> {
   await ensureBrandTracks(brandId, workspaceId);
   return db.select().from(musicTracks).where(ownedBy(brandId, workspaceId)).orderBy(asc(musicTracks.title), asc(musicTracks.r2Key));

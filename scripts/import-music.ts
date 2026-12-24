@@ -48,7 +48,7 @@ async function main() {
       loudestFrom: row.loudestFrom,
       source: `ai-video-editing/music/${row.path.split("/")[0]}`,
     };
-    // The platform library (no brand): new brands start with a copy of it (lib/music/library.ts ensureBrandTracks).
+    // The platform library (no brand): new brands of listed organizations start with a copy of it (lib/music/library.ts ensureBrandTracks).
     await db.insert(schema.musicTracks).values(values).onConflictDoUpdate({ target: schema.musicTracks.r2Key, targetWhere: sql`brand_id IS NULL`, set: values });
   }
   console.log(`${rows.length} tracks in the library (${uploaded} uploaded, ${rows.length - uploaded} already on R2).`);

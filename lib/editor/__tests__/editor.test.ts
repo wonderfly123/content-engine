@@ -146,7 +146,8 @@ describe("handOffToEditor", () => {
     expect(sent.music.find((t: { title: string }) => t.title === "Odd Tempo").bpm).toBeNull();
   });
 
-  it("a brand with no library of its own gets a copy of the platform library on its first job", async () => {
+  it("a listed organization's brand with no library of its own gets a copy of the platform library on its first job", async () => {
+    vi.stubEnv("MUSIC_STARTER_WORKSPACE_IDS", a.workspaceId);
     await db.delete(schema.musicTracks).where(eq(schema.musicTracks.brandId, a.brandId));
     await db.insert(schema.musicTracks).values([track("Platform Song", { bpm: 124 }), track("Platform Off", { active: false }), track("Bravo Legacy", { workspaceId: b.workspaceId })]);
     await say("make a reel");

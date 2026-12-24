@@ -1,5 +1,5 @@
 /**
- * Per-brand music libraries: seeding a new brand from the platform library (once), what jobs get,
+ * Per-brand music libraries: seeding a listed organization's new brand from the platform library (once), what jobs get,
  * what the callback accepts, and managing one brand's tracks. In-memory database.
  */
 import { eq, sql } from "drizzle-orm";
@@ -24,6 +24,7 @@ import {
   isBrandUploadKey,
   listBrandTracks,
   setBrandTrackActive,
+  starterWorkspaceIds,
   tracksForBrand,
   usableTracks,
 } from "../library";
@@ -50,6 +51,7 @@ beforeEach(async () => {
   await db.execute(sql.raw(`truncate table ${names} cascade`));
   a = await seedWorkspace(db, "Alpha", "00000000-0000-4000-8000-00000000000a");
   b = await seedWorkspace(db, "Bravo", "00000000-0000-4000-8000-00000000000b");
+  vi.stubEnv("MUSIC_STARTER_WORKSPACE_IDS", a.workspaceId);
   await db.insert(schema.musicTracks).values([track("Platform Song", { bpm: 120 }), track("Platform Off", { active: false }), track("Alpha Legacy", { workspaceId: a.workspaceId })]);
 });
 
@@ -89,6 +91,24 @@ describe("ensureBrandTracks", () => {
     const fresh = await newBrand(a.workspaceId, "fresh");
     await ensureBrandTracks(fresh.id, a.workspaceId);
     expect(await settings(fresh.id)).toEqual({});
+  });
+});
+
+describe("organizations without the starter library", () => {
+  it.each([["unset", undefined], ["empty", ""], ["listing only another organization", "11111111-1111-4111-8111-111111111111"]])("with the list %s, a new brand gets no tracks and is marked, so it is never filled later", async (_name, value) => {
+    vi.stubEnv("MUSIC_STARTER_WORKSPACE_IDS", value);
+    const fresh = await newBrand(a.workspaceId, "fresh");
+    expect(await listBrandTracks(fresh.id, a.workspaceId)).toEqual([]);
+    expect(await brandRows(fresh.id)).toEqual([]);
+    expect(await settings(fresh.id)).toMatchObject({ musicSeeded: true });
+    vi.stubEnv("MUSIC_STARTER_WORKSPACE_IDS", a.workspaceId);
+    expect(await tracksForBrand(fresh.id, a.workspaceId)).toEqual([]);
+  });
+
+  it("reads the list as comma-separated ids, trimmed, in any case", () => {
+    expect([...starterWorkspaceIds({ MUSIC_STARTER_WORKSPACE_IDS: " ABC-1 , def-2,, " })]).toEqual(["abc-1", "def-2"]);
+    expect(starterWorkspaceIds({}).size).toBe(0);
+    expect(starterWorkspaceIds({ MUSIC_STARTER_WORKSPACE_IDS: "" }).size).toBe(0);
   });
 });
 

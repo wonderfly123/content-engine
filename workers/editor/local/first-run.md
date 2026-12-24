@@ -86,7 +86,10 @@ longer. Upload each, then list the titles and give the review link. Tell them th
 Read `epidemicSound` in the brief.
 - True: ask what feel they want in a few words, call `search_music` (with `brand`), and offer 3 to 5 tracks as
   title, artist and bpm. Let them pick one and name any they reject.
-- False: offer 3 to 5 of the brand's own tracks from the brief the same way.
+- False, and the brief lists tracks: offer 3 to 5 of the brand's own tracks from the brief the same way.
+- False, and the brief lists no tracks: do not remake a cut. Tell them the three ways to get music, then move on:
+  connect Epidemic Sound in Settings > AI keys; upload tracks they have the rights to in Settings > Music (Meta Sound
+  Collection and Pixabay Music are free sources); or keep cuts without music and add a sound in Instagram when posting.
 
 Remake one cut with the pick (`guide/SKILL.md`, "Change the song") and upload it as a new version (same `job`
 and `cut_id`). Record the kept and

@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
 import { connectionsForCaller } from "@/lib/credentials/view";
 import { platformCovers } from "@/lib/credentials/platform";
+import { listCredentials } from "@/lib/credentials/store";
 import { FLOW_STEP_COUNT, flowStateOf, resumeStep, skipConnectStep } from "@/lib/onboarding/flow";
 import { hasInstagramConnection } from "@/lib/onboarding/instagram-captions";
 import { reviewInitial } from "@/lib/onboarding/review-initial";
@@ -78,6 +79,10 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
 
   const instagramConnected = step === 3 || step === 6 ? await hasInstagramConnection(brand.id) : false;
 
+  // Statuses only, never the key. The same test the editor's brief uses (lib/mcp/edit-brief.ts).
+  const epidemic = step === 6 ? (await listCredentials(access.workspaceId).catch(() => [])).find((c) => c.provider === "epidemic_sound") : undefined;
+  const epidemicConnected = Boolean(epidemic?.connected && epidemic.status !== "failing");
+
   return (
     <div className="space-y-6">
       <StepIndicator current={Math.min(step, FLOW_STEP_COUNT)} hidden={skipConnect && step !== 2 ? [2] : []} />
@@ -102,6 +107,7 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
         <Extras
           brandId={brand.id}
           instagramConnected={instagramConnected}
+          epidemicConnected={epidemicConnected}
           justConnected={connected === "1"}
           appId={process.env.NEXT_PUBLIC_META_APP_ID}
           redirectUri={process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI}

@@ -93,7 +93,7 @@ export interface EditorJobRequest {
   skillFiles?: Record<string, string>;
   /**
    * The music the editor may lay under a cut: the job's brand's active tracks
-   * (Settings > Music; a new brand's starts as a copy of the platform library, lib/music/library.ts),
+   * (Settings > Music; lib/music/library.ts says which new brands start with tracks),
    * with presigned links. Empty when there are none or
    * they can't be read; the cuts are then silent.
    */
