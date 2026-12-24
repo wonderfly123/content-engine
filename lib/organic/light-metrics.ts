@@ -18,7 +18,8 @@ export const DEFAULT_PERIOD: Period = { range: "30d", from: null, to: null };
 export type LightCurrent = Pick<ToplineMetrics, "followers" | "views" | "stayedPast3sPct" | "postsPublished">;
 
 export interface LightPrevious {
-  views: number;
+  /** Null when the route cannot compare views fairly (post sums). */
+  views: number | null;
   stayedPast3sPct: number | null;
 }
 

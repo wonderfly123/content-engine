@@ -52,6 +52,7 @@ describe("lightMetrics", () => {
     expect(trends({ views: 100, stayedPast3sPct: 50 }, null)).toEqual([]);
     expect(trends(null, "previous 30 days")).toEqual([]);
     expect(trends({ views: 0, stayedPast3sPct: null }, "previous 30 days")).toEqual([]);
+    expect(trends({ views: null, stayedPast3sPct: null }, "previous 30 days")).toEqual([]);
   });
 });
 

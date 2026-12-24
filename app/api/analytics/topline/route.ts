@@ -9,8 +9,9 @@
  * the window, old posts included). For "all time", and whenever the account call fails, they are
  * summed from the posts published in the window instead; `viewsSource` says which.
  *
- * With compare=1 (and a range other than "all") the response also has `previous`: views and
- * stayed-past-3s for the window of equal length just before, counted the same way, or null.
+ * With compare=1 (and a range other than "all") the response also has `previous`: views (account-wide
+ * only; null when the current views are post sums) and stayed-past-3s for the window of equal length
+ * just before, or null.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { guard, requireBrand } from "@/lib/auth/workspace";
@@ -32,13 +33,14 @@ export const dynamic = "force-dynamic";
 const querySchema = z.object({ brandId: z.string().uuid(), compare: z.literal("1").nullable().catch(null) });
 
 interface PreviousNumbers {
-  views: number;
+  /** Null when views are summed from posts: older posts have had longer to collect views, so the two windows would not compare fairly. */
+  views: number | null;
   stayedPast3sPct: number | null;
 }
 
 /**
  * The same two numbers for the window before this one. `account` is the Instagram login when the current
- * views are account-wide; null when they are post sums, so the two are always counted the same way.
+ * views are account-wide; null when they are post sums, and then there is no previous views figure.
  * Returns null on any failure: a missing comparison must never fail the request.
  */
 async function loadPrevious(args: {
@@ -56,7 +58,7 @@ async function loadPrevious(args: {
       account ? fetchInstagramAccountTotals({ ...account, since: start, until: end }) : null,
     ]);
     const summary = summarizePosts(filterRows(rows, { ...filters, channels: [activeChannel(filters)] }, { start, end }));
-    return { views: totals ? totals.views : summary.views, stayedPast3sPct: summary.stayedPast3sPct };
+    return { views: totals ? totals.views : null, stayedPast3sPct: summary.stayedPast3sPct };
   } catch {
     return null;
   }
