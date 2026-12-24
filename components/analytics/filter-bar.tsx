@@ -13,6 +13,7 @@ import {
 import type { Channel } from "@/lib/db/enums";
 import {
   activeChannel,
+  customRangeLabel,
   parseFilters,
   serializeFilters,
   type AnalyticsFilters,
@@ -89,6 +90,8 @@ export function FilterBar({
           <SelectItem value="30d">Last 30 days</SelectItem>
           <SelectItem value="90d">Last 90 days</SelectItem>
           <SelectItem value="all">All time</SelectItem>
+          {/* Only reachable through a link (the Organic social period filter); listed so the trigger is not blank. */}
+          {filters.dateRange === "custom" && <SelectItem value="custom">{customRangeLabel(filters.from, filters.to)}</SelectItem>}
         </SelectContent>
       </Select>
 

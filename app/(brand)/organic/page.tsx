@@ -55,7 +55,7 @@ export default function OrganicSocialPage() {
         </Card>
       ) : (
         <>
-          <LightMetrics brandId={brandId} compact />
+          <LightMetrics key={brandId} brandId={brandId} />
           <section aria-label={`${brand.name} organic pipeline`} className="rounded-lg border bg-card p-2">
             <PipelineBoard brandId={brandId} brandSlug={brand.slug} />
           </section>
