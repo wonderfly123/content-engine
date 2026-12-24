@@ -56,7 +56,7 @@ struct FinalReviewPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             CutSections(
-                cut: cut, api: api, choices: $choices, editable: sections, shownPlace: cut.chosenPlace, shownTime: cut.planTime,
+                cut: cut, api: api, brandID: brand.id, choices: $choices, editable: sections, shownPlace: cut.chosenPlace, shownTime: cut.planTime,
                 typing: $typing, video: video, busy: busy, coverChanged: changed
             )
             if !brand.canEdit {

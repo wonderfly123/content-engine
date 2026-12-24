@@ -15,6 +15,7 @@ struct CutEditable: OptionSet {
 struct CutSections: View {
     let cut: ReelCut
     let api: API
+    let brandID: String
     @Binding var choices: CutChoices
     var editable: CutEditable = []
     /// What the read-only "Where it goes" and "Date and time" say; nil when nobody has chosen.
@@ -63,7 +64,7 @@ struct CutSections: View {
     private var cover: some View {
         CoverSection(
             cut: cut, api: api, cover: $choices.cover, editable: editable.contains(.cover), story: story,
-            saves: coverSaves, disabled: busy, video: video, changed: coverChanged
+            saves: coverSaves, disabled: busy, video: video, changed: coverChanged, brandID: brandID
         )
     }
 }
