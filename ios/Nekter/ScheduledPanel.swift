@@ -11,12 +11,7 @@ struct ScheduledPanel: View {
     @State private var busy = false
     @State private var error: String?
 
-    private var when: String {
-        guard let text = cut.scheduledFor,
-              let date = (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))
-        else { return "" }
-        return date.formatted(date: .abbreviated, time: .shortened)
-    }
+    private var when: String { cut.scheduledDate?.formatted(date: .abbreviated, time: .shortened) ?? "" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

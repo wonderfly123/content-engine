@@ -21,11 +21,16 @@ struct CutTile: View {
                 }
             Text(cut.title).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
             Text(cut.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            if cut.stage == "scheduled" { Text("Scheduled").font(.caption.weight(.medium)).foregroundStyle(.orange) }
+            if cut.stage == "scheduled" { Text(postsAt).font(.caption.weight(.medium)).foregroundStyle(.orange) }
             if cut.stage == "editing" { Text("With the editor").font(.caption.weight(.medium)).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    /// "Jan 8 at 8:00 PM", or just "Scheduled" when the server sent no readable time.
+    private var postsAt: String {
+        cut.scheduledDate?.formatted(.dateTime.month(.abbreviated).day().hour().minute()) ?? "Scheduled"
     }
 
     private func badge(_ label: String, fill: Color = Color(.systemBackground).opacity(0.85), text: Color = .primary) -> some View {

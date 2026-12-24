@@ -5,6 +5,7 @@ import SwiftUI
 struct LoopVideo: View {
     let cut: ReelCut
     let api: API
+    let maxHeight: CGFloat
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var player = LoopPlayer()
     @State private var attempt = 0
@@ -26,13 +27,15 @@ struct LoopVideo: View {
                     Image(systemName: "play.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.85))
                 }
             }
-            .aspectRatio(9.0 / 16.0, contentMode: .fit)
-            .frame(maxHeight: 460)
+            .aspectRatio(player.aspect, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .onTapGesture { player.toggle() }
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(player.playing ? "Pause" : "Play")
+            // Full width, unless that would make it taller than maxHeight: then narrower and centered.
+            .frame(maxWidth: maxHeight * player.aspect)
+            .frame(maxWidth: .infinity)
 
             Slider(value: Binding(get: { player.time }, set: { player.seek($0) }), in: 0...max(player.duration, 0.1)) { player.scrubbing($0) }
                 .disabled(!player.ready)
@@ -47,6 +50,8 @@ struct LoopVideo: View {
 @MainActor
 final class LoopPlayer: ObservableObject {
     let player = AVPlayer()
+    /// Width divided by height, 9:16 until the video says otherwise.
+    @Published private(set) var aspect: CGFloat = 9.0 / 16.0
     @Published private(set) var time = 0.0
     @Published private(set) var duration = 0.0
     @Published private(set) var playing = false
@@ -69,11 +74,13 @@ final class LoopPlayer: ObservableObject {
             let url = try await api.reelMediaURL(ref: cut.ref, file: cut.videoFile, version: "\(cut.version ?? 1)")
             let item = AVPlayerItem(url: url)
             let length = try await item.asset.load(.duration).seconds
+            let shape = await Self.aspect(of: item.asset)
             try Task.checkCancellation()
             // Sound even with the ringer switch off, as a video app does.
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             player.replaceCurrentItem(with: item)
             observe(item)
+            if let shape { aspect = shape }
             duration = length.isFinite ? length : 0
             time = 0
             loaded = key
@@ -82,6 +89,16 @@ final class LoopPlayer: ObservableObject {
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
+    }
+
+    /// The picture's shape as it is shown, after any rotation the file asks for.
+    private static func aspect(of asset: AVAsset) async -> CGFloat? {
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform)
+        else { return nil }
+        let shown = natural.applying(transform)
+        guard shown.width != 0, shown.height != 0 else { return nil }
+        return abs(shown.width / shown.height)
     }
 
     private func observe(_ item: AVPlayerItem) {

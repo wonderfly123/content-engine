@@ -10,6 +10,8 @@ struct CutDetailView: View {
     let api: API
     let done: (String) async -> Void
     let close: () -> Void
+    /// The whole screen's height, which the keyboard does not change.
+    @State private var screenHeight: CGFloat = 800
 
     private var cut: ReelCut? { model.cuts.first { $0.ref == ref && $0.listed(on: page) && $0.canOpen } }
 
@@ -21,13 +23,18 @@ struct CutDetailView: View {
                         Text(cut.title).font(.title3.bold())
                         Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.subheadline).foregroundStyle(.secondary)
                     }
-                    if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api) }
+                    if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
                 }
                 .padding(16)
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .background {
+            Color.clear
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         // The cut left this list (approved or sent back somewhere else): the screen closes, as on the website.

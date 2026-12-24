@@ -6,6 +6,7 @@ enum ReviewRoute: Hashable {
 }
 
 /// "Review and edit" and "Final review", as on the website: one tile per cut, grouped by job.
+/// Scheduled cuts have their own segment, one grid in the order they post.
 struct ReviewView: View {
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.scenePhase) private var scenePhase
@@ -55,8 +56,10 @@ struct ReviewView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 Picker("Stage", selection: $page) {
-                    Text("Review and edit · \(model.cuts.listed(on: .cuts).count)").tag(ReviewPage.cuts)
-                    Text("Final review · \(model.cuts.listed(on: .final).count)").tag(ReviewPage.final)
+                    // Short names: three segments with counts have to fit a phone's width.
+                    Text("Review · \(model.cuts.listed(on: .cuts).count)").tag(ReviewPage.cuts)
+                    Text("Final · \(model.cuts.listed(on: .final).count)").tag(ReviewPage.final)
+                    Text("Scheduled · \(model.cuts.listed(on: .scheduled).count)").tag(ReviewPage.scheduled)
                 }
                 .pickerStyle(.segmented)
 
@@ -85,23 +88,31 @@ struct ReviewView: View {
                         .padding(.vertical, 48)
                 }
 
-                ForEach(jobs, id: \.self) { job in
-                    Text(humanizeJob(job)).font(.headline)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 16) {
-                        ForEach(shown.filter { $0.job == job }) { cut in
-                            if cut.canOpen {
-                                NavigationLink(value: ReviewRoute.cut(cut.ref, page)) { CutTile(cut: cut, api: api) }
-                                    .buttonStyle(.plain)
-                            } else {
-                                CutTile(cut: cut, api: api)
-                            }
-                        }
+                if page == .scheduled {
+                    grid(shown)
+                } else {
+                    ForEach(jobs, id: \.self) { job in
+                        Text(humanizeJob(job)).font(.headline)
+                        grid(shown.filter { $0.job == job })
                     }
                 }
             }
             .padding(16)
         }
         .refreshable { await refresh() }
+    }
+
+    private func grid(_ cuts: [ReelCut]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 16) {
+            ForEach(cuts) { cut in
+                if cut.canOpen {
+                    NavigationLink(value: ReviewRoute.cut(cut.ref, page)) { CutTile(cut: cut, api: api) }
+                        .buttonStyle(.plain)
+                } else {
+                    CutTile(cut: cut, api: api)
+                }
+            }
+        }
     }
 
     private func emptyLine(_ shown: [ReelCut]) -> String? {

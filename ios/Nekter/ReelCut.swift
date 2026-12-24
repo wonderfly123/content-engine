@@ -65,6 +65,13 @@ struct ReelCut: Decodable, Identifiable, Hashable {
     let preparing: [Preparing]?
 
     var id: String { ref }
+
+    /// When it goes out. The server sends ISO 8601, with or without fractional seconds.
+    var scheduledDate: Date? {
+        guard let text = scheduledFor else { return nil }
+        return (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(text, strategy: .iso8601))
+    }
 }
 
 // MARK: - What it is (lib/reels/cut-display.ts, components/reels/picture-logic.ts)
@@ -137,10 +144,14 @@ extension ReelCut {
 // MARK: - Which list it is on (lib/reels/review-lists.ts)
 
 enum ReviewPage: CaseIterable {
-    case claude, cuts, final
+    case claude, cuts, final, scheduled
 
     fileprivate var stages: [String] {
-        self == .final ? ["final_review", "editing", "scheduled"] : ["cut_review", "voiceover"]
+        switch self {
+        case .claude, .cuts: return ["cut_review", "voiceover"]
+        case .final: return ["final_review", "editing"]
+        case .scheduled: return ["scheduled"]
+        }
     }
 }
 
@@ -156,7 +167,8 @@ extension ReelCut {
         switch page {
         case .claude: return sentBack
         case .cuts: return inFirstReview && !sentBack && finishing != true
-        case .final: return ReviewPage.final.stages.contains(stage) || finishingInBackground
+        case .final: return page.stages.contains(stage) || finishingInBackground
+        case .scheduled: return page.stages.contains(stage)
         }
     }
 
@@ -167,8 +179,16 @@ extension ReelCut {
 
 extension [ReelCut] {
     /// A page's cuts: by stage, then job; within a job the server's order is kept.
+    /// Scheduled cuts go by when they post, soonest first.
     func listed(on page: ReviewPage) -> [ReelCut] {
-        enumerated()
+        if page == .scheduled {
+            return filter { $0.listed(on: page) }
+                .enumerated()
+                .map { (offset: $0.offset, date: $0.element.scheduledDate ?? .distantFuture, cut: $0.element) }
+                .sorted { ($0.date, $0.offset) < ($1.date, $1.offset) }
+                .map(\.cut)
+        }
+        return enumerated()
             .filter { $0.element.listed(on: page) }
             .sorted { a, b in
                 let (x, y) = (a.element.stageOrder(on: page), b.element.stageOrder(on: page))

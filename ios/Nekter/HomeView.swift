@@ -23,7 +23,8 @@ final class BrandStore: ObservableObject {
     }
 }
 
-/// Signed in: the review pipeline first, then chats when the brand has them.
+/// Signed in: the review pipeline first, then chats when the brand has them. Without chats there
+/// is only one place to be, so there is no tab bar.
 struct HomeView: View {
     enum Tab { case review, chats }
 
@@ -36,14 +37,19 @@ struct HomeView: View {
     private var hasChats: Bool { store.brand(brandID).map { $0.chatsEnabled ?? true } ?? false }
 
     var body: some View {
-        TabView(selection: $tab) {
-            ReviewView(store: store, visible: tab == .review)
-                .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
-                .tag(Tab.review)
+        // A real container, so the load below does not run again when the tab bar comes or goes.
+        ZStack {
             if hasChats {
-                ChatsView(store: store)
-                    .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
-                    .tag(Tab.chats)
+                TabView(selection: $tab) {
+                    ReviewView(store: store, visible: tab == .review)
+                        .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
+                        .tag(Tab.review)
+                    ChatsView(store: store)
+                        .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+                        .tag(Tab.chats)
+                }
+            } else {
+                ReviewView(store: store, visible: true)
             }
         }
         .tint(.orange)
