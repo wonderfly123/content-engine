@@ -1,6 +1,6 @@
 /**
  * Read-only Instagram Graph calls for the connector's engagement tools: the comments on the brand's
- * own posts and the posts that tag the brand. Kept apart from lib/publishing on purpose: nothing in
+ * own posts, the posts that tag the brand, and the brand's direct message conversations. Kept apart from lib/publishing on purpose: nothing in
  * this file can post, schedule, reply or change anything on Instagram.
  */
 const GRAPH_VERSION = "v21.0";
@@ -142,5 +142,62 @@ export async function listInstagramTaggedMedia(args: { accountId: string; access
     mediaType: m.media_type ?? "",
     likeCount: typeof m.like_count === "number" ? m.like_count : null,
     commentsCount: typeof m.comments_count === "number" ? m.comments_count : null,
+  }));
+}
+
+export interface InstagramConversation {
+  id: string;
+  updatedTime: string;
+  /** The other people in the conversation (the brand's own account left out). */
+  participants: Array<{ id: string; username: string }>;
+  /** Newest first. */
+  messages: Array<{ id: string; fromUsername: string; fromId: string; fromUs: boolean; text: string; createdTime: string }>;
+}
+
+interface RawParty {
+  id?: string;
+  username?: string;
+}
+interface RawConversation {
+  id: string;
+  updated_time?: string;
+  participants?: { data?: RawParty[] };
+  messages?: { data?: Array<{ id: string; created_time?: string; from?: RawParty; message?: string }> };
+}
+
+/**
+ * The brand's Instagram direct message conversations, most recently active first (one page), each
+ * with its newest messages. Read only. Asked through the Facebook Page the Instagram account is
+ * linked to, with the Page's token. Needs the instagram_manage_messages permission. Instagram only
+ * lists the main inbox: message requests that were never accepted are not included.
+ */
+export async function listInstagramConversations(args: {
+  pageId: string;
+  igAccountId: string;
+  accessToken: string;
+  limit?: number;
+  messagesPerConversation?: number;
+}): Promise<InstagramConversation[]> {
+  const perConversation = Math.min(20, Math.max(1, args.messagesPerConversation ?? 5));
+  const page: { data?: RawConversation[] } = await graphCall(
+    withParams(`/${args.pageId}/conversations`, {
+      platform: "instagram",
+      fields: `id,updated_time,participants,messages.limit(${perConversation}){id,created_time,from,message}`,
+      limit: String(Math.min(50, args.limit ?? 20)),
+      access_token: args.accessToken,
+    }),
+  );
+  return (page.data ?? []).map((c) => ({
+    id: c.id,
+    updatedTime: c.updated_time ?? "",
+    participants: (c.participants?.data ?? []).filter((p) => p.id !== args.igAccountId).map((p) => ({ id: p.id ?? "", username: p.username ?? "" })),
+    messages: (c.messages?.data ?? []).map((m) => ({
+      id: m.id,
+      fromUsername: m.from?.username ?? "",
+      fromId: m.from?.id ?? "",
+      fromUs: m.from?.id === args.igAccountId,
+      text: m.message ?? "",
+      createdTime: m.created_time ?? "",
+    })),
   }));
 }

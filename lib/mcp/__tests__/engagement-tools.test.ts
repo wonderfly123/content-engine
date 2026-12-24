@@ -4,17 +4,17 @@ import { vi } from "vitest";
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { afterEach, describe, expect, it } from "vitest";
-import { InstagramReadError, listInstagramComments, listInstagramMediaCommentCounts, listInstagramTaggedMedia } from "@/lib/analytics/instagram-engagement";
-import { META_BASE_SCOPES, META_COMMENTS_SCOPE, metaScopes } from "@/lib/connections/meta-scopes";
+import { InstagramReadError, listInstagramComments, listInstagramConversations, listInstagramMediaCommentCounts, listInstagramTaggedMedia } from "@/lib/analytics/instagram-engagement";
+import { META_BASE_SCOPES, META_COMMENTS_SCOPE, META_MESSAGES_SCOPE, metaScopes } from "@/lib/connections/meta-scopes";
 import { allTools } from "../tools";
-import { engagementTools, explainGraphError, NEEDS_PERMISSION, shapeComment } from "../tools/engagement";
+import { engagementTools, explainGraphError, listDirectMessages, NEEDS_MESSAGES_PERMISSION, NEEDS_PERMISSION, shapeComment } from "../tools/engagement";
 
 const respond = (body: unknown, status = 200) => vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("engagement tools", () => {
   it("are read only, brand scoped, behind Analytics, and registered", () => {
-    expect(engagementTools.map((t) => `${t.name}:${t.feature}/${t.mode}/${t.brandScoped}`)).toEqual(["list_comments:analytics/read/true", "list_tagged_posts:analytics/read/true"]);
+    expect(engagementTools.map((t) => `${t.name}:${t.feature}/${t.mode}/${t.brandScoped}`)).toEqual(["list_comments:analytics/read/true", "list_tagged_posts:analytics/read/true", "list_direct_messages:analytics/read/true"]);
     const names = new Set(allTools.map((t) => t.name));
     for (const t of engagementTools) {
       expect(names.has(t.name)).toBe(true);
@@ -42,11 +42,34 @@ describe("engagement tools", () => {
   });
 });
 
+describe("direct messages", () => {
+  it("are refused to anyone below brand admin, before anything is read", async () => {
+    const ctx = { role: "editor", brand: { id: "b1", slug: "alpha" } } as never;
+    expect(await listDirectMessages.handler({} as never, ctx)).toEqual({ error: "Only a brand admin can read direct messages." });
+  });
+  it("explain a missing messages permission in their own words", () => {
+    const denied = new InstagramReadError("(#200) Requires instagram_manage_messages permission", "oauth_exception", 400);
+    expect(explainGraphError(denied, [...META_BASE_SCOPES], { scope: META_MESSAGES_SCOPE, message: NEEDS_MESSAGES_PERMISSION })).toEqual({ error: NEEDS_MESSAGES_PERMISSION });
+  });
+  it("read conversations through the Page, marking which messages are ours", async () => {
+    const fetchImpl = respond({ data: [{ id: "t1", updated_time: "2026-12-23T10:00:00+0000", participants: { data: [{ id: "178", username: "us" }, { id: "9", username: "planner" }] }, messages: { data: [{ id: "m2", created_time: "t2", from: { id: "9", username: "planner" }, message: "what dates?" }, { id: "m1", created_time: "t1", from: { id: "178", username: "us" }, message: "hi" }] } }] });
+    vi.stubGlobal("fetch", fetchImpl);
+    const out = await listInstagramConversations({ pageId: "555", igAccountId: "178", accessToken: "tok" });
+    expect(out[0]!.participants).toEqual([{ id: "9", username: "planner" }]);
+    expect(out[0]!.messages.map((m) => [m.fromUs, m.text])).toEqual([[false, "what dates?"], [true, "hi"]]);
+    const url = decodeURIComponent(String(fetchImpl.mock.calls[0]![0]));
+    expect(url).toContain("/555/conversations?");
+    expect(url).toContain("platform=instagram");
+  });
+});
+
 describe("Meta scopes", () => {
   it("asks for the comments permission only when the switch is on", () => {
-    expect(metaScopes(undefined)).toEqual([...META_BASE_SCOPES]);
-    expect(metaScopes("0")).not.toContain(META_COMMENTS_SCOPE);
+    expect(metaScopes(undefined, undefined)).toEqual([...META_BASE_SCOPES]);
+    expect(metaScopes("0", undefined)).not.toContain(META_COMMENTS_SCOPE);
     expect(metaScopes("1")).toContain(META_COMMENTS_SCOPE);
+    expect(metaScopes("1")).not.toContain(META_MESSAGES_SCOPE);
+    expect(metaScopes(undefined, "1")).toEqual([...META_BASE_SCOPES, META_MESSAGES_SCOPE, "pages_manage_metadata"]);
   });
 });
 
