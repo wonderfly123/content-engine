@@ -1,13 +1,13 @@
 /**
  * Engagement tools (read only): who commented on the brand's Instagram posts, which posts by
- * other accounts tag the brand, and the brand's direct message conversations. Unlike the analytics tools these ask Instagram directly on each
- * call, through the brand's own connection, and store nothing. They never reply, like, follow or
- * message: people do that.
+ * other accounts tag the brand, and the brand's direct message conversations. Comments and tags are
+ * asked of Instagram directly on each call, through the brand's own connection, and not stored.
+ * Direct messages are read from what Meta has pushed to Nekter's webhook (lib/instagram-messages).
+ * No tool replies, likes, follows or messages: people do that.
  *
  * Comments and tags need the instagram_manage_comments permission on the brand's Instagram
- * connection, and direct messages need instagram_manage_messages (see lib/connections/meta-scopes.ts).
- * Without the permission a tool answers with a plain explanation. Direct messages are private, so
- * that tool is also limited to brand admins.
+ * connection (see lib/connections/meta-scopes.ts). Without it a tool answers with a plain
+ * explanation. Direct messages are private, so that tool is also limited to brand admins.
  */
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -16,13 +16,13 @@ import { db } from "@/lib/db";
 import { channelConnections, posts } from "@/lib/db/schema";
 import {
   listInstagramComments,
-  listInstagramConversations,
   listInstagramMediaCommentCounts,
   listInstagramTaggedMedia,
   InstagramReadError,
   type InstagramComment,
 } from "@/lib/analytics/instagram-engagement";
-import { META_COMMENTS_SCOPE, META_MESSAGES_SCOPE } from "@/lib/connections/meta-scopes";
+import { META_COMMENTS_SCOPE } from "@/lib/connections/meta-scopes";
+import { readSavedConversations, savingSince, type SavedConversation } from "@/lib/instagram-messages/read";
 import { defineTool } from "../registry";
 import { clip, idArg, MAX_PAGE, openableUrl, requireBrandRecord } from "./helpers";
 
@@ -35,12 +35,8 @@ export const NEEDS_PERMISSION =
   "Instagram has not given Nekter permission to read comments for this brand. An admin needs to reconnect Instagram in Nekter (Settings, Channels) and approve the comments permission.";
 const NOT_CONNECTED = "This brand has no connected Instagram account.";
 
-export const NEEDS_MESSAGES_PERMISSION =
-  "Instagram has not given Nekter permission to read direct messages for this brand. An admin needs to reconnect Instagram in Nekter (Settings, Channels) and approve the messages permission.";
-
 interface IgConnection {
   accountId: string;
-  pageId: string | null;
   accessToken: string;
   scopes: string[];
 }
@@ -54,14 +50,14 @@ async function instagramConnection(brandId: string): Promise<IgConnection | null
   if (!conn || conn.status !== "connected") return null;
   const accountId = conn.metaJson.igBusinessId ?? conn.externalAccountId;
   if (!accountId) return null;
-  return { accountId, pageId: conn.metaJson.fbPageId ?? null, accessToken: conn.accessToken, scopes: conn.metaJson.scopes ?? [] };
+  return { accountId, accessToken: conn.accessToken, scopes: conn.metaJson.scopes ?? [] };
 }
 
 /** Turns an Instagram refusal into something a person can act on; anything else is rethrown. */
-export function explainGraphError(err: unknown, scopes: string[], needs: { scope: string; message: string } = { scope: META_COMMENTS_SCOPE, message: NEEDS_PERMISSION }): { error: string } {
+export function explainGraphError(err: unknown, scopes: string[]): { error: string } {
   if (err instanceof InstagramReadError) {
     if (err.code === "rate_limit") return { error: "Instagram is rate limiting this account. Try again in a few minutes." };
-    if (!scopes.includes(needs.scope) || /permission|\(#10\)|\(#200\)/i.test(err.message)) return { error: needs.message };
+    if (!scopes.includes(META_COMMENTS_SCOPE) || /permission|\(#10\)|\(#200\)/i.test(err.message)) return { error: NEEDS_PERMISSION };
     if (err.code === "oauth_exception") return { error: "The Instagram connection has expired. An admin needs to reconnect Instagram in Nekter." };
     return { error: `Instagram could not answer: ${clip(err.message, 200).text}` };
   }
@@ -197,11 +193,33 @@ export const listTaggedPosts = defineTool({
   },
 });
 
+const SAVED_NOTE = "Only messages Nekter has received and saved since saving was switched on for this brand. Earlier messages are not included.";
+const EMPTY_NOTE = "No messages have arrived for this brand since saving was switched on.";
+
+/** One saved conversation shaped for output. Instagram-scoped ids are never part of it. */
+export function shapeConversation(c: SavedConversation) {
+  const newest = c.messages[0];
+  const lastFromUs = newest ? newest.fromUs : c.lastMessageFromUs;
+  const them = c.participantUsername || "them";
+  return {
+    with: [c.participantUsername || "unknown"],
+    lastActivityAt: c.lastMessageAt.toISOString(),
+    lastMessageFrom: lastFromUs ? "us" : "them",
+    waitingOnUs: !lastFromUs,
+    messages: c.messages.map((m) => ({
+      from: m.fromUs ? "us" : them,
+      // A photo or a shared post has no words: say what it was.
+      text: clip(m.text || m.attachmentTypes.map((t) => `[${t}]`).join(" "), 500).text,
+      at: m.sentAt.toISOString(),
+    })),
+  };
+}
+
 export const listDirectMessages = defineTool({
   name: "list_direct_messages",
   title: "Instagram direct messages",
   description:
-    "The brand's Instagram direct message conversations, most recently active first: who it is with, the newest messages, who wrote last and when. Use it to see who replied and who is waiting for an answer. Read only: it never sends or replies. Brand admins only.",
+    "The brand's Instagram direct messages that Nekter has saved since saving began, most recently active conversation first: who it is with, the newest messages, who wrote last and when. Use it to see who is waiting for an answer. Read only: it never sends or replies. Brand admins only.",
   feature: "analytics",
   mode: "read",
   brandScoped: true,
@@ -213,34 +231,26 @@ export const listDirectMessages = defineTool({
   handler: async (args, ctx) => {
     // Private messages: a read tool has no role floor of its own, so it is held to brand admins here.
     if (!atLeast(ctx.role, "brand_admin")) return { error: "Only a brand admin can read direct messages." };
-    const conn = await instagramConnection(ctx.brand!.id);
-    if (!conn) return { error: NOT_CONNECTED };
-    if (!conn.pageId) return { error: "This brand's Instagram connection has no linked Facebook Page. An admin needs to reconnect Instagram in Nekter." };
-    const limit = Math.min(MAX_PAGE, args.limit ?? 20);
+    const brandId = ctx.brand!.id;
+    if (!(await instagramConnection(brandId))) return { error: NOT_CONNECTED };
     const sinceDays = args.sinceDays ?? 14;
-    const sinceMs = Date.now() - sinceDays * DAY_MS;
-    try {
-      const all = await listInstagramConversations({ pageId: conn.pageId, igAccountId: conn.accountId, accessToken: conn.accessToken, limit: MAX_PAGE, messagesPerConversation: args.messages ?? 3 });
-      const recent = all.filter((c) => atOrAfter(c.updatedTime, sinceMs));
-      return {
-        brand: ctx.brand!.slug,
-        sinceDays,
-        conversations: recent.slice(0, limit).map((c) => {
-          const last = c.messages[0];
-          return {
-            with: c.participants.map((p) => p.username).filter(Boolean),
-            lastActivityAt: c.updatedTime,
-            lastMessageFrom: last ? (last.fromUs ? "us" : "them") : null,
-            waitingOnUs: last ? !last.fromUs : null,
-            messages: c.messages.map((m) => ({ from: m.fromUs ? "us" : m.fromUsername || "them", text: clip(m.text, 500).text, at: m.createdTime })),
-          };
-        }),
-        hasMore: recent.length > limit,
-        note: "Main inbox only. Message requests that were never accepted are not listed.",
-      };
-    } catch (err) {
-      return explainGraphError(err, conn.scopes, { scope: META_MESSAGES_SCOPE, message: NEEDS_MESSAGES_PERMISSION });
-    }
+    const [first, saved] = await Promise.all([
+      savingSince(brandId),
+      readSavedConversations({
+        brandId,
+        since: new Date(Date.now() - sinceDays * DAY_MS),
+        limit: Math.min(MAX_PAGE, args.limit ?? 20),
+        messagesPerConversation: args.messages ?? 3,
+      }),
+    ]);
+    return {
+      brand: ctx.brand!.slug,
+      sinceDays,
+      conversations: saved.conversations.map(shapeConversation),
+      hasMore: saved.hasMore,
+      savingSince: first?.toISOString() ?? null,
+      note: first ? SAVED_NOTE : EMPTY_NOTE,
+    };
   },
 });
 

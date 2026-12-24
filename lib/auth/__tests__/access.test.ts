@@ -46,6 +46,7 @@ describe("decideAccess", () => {
   });
   it("lets Salesmsg's webhook through without a session (it checks its token itself)", () => {
     expect(decideAccess("/api/salesmsg/sms", null)).toEqual({ kind: "allow" });
+    expect(decideAccess("/api/webhooks/instagram", null)).toEqual({ kind: "allow" });
     // Only that prefix: the app's conversation routes still need a session.
     expect(decideAccess("/api/conversations", null)).toMatchObject({ kind: "deny", status: 401 });
     expect(decideAccess("/api/salesmsg-other", null)).toMatchObject({ kind: "deny", status: 401 });

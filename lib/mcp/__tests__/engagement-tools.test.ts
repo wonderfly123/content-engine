@@ -4,10 +4,10 @@ import { vi } from "vitest";
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { afterEach, describe, expect, it } from "vitest";
-import { InstagramReadError, listInstagramComments, listInstagramConversations, listInstagramMediaCommentCounts, listInstagramTaggedMedia } from "@/lib/analytics/instagram-engagement";
+import { InstagramReadError, listInstagramComments, listInstagramMediaCommentCounts, listInstagramTaggedMedia } from "@/lib/analytics/instagram-engagement";
 import { META_BASE_SCOPES, META_COMMENTS_SCOPE, META_MESSAGES_SCOPE, metaScopes } from "@/lib/connections/meta-scopes";
 import { allTools } from "../tools";
-import { engagementTools, explainGraphError, listDirectMessages, NEEDS_MESSAGES_PERMISSION, NEEDS_PERMISSION, shapeComment } from "../tools/engagement";
+import { engagementTools, explainGraphError, listDirectMessages, NEEDS_PERMISSION, shapeComment, shapeConversation } from "../tools/engagement";
 
 const respond = (body: unknown, status = 200) => vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }));
 afterEach(() => vi.unstubAllGlobals());
@@ -47,19 +47,30 @@ describe("direct messages", () => {
     const ctx = { role: "editor", brand: { id: "b1", slug: "alpha" } } as never;
     expect(await listDirectMessages.handler({} as never, ctx)).toEqual({ error: "Only a brand admin can read direct messages." });
   });
-  it("explain a missing messages permission in their own words", () => {
-    const denied = new InstagramReadError("(#200) Requires instagram_manage_messages permission", "oauth_exception", 400);
-    expect(explainGraphError(denied, [...META_BASE_SCOPES], { scope: META_MESSAGES_SCOPE, message: NEEDS_MESSAGES_PERMISSION })).toEqual({ error: NEEDS_MESSAGES_PERMISSION });
-  });
-  it("read conversations through the Page, marking which messages are ours", async () => {
-    const fetchImpl = respond({ data: [{ id: "t1", updated_time: "2026-12-23T10:00:00+0000", participants: { data: [{ id: "178", username: "us" }, { id: "9", username: "planner" }] }, messages: { data: [{ id: "m2", created_time: "t2", from: { id: "9", username: "planner" }, message: "what dates?" }, { id: "m1", created_time: "t1", from: { id: "178", username: "us" }, message: "hi" }] } }] });
-    vi.stubGlobal("fetch", fetchImpl);
-    const out = await listInstagramConversations({ pageId: "555", igAccountId: "178", accessToken: "tok" });
-    expect(out[0]!.participants).toEqual([{ id: "9", username: "planner" }]);
-    expect(out[0]!.messages.map((m) => [m.fromUs, m.text])).toEqual([[false, "what dates?"], [true, "hi"]]);
-    const url = decodeURIComponent(String(fetchImpl.mock.calls[0]![0]));
-    expect(url).toContain("/555/conversations?");
-    expect(url).toContain("platform=instagram");
+  it("shapes a saved conversation: names, who wrote last, no ids", () => {
+    const at = new Date("2026-12-23T10:00:00Z");
+    const out = shapeConversation({
+      participantUsername: "planner",
+      lastMessageAt: at,
+      lastMessageFromUs: true,
+      messages: [
+        { fromUs: false, text: "", attachmentTypes: ["image"], sentAt: at },
+        { fromUs: true, text: "hi", attachmentTypes: [], sentAt: at },
+      ],
+    });
+    expect(out).toEqual({
+      with: ["planner"],
+      lastActivityAt: at.toISOString(),
+      // The newest message still there decides, so an unsent message does not leave a reply owed.
+      lastMessageFrom: "them",
+      waitingOnUs: true,
+      messages: [
+        { from: "planner", text: "[image]", at: at.toISOString() },
+        { from: "us", text: "hi", at: at.toISOString() },
+      ],
+    });
+    const unknown = shapeConversation({ participantUsername: null, lastMessageAt: at, lastMessageFromUs: true, messages: [] });
+    expect(unknown).toMatchObject({ with: ["unknown"], lastMessageFrom: "us", waitingOnUs: false, messages: [] });
   });
 });
 

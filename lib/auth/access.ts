@@ -117,11 +117,13 @@ export type Decision =
 // "/api/editor/uploads", "/api/editor/callback" and "/api/editor/progress": the editor worker has no session; it proves
 // itself with MODAL_EDITOR_SECRET, as a bearer token for upload links and as an HMAC of the body for
 // its result (withEditorBearer / withEditorSignature in lib/editor/worker-auth.ts), else 403.
+// "/api/webhooks/instagram": Meta's webhook has no session; it proves itself with the verify token on the handshake and an
+// HMAC of the body on each delivery (withMetaSignature in lib/instagram-messages/webhook.ts), else 403.
 // "/api/mcp": Claude's connector. It has no session cookie; the route checks the OAuth bearer token itself
 // (withMcpBearer in lib/mcp/auth.ts), answers 401 with a WWW-Authenticate pointer, and 403 for inactive users.
 // "/.well-known/": OAuth discovery documents. Public by definition; they hold no user data.
 export const MCP_PATH = "/api/mcp";
-const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/media/render", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress"];
+const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/media/render", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress", "/api/webhooks/instagram"];
 /** The public website: the landing page and the policy pages carriers and visitors read without signing in. */
 export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/texting"];
 /** Finishes a first sign-in (public: it checks the session itself). */
