@@ -1,0 +1,83 @@
+import SwiftUI
+
+/// The brands this person can see, shared by both tabs. Which one is picked lives in "brandID".
+@MainActor
+final class BrandStore: ObservableObject {
+    @Published private(set) var brands: [Brand] = []
+    @Published private(set) var loaded = false
+    @Published private(set) var error: String?
+
+    /// The picked brand, or the first one when the pick is unknown.
+    func brand(_ id: String) -> Brand? { brands.first { $0.id == id } ?? brands.first }
+
+    func load(_ api: API) async {
+        defer { loaded = true }
+        do {
+            brands = try await api.brands()
+            error = nil
+            let stored = UserDefaults.standard.string(forKey: "brandID") ?? ""
+            if let pick = brand(stored), pick.id != stored { UserDefaults.standard.set(pick.id, forKey: "brandID") }
+        } catch {
+            // A refresh stopped because the screen changed is not a failure.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Signed in: the review pipeline first, then chats when the brand has them. Without chats there
+/// is only one place to be, so there is no tab bar.
+struct HomeView: View {
+    enum Tab { case review, chats }
+
+    @EnvironmentObject private var auth: AuthStore
+    @AppStorage("brandID") private var brandID = ""
+    @StateObject private var store = BrandStore()
+    @State private var tab = Tab.review
+
+    private var api: API { API(token: { [auth] in await auth.token() }) }
+    private var hasChats: Bool { store.brand(brandID).map { $0.chatsEnabled ?? true } ?? false }
+
+    var body: some View {
+        // A real container, so the load below does not run again when the tab bar comes or goes.
+        ZStack {
+            if hasChats {
+                TabView(selection: $tab) {
+                    ReviewView(store: store, visible: tab == .review)
+                        .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
+                        .tag(Tab.review)
+                    ChatsView(store: store)
+                        .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+                        .tag(Tab.chats)
+                }
+            } else {
+                ReviewView(store: store, visible: true)
+            }
+        }
+        .tint(.orange)
+        .task { await store.load(api) }
+        .onChange(of: hasChats) { if !hasChats { tab = .review } }
+    }
+}
+
+/// Brand picker, who is signed in, and sign out.
+struct AccountMenu: View {
+    @EnvironmentObject private var auth: AuthStore
+    @ObservedObject var store: BrandStore
+    @AppStorage("brandID") private var brandID = ""
+
+    var body: some View {
+        Menu {
+            if store.brands.count > 1 {
+                Picker("Brand", selection: $brandID) {
+                    ForEach(store.brands) { Text($0.name).tag($0.id) }
+                }
+            }
+            if let email = auth.session?.email { Text(email) }
+            Button("Sign out", role: .destructive) { auth.signOut() }
+        } label: {
+            Image(systemName: "person.crop.circle")
+        }
+        .accessibilityLabel("Account")
+    }
+}

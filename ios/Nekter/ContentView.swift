@@ -1,14 +1,14 @@
 import Photos
 import SwiftUI
 
-/// Signed in: your chats. With only a texted link: that link's upload screen. Otherwise: sign in.
+/// Signed in: review and chats. With only a texted link: that link's upload screen. Otherwise: sign in.
 struct ContentView: View {
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var uploader: Uploader
 
     var body: some View {
         if auth.signedIn {
-            ChatsView()
+            HomeView()
         } else if uploader.link != nil {
             UploadView()
         } else {
