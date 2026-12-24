@@ -13,10 +13,10 @@ const MAX_TILES = 18;
 
 /**
  * The profile grid as it would look at the end of a chosen day: the planned grid posts up to then (newest first) above
- * what is already scheduled and the account's real posts. A planned tile selects that post.
+ * what is already scheduled and the account's real posts. A planned or scheduled tile opens that post beside the grid.
  */
 export function PlanGrid({
-  asOf, onAsOf, days, scheduled, planned, live, draftThumbs, liveNote, handle, selectedRef, onSelect,
+  asOf, onAsOf, days, scheduled, planned, live, draftThumbs, liveNote, handle, selectedRef, selectedPostId, onSelect, onOpenPost,
 }: {
   asOf: string;
   onAsOf: (date: string) => void;
@@ -28,7 +28,11 @@ export function PlanGrid({
   liveNote: string | null;
   handle: string | null;
   selectedRef: string | null;
+  /** The scheduled post open beside the grid, when one is. */
+  selectedPostId: string | null;
   onSelect: (ref: string) => void;
+  /** A scheduled post's tile: it opens beside the grid, like a planned one. */
+  onOpenPost: (postId: string) => void;
 }) {
   // The profile header comes from the same cached grid query the Plan page already runs (no extra request).
   const brand = useBrandStore((s) => s.active);
@@ -42,7 +46,7 @@ export function PlanGrid({
   const openOther = (id: string) => {
     const ref = refOfPlanId(id);
     if (ref) onSelect(ref);
-    else window.open(`/calendar?post=${id}`, "_blank", "noopener");
+    else onOpenPost(id);
   };
   return (
     <section className="flex flex-col gap-2" aria-label={`Grid as of ${label}`}>
@@ -63,7 +67,7 @@ export function PlanGrid({
       )}
       <ProfileGrid
         tiles={tiles}
-        selectedId={selectedRef ? `plan-${selectedRef}` : null}
+        selectedId={selectedPostId ?? (selectedRef ? `plan-${selectedRef}` : null)}
         onSelect={openOther}
         draftThumbs={draftThumbs}
         liveNote={liveNote}

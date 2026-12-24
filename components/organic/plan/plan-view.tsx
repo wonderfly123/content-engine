@@ -4,11 +4,13 @@ import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { plannedItems, toScheduledItems } from "@/lib/instagram/grid";
+import { ScheduledPanel, type PanelPost } from "@/components/organic/scheduled-panel";
+import { cutsByPost } from "@/lib/calendar/post-view";
 import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey } from "@/lib/instagram/grid-client";
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
@@ -61,9 +63,15 @@ export function PlanView() {
   }, [planned]);
   const selected = planned.find((c) => c.ref === selectedRef) ?? null;
   const [asOfChoice, setAsOf] = useState<string | null>(null);
+  // A scheduled post picked on the grid: it opens beside the grid, where a planned one does.
+  const [openPostId, setOpenPostId] = useState<string | null>(null);
+  const openPost = (postsQ.data ?? []).find((p) => p.id === openPostId) ?? null;
+  const qc = useQueryClient();
+  const refreshPosts = () => { void qc.invalidateQueries({ queryKey: postsKey(brandId) }); void qc.invalidateQueries({ queryKey: ["reels"] }); };
   const asOf = asOfChoice ?? selected?.plan.date ?? planned[0]?.plan.date ?? today;
 
   const select = useCallback((ref: string | null) => {
+    setOpenPostId(null);
     const q = withCut(search, ref);
     router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
     const cut = ref ? planned.find((c) => c.ref === ref) : null;
@@ -144,9 +152,20 @@ export function PlanView() {
               liveNote={liveNoteOf(gridQ)}
               handle={gridQ.data?.username ?? null}
               selectedRef={selectedRef}
+              selectedPostId={openPost?.id ?? null}
               onSelect={select}
+              onOpenPost={setOpenPostId}
             />
-            {selected && brand ? (
+            {openPost ? (
+              <ScheduledPanel
+                key={openPost.id}
+                post={openPost as PanelPost}
+                cut={cutsByPost(cuts).get(openPost.id) ?? null}
+                fallbackThumb={gridQ.data?.draftThumbs?.[openPost.draftId]}
+                canApprove={canApprove}
+                onChanged={refreshPosts}
+              />
+            ) : selected && brand ? (
               <PlanPanel
                 key={selected.ref}
                 cut={selected}
