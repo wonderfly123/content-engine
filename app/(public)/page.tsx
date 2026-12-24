@@ -6,7 +6,7 @@ import { SITE } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
-  title: `${SITE.productName}: raw clips in, finished reels out`,
+  title: `${SITE.productName}: quality content at scale`,
   description:
     "Upload raw phone footage and get finished vertical reels and stories back to review. Ask for changes by text or in the app. Nothing posts until you approve it.",
 };
@@ -110,9 +110,9 @@ export default async function LandingPage() {
               <span className="text-sm font-medium text-gray-600">Text your editor. Get a finished reel.</span>
             </div>
             <h1 className="mb-6 text-5xl font-bold leading-tight text-gray-900 md:text-6xl lg:text-7xl">
-              Raw clips in.
+              Quality content
               <br />
-              <span className={GRADIENT_TEXT}>Finished reels out.</span>
+              <span className={GRADIENT_TEXT}>at scale.</span>
             </h1>
             <p className="mx-auto mb-6 max-w-2xl text-xl leading-relaxed text-gray-600">
               Shooting is the easy part. Turning every clip into something worth posting is where content stalls. {SITE.productName} edits
