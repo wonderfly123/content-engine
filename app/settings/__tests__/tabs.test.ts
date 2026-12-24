@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSettingsTab } from "../tabs";
+import { resolveSettingsTab, showsAnotherBrand } from "../tabs";
 
 const full = { hasBrand: true, brandAdmin: true, organizationAdmin: true };
 
@@ -47,5 +47,18 @@ describe("resolveSettingsTab", () => {
     const noBrand = { hasBrand: false, brandAdmin: false, organizationAdmin: true };
     expect(resolveSettingsTab("persona", noBrand)).toBe("ai-keys");
     expect(resolveSettingsTab("social-accounts", noBrand)).toBe("ai-keys");
+  });
+});
+
+describe("showsAnotherBrand", () => {
+  it("is true when the page was rendered for a brand other than the switcher's", () => {
+    expect(showsAnotherBrand("b", "a")).toBe(true);
+    expect(showsAnotherBrand("b", null)).toBe(true);
+  });
+
+  it("is false for the same brand, or while the switcher's brand is not known", () => {
+    expect(showsAnotherBrand("a", "a")).toBe(false);
+    expect(showsAnotherBrand(null, "a")).toBe(false);
+    expect(showsAnotherBrand(undefined, null)).toBe(false);
   });
 });
