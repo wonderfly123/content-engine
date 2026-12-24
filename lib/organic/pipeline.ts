@@ -1,9 +1,8 @@
 /**
- * Pure helpers for the Organic social page: the light metrics row and the content pipeline board.
- * Everything here is built from data Content Engine already loads (the topline analytics route, the reel
+ * Pure helpers for the Organic social page's content pipeline board (the numbers above it are in ./light-metrics).
+ * Everything here is built from data Content Engine already loads (the reel
  * review manifests behind /instagram/[stage], and the posts behind /calendar); nothing is invented.
  */
-import type { ToplineMetrics } from "@/components/analytics/topline-cards";
 import { cutsByPost } from "@/lib/calendar/post-view";
 import { finishingInBackground, inFirstReview, sentBack } from "@/lib/reels/review-lists";
 import { isPictureKind, type ReelCutView } from "@/lib/reels/stores/types";
@@ -53,39 +52,6 @@ export interface PipelinePost {
   /** The rest of the row /api/posts returns, which the post drawer reads (where it goes, collaborators, tags). */
   metaJson?: Record<string, unknown> | null;
   externalUrl?: string | null;
-}
-
-export interface Metric {
-  label: string;
-  value: string;
-  note?: string;
-}
-
-const signed = (n: number) => `${n > 0 ? "+" : ""}${n.toLocaleString()}`;
-const rate = (n: number) => (n >= 10 ? n.toFixed(0) : n.toFixed(1));
-
-/**
- * The topline numbers that have real data behind them (last 30 days). A number the account cannot report
- * (null) is left out rather than shown as zero. Returns an empty list when there is nothing to show.
- */
-export function lightMetrics(t: ToplineMetrics | null | undefined): Metric[] {
-  if (!t) return [];
-  const out: Metric[] = [];
-  const f = t.followers;
-  if (f.total != null) out.push({ label: "Followers", value: f.total.toLocaleString() });
-  if (f.net != null) {
-    out.push({
-      label: "Net new followers",
-      value: signed(f.net),
-      note: f.gained != null && f.lost != null ? `${f.gained.toLocaleString()} gained · ${f.lost.toLocaleString()} lost` : undefined,
-    });
-  }
-  if (t.postsPublished > 0 || t.views > 0) out.push({ label: "Views", value: t.views.toLocaleString() });
-  if (t.postsPublished > 0) out.push({ label: "Posts published", value: t.postsPublished.toLocaleString() });
-  if (t.sharesPer1kViews != null) out.push({ label: "Shares per 1K views", value: rate(t.sharesPer1kViews) });
-  if (t.savesPer1kViews != null) out.push({ label: "Saves per 1K views", value: rate(t.savesPer1kViews) });
-  if (t.stayedPast3sPct != null) out.push({ label: "Stayed past 3 sec", value: `${t.stayedPast3sPct.toFixed(0)}%` });
-  return out;
 }
 
 const shortCaption = (caption: string | null | undefined, fallback: string) => {

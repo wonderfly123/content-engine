@@ -7,6 +7,7 @@
  * after re-serializing with `serializeFilters`.
  */
 
+import { displayYmd, parseYmd } from "@/lib/dates/calendar-date";
 import { channelValues, formatValues } from "@/lib/db/enums";
 import type { Channel, ContentFormat } from "@/lib/db/enums";
 
@@ -93,6 +94,19 @@ export function resolveRange(f: AnalyticsFilters, now: Date = new Date()): {
   const start = new Date(now);
   start.setDate(start.getDate() - days);
   return { start, end };
+}
+
+/** The window of equal length that ends a second before this one starts, to compare the two. */
+export function previousRange({ start, end }: { start: Date; end: Date }): { start: Date; end: Date } {
+  const previousEnd = new Date(start.getTime() - 1000);
+  return { start: new Date(previousEnd.getTime() - (end.getTime() - start.getTime())), end: previousEnd };
+}
+
+/** A custom period by its two days ("Dec 1 – Dec 14"), or "Custom" until both are real dates. */
+export function customRangeLabel(from: string | null, to: string | null): string {
+  if (!parseYmd(from) || !parseYmd(to)) return "Custom";
+  const short = (ymd: string) => displayYmd(ymd).split(",")[0];
+  return `${short(from!)} – ${short(to!)}`;
 }
 
 /** Channels the Organic page reports on. Each is shown separately: their numbers are not comparable. */

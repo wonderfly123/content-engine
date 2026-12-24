@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { buildPipeline, lightMetrics, type PipelinePost } from "../pipeline";
+import { buildPipeline, type PipelinePost } from "../pipeline";
 
 const cut = (over: Partial<ReelCutView>): ReelCutView =>
   ({ id: "a", title: "Cut A", seconds: 30, mode: "music", stage: "cut_review", preview: "p.mp4", job: "job1", brand: "b", ...over }) as ReelCutView;
@@ -113,19 +113,5 @@ describe("buildPipeline", () => {
     const cols = buildPipeline(null, []);
     expect(cols.map((c) => c.available)).toEqual([false, false, false, true, true]);
     expect(cols.every((c) => c.cards.length === 0)).toBe(true);
-  });
-});
-
-describe("lightMetrics", () => {
-  const base = { followers: { total: null, gained: null, lost: null, net: null }, views: 0, sharesPer1kViews: null, savesPer1kViews: null, stayedPast3sPct: null, postsPublished: 0 };
-  it("is empty when the brand has no data", () => {
-    expect(lightMetrics(null)).toEqual([]);
-    expect(lightMetrics(base)).toEqual([]);
-  });
-  it("shows only the numbers that exist", () => {
-    const m = lightMetrics({ ...base, followers: { total: 1200, gained: 30, lost: 10, net: 20 }, views: 5000, postsPublished: 4, stayedPast3sPct: 61.4 });
-    expect(m.map((x) => x.label)).toEqual(["Followers", "Net new followers", "Views", "Posts published", "Stayed past 3 sec"]);
-    expect(m[1]).toMatchObject({ value: "+20", note: "30 gained · 10 lost" });
-    expect(m[4]!.value).toBe("61%");
   });
 });
