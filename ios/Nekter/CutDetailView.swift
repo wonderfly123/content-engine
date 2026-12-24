@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// One cut opened: the video or pictures, and under them what its stage offers.
+/// One cut opened, the same screen at every stage: title and stage, the video or pictures, the sections,
+/// and what the stage offers.
 struct CutDetailView: View {
     @ObservedObject var model: ReviewModel
     let ref: String
@@ -10,15 +11,22 @@ struct CutDetailView: View {
     let api: API
     let done: (String) async -> Void
     let close: () -> Void
-    /// Set when opened from the calendar: its post, and what to do once it has a new time.
+    /// Set when opened from the calendar: its post, and what to refresh there after a change.
     var post: CalendarPost?
-    var moved: (Date) async -> Void = { _ in }
+    var saved: (ReelCut) async -> Void = { _ in }
     /// The whole screen's height, which the keyboard does not change.
     @State private var screenHeight: CGFloat = 800
     /// Kept here without being watched, so the video's clock does not redraw the whole screen.
     @StateObject private var video = VideoHolder()
 
-    private var cut: ReelCut? { model.cuts.first { $0.ref == ref && $0.listed(on: page) && $0.canOpen } }
+    private var cut: ReelCut? {
+        model.cuts.first { cut in
+            guard cut.ref == ref && cut.canOpen else { return false }
+            // The calendar's post may have gone out already, which no review list holds.
+            guard let post else { return cut.listed(on: page) }
+            return cut.postId == post.id && (cut.stage == "scheduled" || cut.stage == "posted")
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -27,6 +35,7 @@ struct CutDetailView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cut.title).font(.title3.bold())
                         Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.subheadline).foregroundStyle(.secondary)
+                        StageTag(cut: cut).padding(.top, 6)
                     }
                     if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7, player: video.player) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
@@ -47,20 +56,23 @@ struct CutDetailView: View {
     }
 
     @ViewBuilder private func panel(_ cut: ReelCut) -> some View {
-        if cut.inFirstReview {
-            FirstReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done)
+        if cut.sentBack || cut.stage == "editing" {
+            SentBackPanel(cut: cut, api: api, video: video.player)
+        } else if cut.inFirstReview {
+            FirstReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, lost: { model.saveError = $0 })
         } else if cut.stage == "final_review" {
-            FinalReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, lost: { model.saveError = $0 }, changed: {
-                if let slug = brand.slug { await model.load(api, slug: slug) }
-            })
-        } else if cut.stage == "scheduled" {
-            ScheduledPanel(cut: cut, brand: brand, api: api, done: done, post: post, moved: moved)
+            FinalReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, lost: { model.saveError = $0 }, changed: reload)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("With the editor").font(.headline)
-                Text(cut.editorStatus).font(.subheadline).foregroundStyle(.secondary)
+            ScheduledPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, post: post) { updated in
+                model.replace(updated)
+                await reload()
+                await saved(updated)
             }
         }
+    }
+
+    private func reload() async {
+        if let slug = brand.slug { await model.load(api, slug: slug) }
     }
 }
 

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// "Change time" on a scheduled post: a new date and time, saved to the calendar.
+/// "Change time" on a scheduled post with no cut behind it: a new date and time, saved to the calendar.
+/// A cut's time changes on its own screen.
 struct ChangeTimeButton: View {
     let post: CalendarPost
     let api: API

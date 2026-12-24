@@ -1,13 +1,19 @@
 import SwiftUI
 
-/// Review and edit: record a voice-over or not, pick the opening text, then accept or send back.
+/// Review and edit: record a voice-over or not, pick the opening text and write the caption, then accept or send back.
 struct FirstReviewPanel: View {
     let cut: ReelCut
     let brand: Brand
     let api: API
     let video: LoopPlayer
     let done: (String) async -> Void
+    /// A caption save that failed after this screen was left, to be said on the list.
+    let lost: (String) -> Void
 
+    @State private var choices: CutChoices
+    @State private var savedCaption: String
+    @State private var accepted = false
+    @FocusState private var typing: Bool
     @State private var hook: String
     /// What is in the "Or write your own" box.
     @State private var own: String
@@ -19,12 +25,15 @@ struct FirstReviewPanel: View {
     @State private var sending = ""
     @StateObject private var voice = VoiceTake()
 
-    init(cut: ReelCut, brand: Brand, api: API, video: LoopPlayer, done: @escaping (String) async -> Void) {
+    init(cut: ReelCut, brand: Brand, api: API, video: LoopPlayer, done: @escaping (String) async -> Void, lost: @escaping (String) -> Void) {
         self.cut = cut
         self.brand = brand
         self.api = api
         self.video = video
         self.done = done
+        self.lost = lost
+        _choices = State(initialValue: .starting(cut))
+        _savedCaption = State(initialValue: cut.caption ?? "")
         let start = cut.hook ?? cut.hookBurned ?? ""
         _hook = State(initialValue: start)
         let chosen = start.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -51,25 +60,49 @@ struct FirstReviewPanel: View {
             if let renderError = cut.renderError, cut.rendering == nil {
                 Text("\(renderError) The earlier video is still in place.").font(.footnote).foregroundStyle(.red)
             }
+            if extras && brand.canEdit { VoiceOverSection(cut: cut, api: api, voice: voice, video: video, disabled: busy) }
+            if !cut.isPicture { openingText }
+            CutSections(
+                cut: cut, api: api, choices: $choices, editable: brand.canEdit && !busy ? .caption : [],
+                shownPlace: cut.chosenPlace, shownTime: cut.planTime, laterNote: "You choose these in Final review.",
+                typing: $typing, video: video
+            )
             if !brand.canEdit {
                 Text("Viewers can look and download, not change things.").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                if extras { VoiceOverSection(cut: cut, api: api, voice: voice, video: video, disabled: busy) }
-                if !cut.isPicture { openingText }
                 if let blocked { Text(blocked).font(.footnote).foregroundStyle(.secondary) }
                 actions
                 if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             }
         }
         .sheet(item: $sendingBack) { SendBackSheet(cut: cut, api: api, startAt: $0.seconds, done: done) }
+        .onChange(of: typing) { if !typing { saveCaption() } }
+        .onDisappear { saveCaption() }
         // Leaving in the middle of sending would hide whether it worked.
         .navigationBarBackButtonHidden(busy)
+    }
+
+    /// Reads the text now, not later: the screen may be gone by the time the server answers.
+    private func saveCaption() {
+        let text = choices.caption
+        guard brand.canEdit, !accepted, !busy, text != savedCaption else { return }
+        savedCaption = text
+        Task {
+            do {
+                try await api.saveCaption(ref: cut.ref, caption: text)
+                error = nil
+            } catch {
+                savedCaption = cut.caption ?? ""
+                self.error = error.localizedDescription
+                lost("The caption for \(cut.title) was not saved. \(error.localizedDescription)")
+            }
+        }
     }
 
     @ViewBuilder private var openingText: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Opening text").font(.headline)
-            if extras {
+            if extras && brand.canEdit {
                 Text("On screen for the first seconds of the video. Optional.").font(.footnote).foregroundStyle(.secondary)
                 choice("")
                 ForEach(cut.hookOptions ?? [], id: \.self) { choice($0) }
@@ -135,6 +168,7 @@ struct FirstReviewPanel: View {
     }
 
     private func send(withTake: Bool) async {
+        typing = false
         busy = true
         error = nil
         sending = withTake ? "Uploading your recording…" : ""
@@ -146,7 +180,13 @@ struct FirstReviewPanel: View {
                 guard let take = voice.take else { throw UploadError(message: "Record your voice-over first.") }
                 recording = try Data(contentsOf: take.url)
             }
+            // The caption goes first: an accepted cut has left this screen.
+            if choices.caption != savedCaption {
+                try await api.saveCaption(ref: cut.ref, caption: choices.caption)
+                savedCaption = choices.caption
+            }
             try await api.accept(cut, hook: text, recording: recording) { sending = "Accepting…" }
+            accepted = true
             await done(withTake ? "Accepted with your voice-over. You'll see it again in Final review." : "Accepted. You'll see it again in Final review.")
         } catch {
             self.error = error.localizedDescription

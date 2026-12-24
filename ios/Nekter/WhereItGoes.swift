@@ -52,6 +52,13 @@ extension ReelCut {
         return placement == "reels-only" ? .reelsOnly : .grid
     }
 
+    /// Where it goes if the plan or a save has said so. A picture piece's shape says it by itself.
+    var chosenPlace: Destination? {
+        if isPicture { return destination }
+        if plan?.mode != nil { return plannedDestination }
+        return choicesSavedAt != nil || placement != nil || trial != nil ? destination : nil
+    }
+
     /// Where a planned cut would go.
     var plannedDestination: Destination {
         if isPictureStory || plan?.mode == ReelMode.story.rawValue { return .story }

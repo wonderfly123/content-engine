@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What a calendar row opens. A scheduled or planned cut opens as it does from Review; anything
-/// else (posted, failed, going out, or no cut) opens as a plain look at the post.
+/// What a calendar row opens. A post with a cut, and a planned cut, open on the same screen as from
+/// Review; a post with no cut opens as a plain look at it.
 struct CalendarEntryView: View {
     @ObservedObject var model: CalendarModel
     @ObservedObject var reviews: ReviewModel
@@ -10,31 +10,36 @@ struct CalendarEntryView: View {
     let api: API
     let done: (String) async -> Void
     let moved: (Date) async -> Void
+    let saved: (ReelCut) async -> Void
     let close: () -> Void
+    /// The post as last listed: a save can move it to a month that is still being fetched.
+    @State private var kept: CalendarPost?
 
     var body: some View {
         switch route {
         case .planned(let ref):
             CutDetailView(model: reviews, ref: ref, page: .final, brand: brand, api: api, done: done, close: close)
         case .post(let id):
-            if let post = model.posts.first(where: { $0.id == id }) {
-                let cut = CalendarModel.cut(for: post, in: reviews.cuts)
-                if let cut, post.queued, cut.stage == "scheduled", cut.canOpen {
-                    CutDetailView(model: reviews, ref: cut.ref, page: .scheduled, brand: brand, api: api, done: done, close: close, post: post, moved: moved)
+            let listed = model.posts.first { $0.id == id }
+            Group {
+                if let post = listed ?? kept.flatMap({ model.loading || CalendarModel.cut(for: $0, in: reviews.cuts) != nil ? $0 : nil }) {
+                    if let cut = CalendarModel.cut(for: post, in: reviews.cuts), cut.canOpen {
+                        CutDetailView(model: reviews, ref: cut.ref, page: .scheduled, brand: brand, api: api, done: done, close: close, post: post, saved: saved)
+                    } else {
+                        PostDetailView(post: post, picture: model.pictures[post.draftId], reason: model.reasons[post.id], brand: brand, api: api, moved: moved)
+                    }
                 } else {
-                    PostDetailView(post: post, cut: cut, picture: model.pictures[post.draftId], reason: model.reasons[post.id], brand: brand, api: api, moved: moved)
+                    Color.clear.onAppear { close() }
                 }
-            } else {
-                Color.clear.onAppear { close() }
             }
+            .onChange(of: listed, initial: true) { if let listed { kept = listed } }
         }
     }
 }
 
-/// One post: its video or pictures when the phone has them, when and where it goes, and its caption.
+/// A post with no cut behind it: its picture, when and where it goes, and its caption.
 struct PostDetailView: View {
     let post: CalendarPost
-    let cut: ReelCut?
     let picture: String?
     let reason: String?
     let brand: Brand
@@ -42,16 +47,15 @@ struct PostDetailView: View {
     let moved: (Date) async -> Void
 
     @Environment(\.openURL) private var openURL
-    @StateObject private var player = LoopPlayer()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(post.name(cut)).font(.title3.bold())
+                    Text(post.name(nil)).font(.title3.bold())
                     Text(post.date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
                 }
-                WhereItGoes(place: post.destination(cut))
+                WhereItGoes(place: post.destination(nil))
                 if let status = post.statusLabel {
                     Text(status).font(.subheadline.weight(.medium)).foregroundStyle(post.status == "failed" ? Color.red : Color.secondary)
                 }
@@ -91,9 +95,7 @@ struct PostDetailView: View {
     }
 
     @ViewBuilder private var media: some View {
-        if let cut, cut.canOpen {
-            if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: 440, player: player) }
-        } else if picture != nil {
+        if picture != nil {
             DraftPicture(draftID: post.draftId, link: picture)
                 .aspectRatio(4.0 / 5.0, contentMode: .fit)
                 .frame(maxWidth: 240)
@@ -105,9 +107,9 @@ struct PostDetailView: View {
     }
 
     @ViewBuilder private var details: some View {
-        let story = post.destination(cut) == .story
-        let names = post.collaborators(cut)
-        let tags = post.tags(cut)
+        let story = post.destination(nil) == .story
+        let names = post.collaborators(nil)
+        let tags = post.tags(nil)
         if !story && !names.isEmpty {
             Text("Collab with \(names.map { "@\($0)" }.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary)
         }
@@ -115,7 +117,7 @@ struct PostDetailView: View {
             Text("\(story ? "Mentions" : "Tagged") \(tags.map { "@\($0)" }.joined(separator: ", "))").font(.subheadline).foregroundStyle(.secondary)
         }
         if !story {
-            let caption = post.captionText(cut)
+            let caption = post.captionText(nil)
             Text(caption.isEmpty ? "No caption." : caption)
                 .font(.subheadline)
                 .foregroundStyle(caption.isEmpty ? Color.secondary : Color.primary)

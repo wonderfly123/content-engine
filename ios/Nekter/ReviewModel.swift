@@ -18,6 +18,11 @@ final class ReviewModel: ObservableObject {
         cuts.contains { $0.rendering != nil || $0.finishing == true || !($0.preparing ?? []).isEmpty } ? 5 : 15
     }
 
+    /// Puts a cut a save returned in place of the old one, ahead of the next fetch.
+    func replace(_ cut: ReelCut) {
+        if let index = cuts.firstIndex(where: { $0.ref == cut.ref }) { cuts[index] = cut }
+    }
+
     func load(_ api: API, slug: String) async {
         if slug != self.slug {
             self.slug = slug

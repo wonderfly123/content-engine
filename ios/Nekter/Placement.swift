@@ -64,19 +64,22 @@ extension ReelCut {
         return (place, trial == "auto")
     }
 
+    /// The plan's day and time, in this phone's time.
+    var planTime: Date? {
+        guard let date = plan?.date, let time = plan?.time else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return f.date(from: "\(date)T\(time)")
+    }
+
     /// The planned time, else the next whole hour.
     var startingTime: Date {
-        if let date = plan?.date, let time = plan?.time {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "yyyy-MM-dd'T'HH:mm"
-            if let planned = f.date(from: "\(date)T\(time)") { return planned }
-        }
+        if let planTime { return planTime }
         return Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime) ?? Date().addingTimeInterval(3600)
     }
 
     /// Who is invited and tagged: the plan's lists, else the cut's saved ones.
     var startingCollaborators: [String] { plan.map { $0.collaborators ?? [] } ?? collaborators ?? [] }
     var startingUserTags: [String] { plan.map { $0.userTags ?? [] } ?? userTags ?? [] }
-
 }
