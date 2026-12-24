@@ -26,7 +26,9 @@ struct CalendarEntryView: View {
                     if let cut = CalendarModel.cut(for: post, in: reviews.cuts), cut.canOpen {
                         CutDetailView(model: reviews, ref: cut.ref, page: .scheduled, brand: brand, api: api, done: done, close: close, post: post, saved: saved)
                     } else {
-                        PostDetailView(post: post, picture: model.pictures[post.draftId], reason: model.reasons[post.id], brand: brand, api: api, moved: moved)
+                        // Cancel is only for a post known to have no cut: the cuts have to have been read.
+                        let noCut = brand.slug != nil && !reviews.loading && reviews.error == nil && !reviews.cuts.contains { $0.postId == post.id }
+                        PostDetailView(post: post, picture: model.pictures[post.draftId], reason: model.reasons[post.id], noCut: noCut, brand: brand, api: api, moved: moved, done: done)
                     }
                 } else {
                     Color.clear.onAppear { close() }
@@ -42,11 +44,17 @@ struct PostDetailView: View {
     let post: CalendarPost
     let picture: String?
     let reason: String?
+    /// No cut is behind this post, so there is no Unschedule for it elsewhere.
+    let noCut: Bool
     let brand: Brand
     let api: API
     let moved: (Date) async -> Void
+    let done: (String) async -> Void
 
     @Environment(\.openURL) private var openURL
+    @State private var confirmingCancel = false
+    @State private var cancelling = false
+    @State private var cancelError: String?
 
     var body: some View {
         ScrollView {
@@ -73,6 +81,8 @@ struct PostDetailView: View {
                 if post.queued {
                     if brand.canApprove {
                         ChangeTimeButton(post: post, api: api, moved: moved)
+                            .disabled(cancelling)
+                        if noCut { cancelSection }
                     } else {
                         Text("A brand admin can move it.").font(.footnote).foregroundStyle(.secondary)
                     }
@@ -85,6 +95,38 @@ struct PostDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .navigationBarBackButtonHidden(cancelling)
+        .confirmationDialog("Cancel this post? It comes off the calendar and will not be posted. You can't undo this.", isPresented: $confirmingCancel, titleVisibility: .visible) {
+            Button("Cancel this post", role: .destructive) { Task { await cancel() } }
+            Button("Keep", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private var cancelSection: some View {
+        if let cancelError { Text(cancelError).font(.footnote).foregroundStyle(.red) }
+        Button(role: .destructive) { confirmingCancel = true } label: {
+            HStack {
+                if cancelling { ProgressView() }
+                Text("Cancel this post").font(.headline)
+            }
+            .frame(maxWidth: .infinity, minHeight: 36)
+        }
+        .buttonStyle(.bordered)
+        .tint(.red)
+        .disabled(cancelling)
+    }
+
+    private func cancel() async {
+        cancelling = true
+        cancelError = nil
+        do {
+            try await api.cancelPost(post.id)
+            await done("Post cancelled")
+        } catch {
+            // The route answers a post that already started with a code, not words.
+            cancelError = error.localizedDescription == "The server answered 409." ? "It is already going out, so it can't be cancelled." : error.localizedDescription
+            cancelling = false
+        }
     }
 
     private var locked: String {
