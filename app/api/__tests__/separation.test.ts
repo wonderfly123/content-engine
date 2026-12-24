@@ -166,6 +166,8 @@ describe("coverage", () => {
       // People asking for an account (lib/auth/access-requests.ts): they belong to no organization yet. Listed and
       // decided only by the Support route (requireSupport); written by sign-in and the public request form.
       "access_requests",
+      // Saved Instagram direct messages reach their brand through their conversation (lib/instagram-messages).
+      "instagram_messages",
     ];
     const missing = (Object.values(schema) as unknown[])
       .filter((t): t is PgTable => is(t, PgTable))

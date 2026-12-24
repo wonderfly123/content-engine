@@ -18,6 +18,10 @@ const CHECKS = /\b(requireUser|requireWorkspace|requireOrganizationAdmin|require
  * exactly that way below; add to this list only with the same care. *  - Salesmsg's webhook: Salesmsg calls it with a shared secret in ?token=. The handler is wrapped in
  *    `withSalesmsgToken` (lib/conversations/texting.ts), which refuses with 403, before any database
  *    work, unless the token matches SALESMSG_WEBHOOK_SECRET (and refuses everything when it is not set).
+ *  - Meta's Instagram webhook: Meta calls it with our verify token (the GET handshake) and signs every POST with an
+ *    HMAC-SHA256 of the raw body under META_APP_SECRET. Both methods are wrapped in `withMetaSignature`
+ *    (lib/instagram-messages/webhook.ts), which refuses with 403, before any database work, unless that proof holds
+ *    (and refuses everything while the secret or token is not set).
  *  - Upload links (app/api/u/[token]/uploads/...): the signed token in the path is the key. Each
  *    handler is wrapped in `withUploadLink` (lib/conversations/upload-link.ts), which refuses with
  *    403, before any other work, unless the token verifies, then opens only the thread it names.
@@ -43,6 +47,7 @@ const SIGNED_BY_PROVIDER: Record<string, { wrapper: string; module: string; veri
   "app/api/mcp/route.ts": { wrapper: "withMcpBearer", module: "lib/mcp/auth.ts", verifier: "getAccess" },
   "app/api/mcp/skill/route.ts": { wrapper: "withSkillToken", module: "lib/mcp/skill-token.ts", verifier: "verifySkillToken" },
   "app/api/salesmsg/sms/route.ts": { wrapper: "withSalesmsgToken", module: "lib/conversations/texting.ts", verifier: "isValidWebhookToken" },
+  "app/api/webhooks/instagram/route.ts": { wrapper: "withMetaSignature", module: "lib/instagram-messages/webhook.ts", verifier: "isValidMetaSignature" },
   "app/api/w/[token]/route.ts": { wrapper: "withWatchLink", module: "lib/conversations/upload-link.ts", verifier: "verifyWatchToken" },
   "app/api/u/[token]/uploads/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
   "app/api/u/[token]/uploads/[mediaId]/parts/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },

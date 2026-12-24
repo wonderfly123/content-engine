@@ -183,6 +183,21 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: "Salesmsg calls with a shared secret; a signed-in user is not a way in (token-carrying requests are tested in lib/conversations/__tests__/webhook.test.ts)",
   },
   {
+    route: "app/api/webhooks/instagram/route.ts",
+    method: "GET",
+    name: "webhook handshake without the verify token",
+    build: () => ({ query: { "hub.mode": "subscribe", "hub.verify_token": "guess", "hub.challenge": "1" } }),
+    skipOwnerControl: "only Meta, with the verify token; a signed-in user is not a way in (tested in lib/instagram-messages/__tests__/webhook.test.ts)",
+  },
+  {
+    route: "app/api/webhooks/instagram/route.ts",
+    method: "POST",
+    name: "unsigned message planted on their account",
+    // No session can open this route: without Meta's signature it is refused for everyone.
+    build: (v) => ({ body: { object: "instagram", entry: [{ id: v.brandId, messaging: [{ sender: { id: "1" }, recipient: { id: "2" }, timestamp: 1, message: { mid: "planted", text: "planted" } }] }] } }),
+    skipOwnerControl: "Meta signs every delivery; a signed-in user is not a way in (signed deliveries are tested in lib/instagram-messages/__tests__/webhook.test.ts)",
+  },
+  {
     route: "app/api/media/optimized/route.ts",
     method: "POST",
     name: "unsigned optimizer callback swapping their clip",

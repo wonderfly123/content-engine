@@ -78,6 +78,8 @@ export * from "./schema-reels";
 export * from "./schema-people";
 // Instagram accounts a brand collaborates with ("Collab with" search).
 export * from "./schema-instagram";
+// Instagram direct messages saved from Meta's webhook (lib/instagram-messages).
+export * from "./schema-instagram-messages";
 // Spend on the platform's own Anthropic key for workspaces without one (lib/credentials/platform.ts).
 export * from "./schema-usage";
 // Nekter Support looking at an organization, and the log of it (lib/auth/support-view.ts).
