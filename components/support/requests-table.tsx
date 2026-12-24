@@ -31,7 +31,7 @@ function Reason({ text }: { text: string }) {
   }, [text, open]);
 
   return (
-    <div className="w-64 whitespace-normal break-words">
+    <div className="w-52 whitespace-normal break-words">
       <p ref={ref} className={cn("whitespace-pre-wrap", !open && "line-clamp-2")}>{text}</p>
       {(cut || open) && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-sm text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
@@ -60,7 +60,7 @@ function Row({ r, busy, onDecide }: { r: SupportAccessRequest; busy: boolean; on
       <TableCell>{SOURCE_LABEL[r.source]}</TableCell>
       <TableCell className="tabular-nums">
         {new Date(r.createdAt).toLocaleDateString()}
-        {r.requestCount > 1 ? ` · asked ${r.requestCount} times` : ""}
+        {r.requestCount > 1 && <div className="text-xs text-muted-foreground">asked {r.requestCount} times</div>}
       </TableCell>
       <TableCell>
         <Badge variant={r.status === "new" ? "default" : r.status === "declined" ? "outline" : "secondary"}>{STATUS_LABEL[r.status]}</Badge>
