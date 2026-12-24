@@ -39,6 +39,7 @@ struct CutDetailView: View {
                         StageTag(cut: cut).padding(.top, 6)
                     }
                     CutActionStatus(actions: actions)
+                    if let id = postedID(cut) { PostedNumbers(postID: id, api: api) }
                     if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7, player: video.player) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
                         // A trim belongs to Review and edit; the next stage plays its video whole.
@@ -58,6 +59,13 @@ struct CutDetailView: View {
         .modifier(CutMenu(cut: cut, brand: brand, api: api, actions: actions, done: done))
         // The cut left this list (approved or sent back somewhere else): the screen closes, as on the website.
         .onChange(of: cut == nil) { if cut == nil { close() } }
+    }
+
+    /// The post whose numbers to show: a cut that has gone out. A Story has none on the website.
+    private func postedID(_ cut: ReelCut) -> String? {
+        guard cut.stage == "posted" || post?.status == "published" else { return nil }
+        guard cut.destination != .story, !cut.isPictureStory else { return nil }
+        return post?.id ?? cut.postId
     }
 
     @ViewBuilder private func panel(_ cut: ReelCut) -> some View {
