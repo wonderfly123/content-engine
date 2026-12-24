@@ -8,6 +8,8 @@ struct LoopVideo: View {
     let maxHeight: CGFloat
     /// The screen's player, which the voice-over recorder uses too.
     @ObservedObject var player: LoopPlayer
+    /// Off where the screen draws its own way through the video.
+    var scrubber = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var attempt = 0
 
@@ -38,25 +40,34 @@ struct LoopVideo: View {
             .frame(maxWidth: maxHeight * player.aspect)
             .frame(maxWidth: .infinity)
 
-            Slider(value: Binding(get: { player.time }, set: { player.seek($0) }), in: 0...max(player.duration, 0.1)) { player.scrubbing($0) }
-                .disabled(!player.ready)
-                .accessibilityLabel("Position in the video")
-            // Where the video is and how long it is, as every player shows.
-            HStack {
-                Text(clockTime(player.time.rounded(.down)))
-                Spacer()
-                Text(clockTime(player.duration))
+            if scrubber {
+                Slider(value: Binding(get: { player.time }, set: { player.seek($0) }), in: 0...max(player.duration, 0.1)) { player.scrubbing($0) }
+                    .disabled(!player.ready)
+                    .accessibilityLabel("Position in the video")
+                TimeLine(player: player).padding(.top, -6)
             }
-            .font(.footnote.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .padding(.top, -6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(clockTime(player.time.rounded(.down))) of \(clockTime(player.duration))")
         }
         .task(id: "\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)") { await player.load(cut: cut, api: api, attempt: attempt) }
         // The recorder covering this screen is not leaving it.
         .onDisappear { if !player.held { player.leave() } }
         .onChange(of: scenePhase) { if scenePhase != .active { player.pause() } }
+    }
+}
+
+/// Where the video is and how long it is, as every player shows.
+struct TimeLine: View {
+    @ObservedObject var player: LoopPlayer
+
+    var body: some View {
+        HStack {
+            Text(clockTime(player.time.rounded(.down)))
+            Spacer()
+            Text(clockTime(player.duration))
+        }
+        .font(.footnote.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(clockTime(player.time.rounded(.down))) of \(clockTime(player.duration))")
     }
 }
 
