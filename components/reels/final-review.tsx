@@ -23,7 +23,7 @@ import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { CoverFramePicker } from "./cover-frame-picker";
-import { CoverPhotoChosen, UsePhotoButton } from "./cover-photo-choice";
+import { CoverPhotoButtons, CoverPhotoChosen } from "./cover-photo-choice";
 import { PostSummary, PostTabs } from "./post-tabs";
 import { DownloadCut } from "./download-cut";
 import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
@@ -149,7 +149,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
         // The photo was taken off here before the cut reloaded, so the picker is not given the old one.
         <CoverFramePicker cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} coverAt={coverAt} canSave={canEdit} disabled={busy}
           onSaved={setCoverAt}>
-          <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
+          <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={busy} />
         </CoverFramePicker>
       )}
     </div>
