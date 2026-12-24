@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CaptionField, useCaptionDraft } from "@/components/reels/caption-step";
 import { CollabWith } from "@/components/reels/collab-with";
 import { CoverFramePicker } from "@/components/reels/cover-frame-picker";
+import { CoverPhotoButtons, CoverPhotoChosen } from "@/components/reels/cover-photo-choice";
 import { TagPeople } from "@/components/reels/tag-people";
 import { isPicture, pictureSubtitle, pictureWhere } from "@/components/reels/picture-logic";
 import { PostSummary, PostTabs } from "@/components/reels/post-tabs";
@@ -46,6 +47,9 @@ export function PlanPanel({
   const plan = cut.plan;
   const picture = isPicture(cut);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  // The cover photo, shown as soon as it is saved, before the cuts reload.
+  const [photoId, setPhotoId] = useState<string | null>(cut.coverAssetId ?? null);
+  useEffect(() => setPhotoId(cut.coverAssetId ?? null), [cut.coverAssetId]);
   const file = cut.final ?? cut.preview;
   const [date, setDate] = useState(plan.date);
   const [time, setTime] = useState(plan.time);
@@ -141,7 +145,12 @@ export function PlanPanel({
         {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · {isPictureStory(cut) ? "not on the grid" : "on the grid"}</p>}
       </div>
 
-      {!picture && !story && <CoverFramePicker key={cut.ref} cut={cut} videoRef={videoRef} file={file} canSave disabled={!canEdit} />}
+      {!picture && !story && (photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={!canEdit} /> : (
+        // The photo was taken off here before the cuts reloaded, so the picker is not given the old one.
+        <CoverFramePicker key={cut.ref} cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} canSave disabled={!canEdit}>
+          <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={!canEdit} />
+        </CoverFramePicker>
+      ))}
 
       {problems.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs" aria-label="Problems">
