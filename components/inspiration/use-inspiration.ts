@@ -30,7 +30,7 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 export const addCreator = (brandId: string, handle: string) => call("/api/inspiration", "Could not add the creator.", json("POST", { brandId, handle }));
 export const approveCreator = (id: string) => call(`/api/inspiration/${id}`, "Could not approve the creator.", json("PATCH", { status: "approved" }));
 export const removeCreator = (id: string) => call(`/api/inspiration/${id}`, "Could not remove the creator.", { method: "DELETE" });
-export const refreshCreator = (id: string) => call(`/api/inspiration/${id}/refresh`, "Could not refresh the creator.", { method: "POST" }) as Promise<{ account: { lastError: string | null } }>;
+export const refreshCreator = (id: string) => call(`/api/inspiration/${id}/refresh`, "Could not refresh the creator.", { method: "POST" }) as Promise<{ account: { lastError: string | null }; reels: number }>;
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 export const short = (n: number) => compact.format(n);

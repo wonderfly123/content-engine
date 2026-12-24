@@ -36,14 +36,19 @@ const stat = (icon: typeof Eye, value: number | null, label: string) => {
   );
 };
 
-/** One 9:16 reel. Opens the reel on Instagram in a new tab. */
-export function ReelTile({ reel }: { reel: InspirationReelView }) {
+/** One 9:16 reel. Pressing it opens the player. */
+export function ReelTile({ reel, onPlay }: { reel: InspirationReelView; onPlay: () => void }) {
   const ratio = overperformance(reel);
   const date = reel.postedAt ? new Date(reel.postedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : null;
-  const inner = (
-    <>
+  return (
+    <button
+      type="button"
+      onClick={onPlay}
+      aria-label={`Play reel by @${reel.handle}`}
+      className="relative block aspect-[9/16] w-full overflow-hidden rounded-lg border bg-muted text-left transition-opacity hover:opacity-90"
+    >
       <Thumbnail reel={reel} />
-      {ratio !== null && (
+      {ratio !== null && ratio >= 1 && (
         <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-medium tabular-nums text-white">
           {ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× followers
         </span>
@@ -57,14 +62,6 @@ export function ReelTile({ reel }: { reel: InspirationReelView }) {
         </span>
         {date && <span className="block text-white/75">{date}</span>}
       </span>
-    </>
-  );
-  const box = "relative block aspect-[9/16] overflow-hidden rounded-lg border bg-muted";
-  return reel.permalink ? (
-    <a href={reel.permalink} target="_blank" rel="noopener noreferrer" className={`${box} transition-opacity hover:opacity-90`}>
-      {inner}
-    </a>
-  ) : (
-    <div className={box}>{inner}</div>
+    </button>
   );
 }

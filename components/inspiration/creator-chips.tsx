@@ -31,10 +31,10 @@ export function CreatorChips({ brandId, accounts, selected, onSelect, canEdit }:
   async function refresh(a: InspirationAccountView) {
     setRefreshing(a.id);
     try {
-      const { account } = await refreshCreator(a.id);
+      const { account, reels } = await refreshCreator(a.id);
       await reload();
       if (account.lastError) toast.error(account.lastError);
-      else toast.success(`Refreshed @${a.handle}`);
+      else toast.success(`Refreshed @${a.handle}: ${reels} ${reels === 1 ? "reel" : "reels"}`);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -66,7 +66,11 @@ export function CreatorChips({ brandId, accounts, selected, onSelect, canEdit }:
               {refreshing === a.id ? <Loader2 className="size-8 animate-spin p-1.5 text-muted-foreground" aria-hidden /> : <PersonAvatar name={a.handle} photoUrl={a.pictureUrl} />}
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium">@{a.handle}</span>
-                {a.followers !== null && <span className="block text-xs tabular-nums text-muted-foreground">{short(a.followers)} followers</span>}
+                {refreshing === a.id ? (
+                  <span role="status" className="block text-xs text-muted-foreground">Refreshing…</span>
+                ) : (
+                  a.followers !== null && <span className="block text-xs tabular-nums text-muted-foreground">{short(a.followers)} followers</span>
+                )}
                 {a.lastError && <span className="block text-xs text-destructive">{a.lastError}</span>}
               </span>
             </button>

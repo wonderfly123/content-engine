@@ -98,7 +98,14 @@ function failureOf(body: unknown): FetchFailure {
 
 const failed = (reason: FetchFailure): CreatorMediaResult => ({ ok: false, reason, message: FAILURE_MESSAGES[reason] });
 
-/** Fetches one creator. If Instagram rejects the full field list, asks once more without the file links. Never throws. */
+const MAX_REQUESTS = 3;
+/** Graph's "invalid parameter" code: what a field it won't give answers with. */
+const BAD_FIELD = 100;
+
+/**
+ * Fetches one creator. If Instagram rejects the field list, asks again without the file links; a passing error gets
+ * the same question once more. At most three requests. Never throws.
+ */
 export async function fetchCreatorMedia(
   input: { igUserId: string; accessToken: string; handle: string; limit?: number },
   fetchImpl: FetchLike = (url, init) => fetch(url, init),
@@ -108,8 +115,10 @@ export async function fetchCreatorMedia(
   if (!isUsername(handle)) return failed("not_found");
   if (!input.igUserId || !input.accessToken) return failed("auth");
   const limit = Math.min(MEDIA_LIMIT, Math.max(1, Math.round(input.limit ?? MEDIA_LIMIT)));
+  let mediaFields = `${BASE_FIELDS},${FILE_FIELDS}`;
   let reason: FetchFailure = "unavailable";
-  for (const mediaFields of [`${BASE_FIELDS},${FILE_FIELDS}`, BASE_FIELDS]) {
+  let retried = false;
+  for (let request = 0; request < MAX_REQUESTS; request++) {
     const params = new URLSearchParams({
       fields: `business_discovery.username(${handle}){${PROFILE_FIELDS},media.limit(${limit}){${mediaFields}}}`,
       access_token: input.accessToken,
@@ -117,17 +126,24 @@ export async function fetchCreatorMedia(
     try {
       const res = await fetchImpl(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(input.igUserId)}?${params.toString()}`, { method: "GET" });
       const body: unknown = await res.json().catch(() => null);
-      const graphError = Boolean((body as { error?: unknown } | null)?.error);
-      if (res.ok && !graphError) {
+      const error = (body as { error?: { code?: unknown } } | null)?.error;
+      if (res.ok && !error) {
         const parsed = parseCreatorMedia(body, handle);
         return parsed ? { ok: true, ...parsed } : failed("not_found");
       }
-      if (!graphError) return failed("unavailable");
-      reason = failureOf(body);
-      if (reason === "auth" || reason === "rate_limited") break;
+      reason = error ? failureOf(body) : "unavailable";
+      // A bad token, the request limit or a missing account will not change by asking again.
+      if (reason !== "unavailable") break;
+      if (error?.code === BAD_FIELD) {
+        if (mediaFields === BASE_FIELDS) break;
+        mediaFields = BASE_FIELDS;
+        continue;
+      }
     } catch {
-      return failed("unavailable");
+      reason = "unavailable";
     }
+    if (retried) break;
+    retried = true;
   }
   return failed(reason);
 }
