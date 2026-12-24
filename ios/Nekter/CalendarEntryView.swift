@@ -55,6 +55,7 @@ struct PostDetailView: View {
                     Text(post.name(nil)).font(.title3.bold())
                     Text(post.date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
                 }
+                if post.status == "published" && post.destination(nil) != .story { PostedNumbers(postID: post.id, api: api) }
                 WhereItGoes(place: post.destination(nil))
                 if let status = post.statusLabel {
                     Text(status).font(.subheadline.weight(.medium)).foregroundStyle(post.status == "failed" ? Color.red : Color.secondary)

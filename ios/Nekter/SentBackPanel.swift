@@ -1,20 +1,10 @@
 import SwiftUI
 
-/// A cut being remade: what was sent, and everything else to read.
+/// A cut being remade: what was sent, and its caption to read.
 struct SentBackPanel: View {
     let cut: ReelCut
-    let api: API
-    let video: LoopPlayer
 
-    @State private var choices: CutChoices
     @FocusState private var typing: Bool
-
-    init(cut: ReelCut, api: API, video: LoopPlayer) {
-        self.cut = cut
-        self.api = api
-        self.video = video
-        _choices = State(initialValue: .starting(cut))
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -29,10 +19,7 @@ struct SentBackPanel: View {
                     if cut.queueNote.isEmpty { Unset(text: "No note.") }
                 }
             }
-            CutSections(
-                cut: cut, api: api, choices: $choices, shownPlace: cut.chosenPlace, shownTime: cut.planTime,
-                laterNote: cut.inFirstReview ? "You choose these in Final review." : nil, typing: $typing, video: video
-            )
+            CaptionSection(text: .constant(cut.caption ?? ""), editable: false, none: cut.noCaption, typing: $typing)
         }
     }
 }

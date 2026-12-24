@@ -13,8 +13,11 @@ struct CoverSection: View {
     /// The screen's player, stopped while the picker is up.
     let video: LoopPlayer
     let changed: () async -> Void
+    /// The brand whose library photos can be the cover.
+    let brandID: String
 
     @State private var picking = false
+    @State private var choosingPhoto = false
 
     private var line: String {
         if cut.isPicture { return "The first picture." }
@@ -47,12 +50,28 @@ struct CoverSection: View {
                     Spacer(minLength: 0)
                     if canChange && cover.photo == nil { change("Change") }
                 }
+                // As on the website, a library photo is chosen in Final review only.
+                if canChange && cut.stage == "final_review" {
+                    Button(cover.photo == nil ? "Use a photo from the library" : "Change photo", systemImage: "photo") {
+                        video.pause()
+                        choosingPhoto = true
+                    }
+                    .font(.subheadline)
+                    .tint(.orange)
+                    .disabled(disabled)
+                }
             }
         }
         .sheet(isPresented: $picking) {
             CoverPicker(cut: cut, api: api, start: cover.at ?? 0, saves: saves) { seconds in
                 cover = CoverChoice(at: seconds, photo: nil)
                 if saves { Task { await changed() } }
+            }
+        }
+        .sheet(isPresented: $choosingPhoto) {
+            CoverPhotoSheet(cut: cut, api: api, brandID: brandID) { id in
+                cover.photo = id
+                Task { await changed() }
             }
         }
     }
