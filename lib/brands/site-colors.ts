@@ -17,7 +17,8 @@ const OVERALL_MS = 12_000;
 const MAX_BYTES = 1_500_000;
 const MAX_REDIRECTS = 3;
 const MAX_STYLESHEETS = 3;
-const USER_AGENT = "Mozilla/5.0 (compatible; SiteColorReader/1.0)";
+// A plain, honest name. Some hosts drop a "Mozilla/5.0 (compatible; ...)" name they do not know (wonderflyarena.com did).
+const USER_AGENT = "Nekter/1.0 (+https://nekter.io)";
 
 export interface ResolvedAddress {
   address: string;
