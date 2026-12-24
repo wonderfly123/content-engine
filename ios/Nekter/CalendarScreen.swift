@@ -14,6 +14,8 @@ struct CalendarScreen: View {
     @ObservedObject var reviews: ReviewModel
     /// Whether the Calendar tab is the one on screen.
     let visible: Bool
+    /// A post picked somewhere else (an alert), to open here.
+    @Binding var postToOpen: String?
     @AppStorage("brandID") private var brandID = ""
     @StateObject private var model = CalendarModel()
     @State private var path: [CalendarRoute] = []
@@ -46,6 +48,7 @@ struct CalendarScreen: View {
                 }
         }
         .task(id: PollKey(brand: brand?.id, month: model.month, live: visible && scenePhase == .active)) { await poll() }
+        .task(id: postToOpen) { await openPicked() }
         .task(id: notice) {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(5))
@@ -225,6 +228,26 @@ struct CalendarScreen: View {
     private func refresh() async {
         await store.load(api)
         await load()
+    }
+
+    /// Goes to the picked post's month and opens it.
+    private func openPicked() async {
+        guard let id = postToOpen, brand != nil else { return }
+        path = []
+        do {
+            if let date = try await api.postState(id).date {
+                model.pick(date)
+                await load()
+                if model.posts.contains(where: { $0.id == id }) {
+                    path = [.post(id)]
+                } else {
+                    notice = "That post is not on the calendar any more."
+                }
+            }
+        } catch {
+            if !Task.isCancelled { notice = error.localizedDescription }
+        }
+        if !Task.isCancelled { postToOpen = nil }
     }
 
     /// After an action that changed a cut: back to the calendar, fetched again.

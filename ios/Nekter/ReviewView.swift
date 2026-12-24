@@ -2,6 +2,7 @@ import SwiftUI
 
 enum ReviewRoute: Hashable {
     case cut(String, ReviewPage)
+    case draft(String)
     case claudeQueue
 }
 
@@ -14,6 +15,13 @@ struct ReviewView: View {
     @ObservedObject var model: ReviewModel
     /// Whether the Review tab is the one on screen.
     let visible: Bool
+    /// Opens a post on the calendar.
+    let openPost: (String) -> Void
+    @StateObject private var drafts = DraftsModel()
+    @StateObject private var alerts = AlertsModel()
+    @State private var showingAlerts = false
+    /// The post picked in the alerts, opened once their sheet has closed.
+    @State private var pickedPost: String?
     @AppStorage("brandID") private var brandID = ""
     @State private var page = ReviewPage.cuts
     @State private var path: [ReviewRoute] = []
@@ -28,7 +36,13 @@ struct ReviewView: View {
             list
                 .navigationTitle(brand?.name ?? "Review")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarLeading) { AccountMenu(store: store) } }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { AccountMenu(store: store) }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        AlertsBell(count: alerts.alerts.count) { showingAlerts = true }
+                            .disabled(brand == nil)
+                    }
+                }
                 .navigationDestination(for: ReviewRoute.self) { route in
                     switch route {
                     case .claudeQueue:
@@ -37,10 +51,23 @@ struct ReviewView: View {
                         if let brand {
                             CutDetailView(model: model, ref: ref, page: from, brand: brand, api: api, done: finish, close: { path = [] })
                         }
+                    case .draft(let id):
+                        if let brand {
+                            DraftDetailView(model: drafts, id: id, brand: brand, api: api, done: finish, close: { path = [] })
+                        }
                     }
                 }
         }
         .task(id: PollKey(slug: brand?.slug, live: visible && scenePhase == .active)) { await poll() }
+        .task(id: PollKey(slug: brand?.id, live: visible && scenePhase == .active)) { await pollAlerts() }
+        .sheet(isPresented: $showingAlerts, onDismiss: {
+            if let post = pickedPost { openPost(post) }
+            pickedPost = nil
+        }) {
+            if let brand {
+                AlertsSheet(model: alerts, brand: brand, api: api) { pickedPost = $0 }
+            }
+        }
         .task(id: model.notice) {
             guard model.notice != nil else { return }
             try? await Task.sleep(for: .seconds(5))
@@ -96,6 +123,7 @@ struct ReviewView: View {
                         grid(shown.filter { $0.job == job })
                     }
                 }
+                if page == .cuts { DraftsSection(model: drafts) }
             }
             .padding(16)
         }
@@ -116,7 +144,7 @@ struct ReviewView: View {
     }
 
     private func emptyLine(_ shown: [ReelCut]) -> String? {
-        if !shown.isEmpty { return nil }
+        if !shown.isEmpty || (page == .cuts && !drafts.drafts.isEmpty) { return nil }
         if store.loaded && brand == nil {
             return store.error == nil ? "No brand yet. Finish setting up a brand on the website, then pull to refresh." : nil
         }
@@ -130,18 +158,30 @@ struct ReviewView: View {
         guard visible, scenePhase == .active, let slug = brand?.slug else { return }
         while !Task.isCancelled {
             await model.load(api, slug: slug)
+            if let id = brand?.id { await drafts.load(api, brandID: id) }
             try? await Task.sleep(for: .seconds(model.refreshSeconds))
+        }
+    }
+
+    private func pollAlerts() async {
+        guard visible, scenePhase == .active, let id = brand?.id else { return }
+        while !Task.isCancelled {
+            await alerts.load(api, brandID: id)
+            try? await Task.sleep(for: .seconds(60))
         }
     }
 
     private func refresh() async {
         await store.load(api)
+        if let id = brand?.id { await alerts.load(api, brandID: id) }
         if let slug = brand?.slug { await model.load(api, slug: slug) }
+        if let id = brand?.id { await drafts.load(api, brandID: id) }
     }
 
     /// After an action that changed a cut: back to the list, with the list fetched again.
     private func finish(_ notice: String) async {
         if let slug = brand?.slug { await model.load(api, slug: slug) }
+        if let id = brand?.id { await drafts.load(api, brandID: id) }
         model.saveError = nil
         model.notice = notice
         path = []
