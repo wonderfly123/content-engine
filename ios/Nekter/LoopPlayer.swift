@@ -14,16 +14,23 @@ struct LoopVideo: View {
     @State private var attempt = 0
     /// The first picture is on screen: until then the spinner stays over the black.
     @State private var showing = false
+    /// The first picture has taken too long to come.
+    @State private var slow = false
+
+    private var waiting: Bool { player.error == nil && (!player.ready || !showing) }
+    private var problem: String? {
+        player.error ?? (slow && waiting ? "The video is taking too long to open. Check your connection, then try again." : nil)
+    }
 
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
                 Color.black
                 PlayerSurface(player: player.player) { showing = $0 }
-                if let error = player.error {
+                if let problem {
                     VStack(spacing: 8) {
-                        Text(error).font(.footnote).foregroundStyle(.white)
-                        Button("Try again") { attempt += 1 }.buttonStyle(.borderedProminent)
+                        Text(problem).font(.footnote).foregroundStyle(.white).multilineTextAlignment(.center)
+                        Button("Try again") { slow = false; attempt += 1 }.buttonStyle(.borderedProminent)
                     }
                     .padding()
                 } else if !player.ready || !showing {
@@ -35,9 +42,11 @@ struct LoopVideo: View {
             .aspectRatio(player.aspect, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
-            .onTapGesture { player.toggle() }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(player.playing ? "Pause" : "Play")
+            .onTapGesture { if problem == nil { player.toggle() } }
+            // A problem is read out, with its own button.
+            .accessibilityElement(children: problem == nil ? .ignore : .contain)
+            .accessibilityAddTraits(problem == nil ? .isButton : [])
+            .accessibilityLabel(problem != nil ? "Video" : player.playing ? "Pause" : "Play")
             // Full width, unless that would make it taller than maxHeight: then narrower and centered.
             .frame(maxWidth: maxHeight * player.aspect)
             .frame(maxWidth: .infinity)
@@ -49,7 +58,14 @@ struct LoopVideo: View {
                 TimeLine(player: player).padding(.top, -6)
             }
         }
-        .task(id: "\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)") { await player.load(cut: cut, api: api, attempt: attempt) }
+        .task(id: player.source(of: cut, attempt: attempt)) { await player.load(cut: cut, api: api, attempt: attempt) }
+        // Never a spinner without end.
+        .task(id: "\(waiting)-\(attempt)") {
+            slow = false
+            guard waiting else { return }
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled { slow = true }
+        }
         // The recorder covering this screen is not leaving it.
         .onDisappear { if !player.held { player.leave() } }
         .onChange(of: scenePhase) { if scenePhase != .active { player.pause() } }
@@ -88,25 +104,78 @@ final class LoopPlayer: ObservableObject {
     private(set) var held = false
     /// The parts a trim keeps: playback jumps over the rest. Empty for all of it.
     var keep: [KeptRange] = []
-    private var loaded = ""
+    /// An edit of the clips, played from their footage in place of the cut's own video. Nil for the video.
+    @Published var clips: [CutClip]?
+    /// Off where the video should wait for a tap.
+    var autoplay = true
+    /// Where the next edit of the clips starts once it can play. Until then the clock of the old one is not read.
+    private var landAt: Double?
+    /// Goes up when the links to the footage have run out, which loads it again.
+    @Published private var renewed = 0
+    private var builtAt = Date.distantPast
+    private var loaded: Source?
+
+    /// What is played. A change of it loads again.
+    struct Source: Hashable {
+        let ref: String
+        let file: String
+        let version: Int
+        let attempt: Int
+        let clips: [CutClip]?
+        let renewed: Int
+    }
+
+    func source(of cut: ReelCut, attempt: Int) -> Source {
+        Source(ref: cut.ref, file: cut.videoFile, version: cut.version ?? 1, attempt: attempt, clips: clips, renewed: renewed)
+    }
+
+    /// Plays another edit of the clips, from `at` seconds into it.
+    func show(_ edit: [CutClip], at: Double) {
+        // The same clips as now do not load again, so this only moves.
+        if edit == clips && landAt == nil && ready { return seek(at) }
+        clips = edit
+        landAt = at
+        time = at
+    }
+
     private var clock: Any?
     private var ended: NSObjectProtocol?
+    private var failed: NSObjectProtocol?
+    private var watch: NSKeyValueObservation?
     private var wasPlaying = false
     private var seeking = false
     /// Seeks that have not landed: until they do the player's clock still says the old place.
     private var landing = 0
 
     func load(cut: ReelCut, api: API, attempt: Int) async {
-        let key = "\(cut.ref)-\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)"
+        let source = source(of: cut, attempt: attempt)
         // Coming back to the same video: just play on.
-        if key == loaded && ready { play(); return }
-        ready = false
+        if source == loaded && ready {
+            if let at = landAt {
+                landAt = nil
+                seek(at)
+            }
+            if autoplay { play() }
+            return
+        }
+        // From one edit of the clips to the next the old picture stays until the new one can play.
+        let swapping = ready && clips != nil && loaded?.clips != nil
+        if !swapping { ready = false }
         error = nil
         do {
-            let url = try await api.reelMediaURL(ref: cut.ref, file: cut.videoFile, version: "\(cut.version ?? 1)")
-            let item = AVPlayerItem(url: url)
+            let item: AVPlayerItem
+            let shape: CGFloat?
+            if let clips {
+                // Several quick changes make one new picture.
+                if swapping { try await Task.sleep(for: .milliseconds(200)) }
+                item = try await ClipPlayback.item(clips, cut: cut, api: api)
+                shape = 9.0 / 16.0
+            } else {
+                let url = try await api.reelMediaURL(ref: cut.ref, file: cut.videoFile, version: "\(cut.version ?? 1)")
+                item = AVPlayerItem(url: url)
+                shape = await Self.aspect(of: item.asset)
+            }
             let length = try await item.asset.load(.duration).seconds
-            let shape = await Self.aspect(of: item.asset)
             try Task.checkCancellation()
             // Sound even with the ringer switch off, as a video app does.
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -114,11 +183,14 @@ final class LoopPlayer: ObservableObject {
             observe(item)
             if let shape { aspect = shape }
             duration = length.isFinite ? length : 0
-            time = keep.first?.from ?? 0
-            if time > 0 { seek(time) }
-            loaded = key
+            let start = min(landAt ?? (swapping ? time : keep.first?.from ?? 0), duration)
+            landAt = nil
+            time = start
+            if start > 0 { seek(start) }
+            loaded = source
+            builtAt = .now
             ready = true
-            play()
+            if swapping ? playing : autoplay { play() } else { pause() }
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
@@ -141,13 +213,22 @@ final class LoopPlayer: ObservableObject {
                 guard let self else { return }
                 if self.held { return self.pause() }
                 self.seek(self.keep.first?.from ?? 0)
-                self.player.play()
+                self.play()
             }
+        }
+        // A video can fail after it opened, with nothing on screen or halfway through.
+        if let failed { NotificationCenter.default.removeObserver(failed) }
+        failed = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fail() }
+        }
+        watch = item.observe(\.status) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in if self?.player.currentItem === item { self?.fail() } }
         }
         if clock == nil {
             clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] now in
                 MainActor.assumeIsolated {
-                    guard let self, !self.seeking, self.landing == 0 else { return }
+                    guard let self, !self.seeking, self.landing == 0, self.landAt == nil else { return }
                     self.time = now.seconds
                     self.skipTrimmed(now.seconds)
                 }
@@ -158,12 +239,29 @@ final class LoopPlayer: ObservableObject {
     deinit {
         if let clock { player.removeTimeObserver(clock) }
         if let ended { NotificationCenter.default.removeObserver(ended) }
+        if let failed { NotificationCenter.default.removeObserver(failed) }
+    }
+
+    /// Says so on screen, with a way to try again from the same place.
+    private func fail() {
+        pause()
+        ready = false
+        if clips != nil {
+            if landAt == nil { landAt = time }
+            ClipFootage.shared.forget()
+        }
+        error = clips == nil ? "The video could not be played." : "The preview could not be played. Your changes are still here."
     }
 
     func play() {
         guard player.currentItem != nil else { return }
-        player.play()
         playing = true
+        if !held, loaded?.clips != nil, clips != nil, Date.now.timeIntervalSince(builtAt) > ClipFootage.fresh {
+            landAt = time
+            renewed += 1
+            return
+        }
+        player.play()
     }
 
     func pause() {
@@ -181,6 +279,8 @@ final class LoopPlayer: ObservableObject {
 
     func seek(_ to: Double) {
         time = to
+        // A new edit still on its way starts where the person went meanwhile.
+        if landAt != nil { landAt = to }
         landing += 1
         player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in self?.landing -= 1 }

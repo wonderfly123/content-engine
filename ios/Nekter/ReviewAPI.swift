@@ -24,7 +24,9 @@ extension API {
     /// Accept from Review and edit, with the reviewer's take or with no voice-over. The trim goes with it
     /// (empty for none), or the server would drop one saved earlier. As on the website: a cut whose files are on the
     /// server gets the take in the form; any other sends it to storage first. `uploaded` runs between.
-    func accept(_ cut: ReelCut, hook: String, keep: [KeptRange], recording: Data? = nil, uploaded: @MainActor () -> Void = {}) async throws {
+    /// `clips` is an edit of the clip list, saved just before the accept with the website's own request; `clipsSaved` runs
+    /// once the server has it. The accept does not wait for the new video: the server finishes it in the background.
+    func accept(_ cut: ReelCut, hook: String, keep: [KeptRange], recording: Data? = nil, clips: [CutClip]? = nil, uploaded: @MainActor () -> Void = {}, clipsSaved: @MainActor () -> Void = {}) async throws {
         var fields = [("ref", cut.ref), ("voice", recording == nil ? "0" : "1"), ("hook", hook)]
         if !keep.isEmpty, !cut.isPicture {
             fields.append(("edits", String(decoding: try JSONEncoder().encode(keep), as: UTF8.self)))
@@ -37,6 +39,10 @@ extension API {
                 try await uploadVoice(ref: cut.ref, recording: recording)
             }
             await uploaded()
+        }
+        if let clips {
+            try await saveClips(ref: cut.ref, clips: clips)
+            await clipsSaved()
         }
         let _: Done = try await sendForm("api/reels/accept", fields: fields, file: audio)
     }

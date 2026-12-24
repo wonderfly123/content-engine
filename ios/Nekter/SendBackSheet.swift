@@ -8,7 +8,8 @@ struct SendBackStart: Identifiable {
     /// Stops the screen's video, which the sheet's own takes over from.
     @MainActor init(pausing video: LoopPlayer) {
         video.pause()
-        seconds = video.time
+        // An edit of the clips runs on another clock than the video the sheet shows.
+        seconds = video.clips == nil ? video.time : 0
     }
 }
 
