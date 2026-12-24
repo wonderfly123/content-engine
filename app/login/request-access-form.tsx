@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { cleanHandleInput } from "@/lib/auth/instagram-field";
+import { TurnstileWidget, type TurnstileHandle } from "./turnstile-widget";
 
 const FAILED = "Couldn't send your request. Please try again.";
 /** Remembers in this browser that a request was sent, so a refresh does not ask again. */
 const REQUESTED_KEY = "nekter-access-requested";
 const REMEMBER_MS = 30 * 24 * 3_600_000;
+/** Unset where Turnstile is not configured: the form then has no check. */
+const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 const LABEL = "block text-sm font-medium text-gray-700";
 const FIELD =
   "mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900 shadow-sm placeholder:text-gray-400 focus-visible:border-orange-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500 aria-invalid:border-red-500 sm:text-sm";
@@ -24,6 +27,7 @@ function cleanHandle({ target }: ChangeEvent<HTMLInputElement>) {
 export function RequestAccessForm() {
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
+  const turnstile = useRef<TurnstileHandle>(null);
 
   // Read after mount, so the server's markup and the browser's first render match.
   useEffect(() => {
@@ -56,6 +60,10 @@ export function RequestAccessForm() {
     e.preventDefault();
     // Read from the form itself: browser autofill can fill a field without React hearing of it.
     const values = Object.fromEntries(Array.from(new FormData(e.currentTarget), ([key, value]) => [key, String(value).trim()]));
+    if (SITE_KEY && !values["cf-turnstile-response"]) {
+      setError({ message: "Still checking you're not a bot. Try again in a moment.", field: "turnstile" });
+      return;
+    }
     setState("sending");
     setError(null);
     try {
@@ -75,6 +83,8 @@ export function RequestAccessForm() {
     } catch {
       setError({ message: FAILED });
       setState("idle");
+    } finally {
+      turnstile.current?.reset();
     }
   };
 
@@ -140,6 +150,7 @@ export function RequestAccessForm() {
       <div aria-hidden="true" className="absolute -left-[9999px]">
         <input type="text" name="website" tabIndex={-1} autoComplete="off" />
       </div>
+      {SITE_KEY && <TurnstileWidget ref={turnstile} siteKey={SITE_KEY} action="request_access" />}
       {error && (
         <p id="request-error" role="alert" className="text-sm text-red-600">
           {error.message}

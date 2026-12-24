@@ -3,7 +3,7 @@
  * Supabase stands in as a map of users; the database is the in-memory Postgres.
  */
 import { sql } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callRoute } from "@/app/api/__tests__/separation/call";
 import { seedWorkspace, tableNames, type TestDb } from "@/app/api/__tests__/separation/world";
 
@@ -98,6 +98,8 @@ async function invite(email: string, status: "active" | "disabled" = "active") {
 }
 
 beforeEach(async () => {
+  // Turnstile is off unless a test turns it on, whatever the shell has set.
+  vi.stubEnv("TURNSTILE_SECRET", "");
   db = (await import("@/lib/db")).db as unknown as TestDb;
   const names = (await tableNames(db)).map((n) => `"${n}"`).join(", ");
   await db.execute(sql.raw(`truncate table ${names} cascade`));
@@ -282,6 +284,49 @@ describe("the request form", () => {
     expect(await rows()).toMatchObject([{ instagram: "two", reason: "Stories", requestCount: 3 }]);
     await upsertRequest({ email: "a@example.test", name: "From Google", source: "google" });
     expect(await rows()).toMatchObject([{ name: "Second There", instagram: "two", reason: "Stories", source: "form" }]);
+  });
+});
+
+describe("the request form with Turnstile on", () => {
+  const siteverify = vi.fn<typeof fetch>();
+  const post = async (extra: Record<string, unknown>) => {
+    const res = await callRoute("app/auth/request-access/route.ts", "POST", { body: { firstName: "Hi", lastName: "There", instagram: "brand", email: "a@example.test", ...extra } });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const answer = (success: boolean) => siteverify.mockResolvedValue(Response.json({ success, action: "request_access", hostname: "app.example.test" }));
+  const refused = { status: 403, body: { error: "We couldn't confirm you're human. Please try again.", field: "turnstile" } };
+
+  beforeEach(() => {
+    vi.stubEnv("TURNSTILE_SECRET", "test-secret");
+    vi.stubEnv("TURNSTILE_HOSTNAMES", "app.example.test");
+    vi.stubGlobal("fetch", siteverify);
+    siteverify.mockReset();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses a missing or failed token and stores nothing", async () => {
+    expect(await post({})).toEqual(refused);
+    answer(false);
+    expect(await post({ "cf-turnstile-response": "bad" })).toEqual(refused);
+    expect(await rows()).toHaveLength(0);
+  });
+  it("answers a field error without spending the token", async () => {
+    expect(await post({ email: "nope", "cf-turnstile-response": "t" })).toMatchObject({ status: 400, body: { field: "email" } });
+    expect(await post({ instagram: "two words", "cf-turnstile-response": "t" })).toMatchObject({ status: 400, body: { field: "instagram" } });
+    expect(siteverify).not.toHaveBeenCalled();
+  });
+  it("answers ok to a filled honeypot without asking Cloudflare", async () => {
+    expect(await post({ website: "http://spam" })).toEqual({ status: 200, body: { ok: true } });
+    expect(siteverify).not.toHaveBeenCalled();
+    expect(await rows()).toHaveLength(0);
+  });
+  it("stores a request with a good token", async () => {
+    answer(true);
+    expect(await post({ "cf-turnstile-response": "good" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await rows()).toMatchObject([{ email: "a@example.test" }]);
   });
 });
 
