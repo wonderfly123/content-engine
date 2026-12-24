@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { stillOf } from "@/lib/analytics/post-media";
 import { LiveComments } from "./live-comments";
 import { ProvenanceTrail, type ProvenanceEvent } from "./provenance-trail";
 import { RetentionChart } from "./retention-chart";
@@ -102,6 +103,12 @@ function HeroBlock({ data }: { data: DrilldownData }) {
       : data.draft.caption.slice(0, 280) + "…";
 
   const primaryAsset = data.assets.find((a) => a.role === "primary") ?? data.assets[0];
+  const cover = data.assets.find((a) => a.role === "cover");
+  const poster = stillOf(cover?.asset) ?? stillOf(primaryAsset?.asset);
+  const stills = data.assets.flatMap((a) => {
+    const src = stillOf(a.asset);
+    return src ? [{ id: a.asset.id, src }] : [];
+  });
 
   return (
     <Card>
@@ -136,10 +143,13 @@ function HeroBlock({ data }: { data: DrilldownData }) {
         <div>
           {primaryAsset?.asset.kind === "video" ? (
             <video
-              src={primaryAsset.asset.storageUrl}
-              poster={primaryAsset.asset.thumbnailUrl ?? undefined}
+              // Without a poster, start one second in so a frame shows.
+              src={poster ? primaryAsset.asset.storageUrl : `${primaryAsset.asset.storageUrl}#t=1`}
+              poster={poster ?? undefined}
+              preload="metadata"
               controls
-              className="w-full rounded-md"
+              playsInline
+              className="max-h-[28rem] w-full rounded-md bg-black object-contain"
             />
           ) : primaryAsset ? (
             <Image
@@ -153,12 +163,12 @@ function HeroBlock({ data }: { data: DrilldownData }) {
           ) : (
             <div className="aspect-square w-full rounded-md bg-muted" />
           )}
-          {data.assets.length > 1 && (
+          {data.assets.length > 1 && stills.length > 0 && (
             <div className="mt-2 grid grid-cols-4 gap-1">
-              {data.assets.slice(0, 8).map((a) => (
+              {stills.slice(0, 8).map((s) => (
                 <Image
-                  key={a.asset.id}
-                  src={a.asset.thumbnailUrl ?? a.asset.storageUrl}
+                  key={s.id}
+                  src={s.src}
                   alt=""
                   width={48}
                   height={48}

@@ -9,7 +9,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { guard, requireBrand } from "@/lib/auth/workspace";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
@@ -25,6 +25,8 @@ import {
   loadEnabledChannels,
   loadPostAggRows,
 } from "@/lib/analytics/queries";
+import { postMedia, type PostAsset } from "@/lib/analytics/post-media";
+import { resolveStorageUrl } from "@/lib/storage/r2";
 
 export const runtime = "nodejs";
 
@@ -49,18 +51,20 @@ export const GET = guard(async (req: NextRequest) => {
     const rows = await loadPostAggRows(brandId, start, end, enabledChannels);
     const filtered = filterRows(rows, { ...filters, channels: [activeChannel(filters)] }, { start, end });
 
-    // Enrich with title (from brief) + thumbnail (from primary draft_asset).
+    // Enrich with title (from brief) + picture (from the cover or primary draft_asset).
     const postIds = filtered.map((r) => r.postId);
     if (postIds.length === 0) {
       return NextResponse.json({ data: { posts: [] }, error: null });
     }
 
-    // Fetch brief title + caption + primary asset thumb per post.
+    // Fetch brief title + caption + cover and primary assets per post.
     const metaRows = await db
       .select({
         postId: posts.id,
         briefTitle: briefs.title,
         caption: drafts.caption,
+        role: draftAssets.role,
+        kind: assets.kind,
         thumbnailUrl: assets.thumbnailUrl,
         storageUrl: assets.storageUrl,
       })
@@ -69,15 +73,20 @@ export const GET = guard(async (req: NextRequest) => {
       .innerJoin(briefs, eq(briefs.id, drafts.briefId))
       .leftJoin(draftAssets, and(
         eq(draftAssets.draftId, drafts.id),
-        eq(draftAssets.role, "primary"),
+        inArray(draftAssets.role, ["primary", "cover"]),
       ))
       .leftJoin(assets, eq(assets.id, draftAssets.assetId))
-      .where(inArray(posts.id, postIds));
+      .where(inArray(posts.id, postIds))
+      .orderBy(asc(draftAssets.slotIndex));
 
     const metaById = new Map<string, (typeof metaRows)[number]>();
+    const assetsById = new Map<string, PostAsset[]>();
     metaRows.forEach((m) => {
-      // First row wins per post (the joined draft_asset table may have many).
-      if (!metaById.has(m.postId)) metaById.set(m.postId, m);
+      // One row per attached asset: the brief and caption are the same on each.
+      metaById.set(m.postId, m);
+      const { role, kind, storageUrl, thumbnailUrl } = m;
+      if (!role || !kind || !storageUrl) return;
+      assetsById.set(m.postId, [...(assetsById.get(m.postId) ?? []), { role, kind, storageUrl, thumbnailUrl }]);
     });
 
     // "Your typical post" comes from the whole history, not just the window being viewed.
@@ -99,7 +108,7 @@ export const GET = guard(async (req: NextRequest) => {
             ? m.briefTitle
             : (m?.caption ?? "").slice(0, 60)) || "(untitled)",
         publishedAt: r.publishedAt,
-        thumbnailUrl: m?.thumbnailUrl ?? m?.storageUrl ?? null,
+        ...postMedia(assetsById.get(r.postId) ?? [], resolveStorageUrl),
         reach: r.reach,
         views: r.impressions,
         avgWatchSec: r.avgWatchSec ?? null,
