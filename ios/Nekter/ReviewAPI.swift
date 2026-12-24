@@ -5,6 +5,7 @@ extension API {
     private struct Cuts: Decodable { let cuts: [ReelCut] }
     private struct Done: Decodable { init(from decoder: Decoder) throws {} }
     private struct Scheduled: Decodable { let pendingText: Bool? }
+    private struct Edited: Decodable { let cut: ReelCut }
 
     func cuts(brandSlug: String) async throws -> [ReelCut] {
         let res: Cuts = try await send("GET", "api/reels", query: ["brand": brandSlug])
@@ -65,6 +66,14 @@ extension API {
     func scheduleCut(_ body: [String: Any]) async throws -> Bool {
         let res: Scheduled = try await send("POST", "api/reels/schedule", body: body, timeout: 300)
         return res.pendingText == true
+    }
+
+    /// Changes a cut that stays on the calendar: only the fields sent change, and lists replace. A Brand admin's.
+    func editScheduled(ref: String, changes: [String: Any]) async throws -> ReelCut {
+        var body = changes
+        body["ref"] = ref
+        let res: Edited = try await send("PATCH", "api/reels/schedule", body: body, timeout: 300)
+        return res.cut
     }
 
     func unscheduleCut(ref: String) async throws {

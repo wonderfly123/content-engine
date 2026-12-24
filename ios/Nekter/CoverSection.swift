@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Final review's "Cover" row: the cover now, and a way to pick another moment of the video.
+/// "Cover": the cover now, and where it can change, a way to pick another moment of the video.
 struct CoverSection: View {
     let cut: ReelCut
     let api: API
     @Binding var cover: CoverChoice
-    let canChange: Bool
+    let editable: Bool
+    let story: Bool
+    /// Final review saves a picked frame at once; a scheduled cut keeps it for "Save changes".
+    let saves: Bool
     let disabled: Bool
     /// The screen's player, stopped while the picker is up.
     let video: LoopPlayer
@@ -14,34 +17,48 @@ struct CoverSection: View {
     @State private var picking = false
 
     private var line: String {
+        if cut.isPicture { return "The first picture." }
         if cover.photo != nil { return "A photo from the library." }
-        guard let at = cover.at else { return "No cover yet." }
+        guard let at = cover.at else { return "Not set yet" }
         return "Frame at \(clockTime(at, hundredths: true))."
     }
 
+    private var canChange: Bool { editable && !cut.isPicture }
+
     var body: some View {
-        HStack(spacing: 12) {
-            thumbnail
-                .frame(width: 45, height: 80)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Cover").font(.headline)
-                Text(line).font(.footnote).foregroundStyle(.secondary)
-                if canChange && cover.photo != nil { change("Use a video frame instead") }
+        CutSection(title: "Cover") {
+            if story {
+                Unset(text: "A Story has no cover.")
+            } else {
+                HStack(spacing: 12) {
+                    thumbnail
+                        .frame(width: 45, height: 80)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(line).font(.footnote).foregroundStyle(.secondary)
+                        if canChange && cover.photo != nil {
+                            if saves {
+                                change("Use a video frame instead")
+                            } else {
+                                Text("To change a photo cover, unschedule first.").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if canChange && cover.photo == nil { change("Change") }
+                }
             }
-            Spacer(minLength: 0)
-            if canChange && cover.photo == nil { change("Change") }
         }
         .sheet(isPresented: $picking) {
-            CoverPicker(cut: cut, api: api, start: cover.at ?? 0) { seconds in
+            CoverPicker(cut: cut, api: api, start: cover.at ?? 0, saves: saves) { seconds in
                 cover = CoverChoice(at: seconds, photo: nil)
-                Task { await changed() }
+                if saves { Task { await changed() } }
             }
         }
     }
 
     @ViewBuilder private var thumbnail: some View {
-        if cover.photo == nil && cover.at == nil {
+        if !cut.isPicture && cover.photo == nil && cover.at == nil {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [4]))
                 .overlay { Text("none").font(.caption2).foregroundStyle(.secondary) }

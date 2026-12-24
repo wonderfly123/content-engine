@@ -6,6 +6,8 @@ struct CoverPicker: View {
     let cut: ReelCut
     let api: API
     let start: Double
+    /// False for a scheduled cut, where the frame is only handed back: "Save changes" sends it.
+    var saves = true
     let saved: (Double) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -75,7 +77,7 @@ struct CoverPicker: View {
             await player.load(cut: cut, api: api, attempt: attempt)
             guard player.ready else { return }
             player.pause()
-            move(to: start)
+            await showFirstFrame()
         }
         .onDisappear { player.pause() }
     }
@@ -87,6 +89,30 @@ struct CoverPicker: View {
             .accessibilityLabel(label)
     }
 
+    /// A seek made before the video is ready to play draws nothing, and the first one after can be
+    /// missed too: waits, seeks, then steps a frame away and back.
+    private func showFirstFrame() async {
+        seeking = true
+        defer { seeking = false }
+        at = min(max(start, 0), last)
+        for _ in 0..<200 where player.player.currentItem?.status != .readyToPlay {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        let target = at
+        await seek(target)
+        try? await Task.sleep(for: .milliseconds(150))
+        await seek(target >= 1.0 / 30 ? target - 1.0 / 30 : target + 1.0 / 30)
+        await seek(target)
+        // Moved by hand in the meantime.
+        seeking = false
+        if at != target { move(to: at) }
+    }
+
+    private func seek(_ seconds: Double) async {
+        await player.player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
     /// Exact seeks one at a time, so the picture keeps up with the finger.
     private func move(to seconds: Double) {
         at = min(max(seconds, 0), last)
@@ -96,16 +122,21 @@ struct CoverPicker: View {
             var shown = -1.0
             while shown != at {
                 shown = at
-                await player.player.seek(to: CMTime(seconds: shown, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                await seek(shown)
             }
             seeking = false
         }
     }
 
     private func save() async {
+        let seconds = (at * 100).rounded() / 100
+        guard saves else {
+            saved(seconds)
+            dismiss()
+            return
+        }
         busy = true
         error = nil
-        let seconds = (at * 100).rounded() / 100
         do {
             try await api.saveCover(ref: cut.ref, at: seconds)
             saved(seconds)

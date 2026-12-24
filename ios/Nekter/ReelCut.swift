@@ -119,11 +119,6 @@ extension ReelCut {
         return kind == "image" ? "Single picture" : "Carousel · \(slides?.count ?? 0) pictures"
     }
 
-    var postsToLine: String {
-        if isPictureStory { return "Posts to Instagram as a Story. A Story has no caption." }
-        return kind == "image" ? "Posts to Instagram as a single picture" : "Posts to Instagram as a carousel of \(slides?.count ?? 0) pictures"
-    }
-
     var subtitle: String {
         if isPicture { return pictureSubtitle }
         let length = "\(Int((seconds ?? 0).rounded()))s"

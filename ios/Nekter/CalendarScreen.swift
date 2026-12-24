@@ -41,7 +41,7 @@ struct CalendarScreen: View {
                 }
                 .navigationDestination(for: CalendarRoute.self) { route in
                     if let brand {
-                        CalendarEntryView(model: model, reviews: reviews, route: route, brand: brand, api: api, done: finish, moved: moved, close: { path = [] })
+                        CalendarEntryView(model: model, reviews: reviews, route: route, brand: brand, api: api, done: finish, moved: moved, saved: saved, close: { path = [] })
                     }
                 }
         }
@@ -234,6 +234,13 @@ struct CalendarScreen: View {
         await load()
         reviews.saveError = nil
         notice = text
+    }
+
+    /// A cut was changed on its screen, which stays open: the calendar is fetched again, on the post's day.
+    private func saved(_ cut: ReelCut) async {
+        if let date = cut.scheduledDate { model.pick(date) }
+        await load()
+        if let date = cut.scheduledDate { target = Calendar.current.startOfDay(for: date) }
     }
 
     /// A post got a new time: back to the calendar, on its new day.

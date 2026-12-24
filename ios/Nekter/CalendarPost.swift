@@ -86,6 +86,18 @@ struct CalendarPost: Decodable, Identifiable, Hashable {
     }
 }
 
+/// The parts of one post (GET /api/posts/[id]) a cut's screen reads.
+struct PostState: Decodable {
+    /// queued, publishing, published or failed.
+    let status: String
+    var scheduledFor: String
+    let externalUrl: String?
+    let publishError: String?
+
+    var date: Date? { serverDate(scheduledFor) }
+    var permalink: URL? { externalUrl.flatMap(URL.init(string:)) }
+}
+
 /// One thing on a day: a post, or a cut in Final review with a planned date that is not scheduled yet.
 enum CalendarEntry: Identifiable {
     case post(CalendarPost, ReelCut?)
@@ -109,11 +121,6 @@ enum CalendarEntry: Identifiable {
 extension ReelCut {
     /// The planned moment, in this phone's time.
     var plannedAt: Date? {
-        guard stage == "final_review", let date = plan?.date, let time = plan?.time else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return f.date(from: "\(date)T\(time)")
+        stage == "final_review" ? planTime : nil
     }
-
 }

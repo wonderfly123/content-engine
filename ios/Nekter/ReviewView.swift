@@ -148,7 +148,7 @@ struct ReviewView: View {
     }
 }
 
-/// Cuts sent back from the first review, read-only until a new version comes in.
+/// Cuts sent back from the first review; each opens to read until a new version comes in.
 struct ClaudeQueueView: View {
     @ObservedObject var model: ReviewModel
 
@@ -159,21 +159,25 @@ struct ClaudeQueueView: View {
                 ContentUnavailableView("Nothing in the Claude queue.", systemImage: "tray")
             } else {
                 List(cuts) { cut in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(cut.title).font(.headline)
-                        Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.caption).foregroundStyle(.secondary)
-                        if let note = cut.note, !note.isEmpty { Text(note).font(.subheadline) }
-                        ForEach(Array((cut.clipNotes ?? []).enumerated()), id: \.offset) { _, pinned in
-                            Text("\(pinned.label.map { "\($0): " } ?? "")\(pinned.text ?? "")").font(.subheadline)
-                        }
-                        if cut.queueNote.isEmpty { Text("No note.").font(.subheadline).foregroundStyle(.secondary) }
-                    }
-                    .padding(.vertical, 4)
+                    NavigationLink(value: ReviewRoute.cut(cut.ref, .claude)) { row(cut) }
                 }
                 .listStyle(.plain)
             }
         }
         .navigationTitle("Claude queue")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ cut: ReelCut) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(cut.title).font(.headline)
+            Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.caption).foregroundStyle(.secondary)
+            if let note = cut.note, !note.isEmpty { Text(note).font(.subheadline) }
+            ForEach(Array((cut.clipNotes ?? []).enumerated()), id: \.offset) { _, pinned in
+                Text("\(pinned.label.map { "\($0): " } ?? "")\(pinned.text ?? "")").font(.subheadline)
+            }
+            if cut.queueNote.isEmpty { Text("No note.").font(.subheadline).foregroundStyle(.secondary) }
+        }
+        .padding(.vertical, 4)
     }
 }

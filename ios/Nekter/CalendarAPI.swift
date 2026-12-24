@@ -32,6 +32,13 @@ extension API {
         return res.data.post.publishError
     }
 
+    /// How one post stands now.
+    func postState(_ id: String) async throws -> PostState {
+        struct Found: Decodable { let post: PostState }
+        let res: Envelope<Found> = try await send("GET", "api/posts/\(id)")
+        return res.data.post
+    }
+
     /// The drafts' own pictures, by draft id, for posts with no cut behind them.
     func draftPictures(brandID: String) async throws -> [String: String] {
         let res: Envelope<Grid> = try await send("GET", "api/instagram/grid", query: ["brandId": brandID])
