@@ -53,7 +53,7 @@ export function ReviewForm({ brandId, initial, note, sourceCount }: ReviewFormPr
       <header>
         <h2 className="text-xl font-semibold">Review your brand</h2>
         <p className="text-sm text-muted-foreground">
-          {sourceCount > 0 ? `Drafted from ${sourceCount} pages Claude read. ` : ""}Change anything. The video editor writes from exactly what you save here.
+          {sourceCount > 0 ? `Drafted from ${sourceCount} ${sourceCount === 1 ? "page" : "pages"} Claude read. ` : ""}Change anything. The video editor writes from exactly what you save here.
         </p>
       </header>
       {note && (
