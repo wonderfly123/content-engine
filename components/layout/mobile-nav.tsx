@@ -40,7 +40,7 @@ function useModalOpen(): boolean {
 }
 
 const tabClass = (active: boolean) =>
-  cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] leading-tight", active ? "font-medium text-foreground" : "text-muted-foreground");
+  cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] leading-tight", active ? "font-medium text-foreground branded:text-brand-ink" : "text-muted-foreground");
 
 /** Phone navigation: a fixed bar at the bottom (the desktop sidebar is hidden below md) with a More sheet for the rest. */
 export function MobileNav() {
@@ -61,7 +61,7 @@ export function MobileNav() {
             const active = isActive(pathname, href);
             return (
               <Link key={href} href={href} aria-current={active ? "page" : undefined} className={tabClass(active)}>
-                <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", active && "bg-accent")}>
+                <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", active && "bg-brand-tint")}>
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span className="truncate">{label}</span>
@@ -69,7 +69,7 @@ export function MobileNav() {
             );
           })}
           <button type="button" onClick={() => setMoreOpen(true)} aria-haspopup="dialog" className={tabClass(moreActive)}>
-            <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", moreActive && "bg-accent")}>
+            <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", moreActive && "bg-brand-tint")}>
               <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             </span>
             <span>More</span>
@@ -82,7 +82,7 @@ export function MobileNav() {
           <SheetDescription className="sr-only">Inspiration, paid, organic analytics, switch brand and your account.</SheetDescription>
           <div className="flex flex-col gap-1">
             {moreLinks.map(({ href, icon: Icon, label }) => (
-              <Link key={href} href={href} className={cn("flex items-center gap-3 rounded-md px-3 py-2.5 text-sm", isActive(pathname, href) ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-accent")}>
+              <Link key={href} href={href} className={cn("flex items-center gap-3 rounded-md px-3 py-2.5 text-sm", isActive(pathname, href) ? "bg-brand-tint font-medium text-brand-ink" : "text-muted-foreground hover:bg-accent")}>
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{label}
               </Link>
             ))}

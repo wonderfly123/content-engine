@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import type { AppColors } from "@/lib/brands/app-colors";
+import { accentInUse, isHexColor, type AppColors } from "@/lib/brands/app-colors";
 import {
   DEFAULT_BRAND_SLUG,
   useBrandStore,
@@ -87,6 +87,10 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
     if (error) markLoaded();
   }, [error, markLoaded]);
 
+  // Each brand's own accent for its dot in the list. Saved brands are checked before reaching a style.
+  const dots = new Map(brands.map((b) => [b.id, accentInUse(b.appColors)]));
+  const anyDot = [...dots.values()].some(isHexColor);
+
   const handleSelect = (brand: Brand) => {
     setActive(brand);
     setOpen(false);
@@ -117,8 +121,11 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
             </span>
           ) : (
             <>
-              <span className="truncate text-left">
-                {active?.name ?? "Select brand"}
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="hidden h-2 w-2 shrink-0 rounded-full bg-primary branded:block" aria-hidden="true" />
+                <span className="truncate text-left">
+                  {active?.name ?? "Select brand"}
+                </span>
               </span>
               <ChevronsUpDown className="h-4 w-4 opacity-60 shrink-0" aria-hidden="true" />
             </>
@@ -133,7 +140,11 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
             onSelect={() => handleSelect(brand)}
             className="flex items-center justify-between"
           >
-            <span>{brand.name}</span>
+            <span className="flex items-center gap-2">
+              {/* A brand without a colour keeps an empty space, so the names stay in line. */}
+              {anyDot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dots.get(brand.id) ?? "transparent" }} aria-hidden="true" />}
+              {brand.name}
+            </span>
             {active?.id === brand.id && (
               <Check className="h-4 w-4" aria-hidden="true" />
             )}
