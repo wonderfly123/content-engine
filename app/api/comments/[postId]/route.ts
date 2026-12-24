@@ -1,13 +1,13 @@
 /**
  * GET /api/comments/[postId]
  *
- * Polls Meta Graph for the latest comments on a published post. Until the
- * Publisher adapter implements `fetchComments` (deferred — Task 4 stub),
- * this endpoint returns an empty list so the UI can render gracefully.
+ * The latest comments on a published Instagram post, newest first, asked of Instagram through the
+ * brand's own connection (cached for a minute). See lib/analytics/post-comments.ts.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
+import { getPostComments } from "@/lib/analytics/post-comments";
 import { db } from "@/lib/db";
 import { posts } from "@/lib/db/schema";
 import { guard, requireOwned } from "@/lib/auth/workspace";
@@ -18,20 +18,12 @@ interface RouteContext {
   params: Promise<{ postId: string }>;
 }
 
-export interface CommentRow {
-  id: string;
-  username: string;
-  text: string;
-  at: string;
-}
-
 export const GET = guard(async (_req: NextRequest, ctx: RouteContext) => {
   const { postId } = await ctx.params;
   const access = await requireOwned(posts, postId);
 
-  // Confirm the post exists + is published before pretending to fetch.
   const [row] = await db
-    .select({ id: posts.id, status: posts.status })
+    .select({ id: posts.id, brandId: posts.brandId, channel: posts.channel, externalPostId: posts.externalPostId })
     .from(posts)
     .where(and(eq(posts.id, postId), eq(posts.brandId, access.brandId)))
     .limit(1);
@@ -42,7 +34,5 @@ export const GET = guard(async (_req: NextRequest, ctx: RouteContext) => {
     );
   }
 
-  // TODO: when Publisher.fetchComments lands, call it here.
-  const comments: CommentRow[] = [];
-  return NextResponse.json({ data: { comments }, error: null });
+  return NextResponse.json({ data: await getPostComments(row), error: null });
 });
