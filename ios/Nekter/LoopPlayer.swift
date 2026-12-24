@@ -41,6 +41,17 @@ struct LoopVideo: View {
             Slider(value: Binding(get: { player.time }, set: { player.seek($0) }), in: 0...max(player.duration, 0.1)) { player.scrubbing($0) }
                 .disabled(!player.ready)
                 .accessibilityLabel("Position in the video")
+            // Where the video is and how long it is, as every player shows.
+            HStack {
+                Text(clockTime(player.time.rounded(.down)))
+                Spacer()
+                Text(clockTime(player.duration))
+            }
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .padding(.top, -6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(clockTime(player.time.rounded(.down))) of \(clockTime(player.duration))")
         }
         .task(id: "\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)") { await player.load(cut: cut, api: api, attempt: attempt) }
         // The recorder covering this screen is not leaving it.
