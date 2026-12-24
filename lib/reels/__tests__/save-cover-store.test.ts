@@ -1,5 +1,5 @@
 /**
- * "Use current frame" / "Confirm cover": save_cover writes the frame on the cut at once. Same in-memory database as
+ * "Use current frame": save_cover writes the frame on the cut at once. Same in-memory database as
  * cloud-store.test.ts; R2 is mocked.
  */
 import { eq, sql } from "drizzle-orm";

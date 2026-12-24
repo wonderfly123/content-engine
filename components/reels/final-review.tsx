@@ -22,7 +22,7 @@ import { TagPeople } from "./tag-people";
 import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
-import { CoverFramePicker, isCoverConfirmed } from "./cover-frame-picker";
+import { CoverFramePicker } from "./cover-frame-picker";
 import { CoverPhotoChosen, UsePhotoButton } from "./cover-photo-choice";
 import { PostSummary, PostTabs } from "./post-tabs";
 import { DownloadCut } from "./download-cut";
@@ -91,10 +91,9 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const [clipNotes, setClipNotes] = useState<ClipNoteDraft[]>([]);
   // Notes can be pinned to clips when the finished video still runs on the clip list's timing (no trim was applied to it).
   const canPin = cut.clips && !cut.edits;
-  // The cover is the frame people see on the profile grid. It must be confirmed here, even when the editor suggested one.
+  // The cover is the frame people see on the profile grid: the editor's pick until the reviewer picks another.
   const [coverAt, setCoverAt] = useState<number | null>(cut.coverAt ?? null);
-  const [coverConfirmed, setCoverConfirmed] = useState(isCoverConfirmed(cut));
-  // Or a photo from the brand's library as the cover: saved as soon as it is picked, and a confirmed cover on its own.
+  // Or a photo from the brand's library as the cover: saved as soon as it is picked.
   const [photoId, setPhotoId] = useState<string | null>(cut.coverAssetId ?? null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const file = cut.final ?? cut.preview;
@@ -140,7 +139,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const incomplete = !story && (!caption.trim() || (!photoId && (coverAt === null || !coverConfirmed)));
+  const incomplete = !story && (!caption.trim() || (!photoId && coverAt === null));
   const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
 
   const cover = !story && (
@@ -148,8 +147,8 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       <span className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</span>
       {photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={busy} /> : (
         // The photo was taken off here before the cut reloaded, so the picker is not given the old one.
-        <CoverFramePicker cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} coverAt={coverAt} confirmed={coverConfirmed} canSave={canEdit} disabled={busy}
-          onSaved={(at) => { setCoverAt(at); setCoverConfirmed(true); }} onUnconfirm={() => setCoverConfirmed(false)}>
+        <CoverFramePicker cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} coverAt={coverAt} canSave={canEdit} disabled={busy}
+          onSaved={setCoverAt}>
           <UsePhotoButton cut={cut} onChange={setPhotoId} disabled={busy} />
         </CoverFramePicker>
       )}
@@ -202,7 +201,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       {canApprove ? (
         <>
           {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
-          {incomplete && <p className="text-xs text-muted-foreground">{!caption.trim() ? "Add a caption" : "Confirm a cover"} to approve or save.</p>}
+          {incomplete && <p className="text-xs text-muted-foreground">{!caption.trim() ? "Add a caption" : "Pick a cover"} to approve or save.</p>}
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
               <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
