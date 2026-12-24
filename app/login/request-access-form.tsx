@@ -70,13 +70,13 @@ export function RequestAccessForm() {
       </div>
       <div>
         <label htmlFor="request-instagram" className={LABEL}>
-          Instagram handle
+          Instagram handle <span className="font-normal text-gray-400">(optional)</span>
         </label>
         <input {...field("instagram")} type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} placeholder="@yourbrand" className={`${FIELD} h-10`} />
       </div>
       <div>
         <label htmlFor="request-reason" className={LABEL}>
-          What will you use Nekter for?
+          What will you use Nekter for? <span className="font-normal text-gray-400">(optional)</span>
         </label>
         <textarea {...field("reason")} rows={3} maxLength={500} placeholder="Your brand, what you post, anything we should know" className={`${FIELD} resize-none py-2`} />
       </div>
