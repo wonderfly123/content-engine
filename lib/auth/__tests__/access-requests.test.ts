@@ -1,0 +1,264 @@
+/**
+ * The newcomer gate (who gets an account, who becomes an access request) and the public request form.
+ * Supabase stands in as a map of users; the database is the in-memory Postgres.
+ */
+import { sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { callRoute } from "@/app/api/__tests__/separation/call";
+import { seedWorkspace, tableNames, type TestDb } from "@/app/api/__tests__/separation/world";
+
+const state = vi.hoisted(() => {
+  process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
+  process.env.TOKEN_ENCRYPTION_KEY ??= "0000000000000000000000000000000000000000000000000000000000000000";
+  return {
+    users: new Map<string, { id: string; email: string; created_at: string; app_metadata: Record<string, unknown> }>(),
+    deleted: [] as string[],
+    signOuts: 0,
+    support: 1,
+    failDelete: false,
+  };
+});
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+  const { makeTestDb } = await import("@/app/api/__tests__/separation/world");
+  return { ...actual, db: await makeTestDb() };
+});
+vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
+vi.mock("@/lib/supabase/server", () => ({
+  createAdminClient: () => ({
+    auth: {
+      admin: {
+        listUsers: async () => ({
+          data: { users: [...state.users.values(), ...(state.support ? [{ id: "s", email: "support@example.test", app_metadata: { ce_role: "support", ce_status: "active" } }] : [])] },
+          error: null,
+        }),
+        getUserById: async (id: string) => ({ data: { user: state.users.get(id) ?? null }, error: state.users.has(id) ? null : { message: "not found" } }),
+        deleteUser: async (id: string) => {
+          if (state.failDelete) return { error: { message: "down" } };
+          state.deleted.push(id);
+          state.users.delete(id);
+          return { error: null };
+        },
+        updateUserById: async (id: string, patch: { app_metadata: Record<string, unknown> }) => {
+          state.users.get(id)!.app_metadata = patch.app_metadata;
+          return { error: null };
+        },
+      },
+    },
+  }),
+}));
+
+import * as schema from "@/lib/db/schema";
+import { MAX_FORM_ROWS_PER_HOUR, upsertRequest } from "../access-requests";
+import { finishSignIn } from "../finish-sign-in";
+
+let db: TestDb;
+const USER = "00000000-0000-4000-8000-0000000000aa";
+const OWNER = "00000000-0000-4000-8000-0000000000bb";
+
+const supabase = {
+  auth: {
+    signOut: async () => {
+      state.signOuts++;
+      return { error: null };
+    },
+    refreshSession: async () => ({ data: {}, error: null }),
+  },
+} as never;
+
+/** Puts an account in "Supabase" and returns the user as a sign-in would hand it over. */
+function person(opts: { email?: string; meta?: Record<string, unknown>; ageMs?: number; verified?: boolean } = {}) {
+  const email = opts.email ?? "new@example.test";
+  const created_at = new Date(Date.now() - (opts.ageMs ?? 5_000)).toISOString();
+  const app_metadata = opts.meta ?? {};
+  state.users.set(USER, { id: USER, email, created_at, app_metadata });
+  const verified = opts.verified ?? true;
+  return {
+    id: USER,
+    email,
+    created_at,
+    app_metadata,
+    user_metadata: { full_name: "New Person" },
+    email_confirmed_at: verified ? created_at : null,
+    identities: [{ provider: verified ? "google" : "email" }],
+  } as never;
+}
+
+const signIn = (user: never) => finishSignIn(supabase, user, "/dashboard");
+const rows = () => db.select().from(schema.accessRequests);
+const memberships = async () => (await db.execute(sql`select workspace_id from workspace_members where user_id = ${USER}`)).rows as Array<{ workspace_id: string }>;
+
+async function invite(email: string, status: "active" | "disabled" = "active") {
+  const { workspaceId } = await seedWorkspace(db, "Host", OWNER);
+  await db.execute(sql`update workspaces set status = ${status} where id = ${workspaceId}`);
+  await db.insert(schema.workspaceInvites).values({ workspaceId, email, role: "editor", invitedBy: OWNER });
+  return workspaceId;
+}
+
+beforeEach(async () => {
+  db = (await import("@/lib/db")).db as unknown as TestDb;
+  const names = (await tableNames(db)).map((n) => `"${n}"`).join(", ");
+  await db.execute(sql.raw(`truncate table ${names} cascade`));
+  state.users = new Map();
+  state.deleted = [];
+  state.signOuts = 0;
+  state.support = 1;
+  state.failDelete = false;
+});
+
+describe("the gate leaves existing accounts alone", () => {
+  it("an active person", async () => {
+    expect(await signIn(person({ meta: { ce_role: "user", ce_status: "active" } }))).toBe("/onboarding");
+    expect(await rows()).toHaveLength(0);
+    expect(state.signOuts).toBe(0);
+  });
+  it("a member with no status", async () => {
+    const { workspaceId } = await seedWorkspace(db, "Old", USER);
+    expect(await signIn(person())).toBe("/dashboard");
+    expect(await memberships()).toEqual([{ workspace_id: workspaceId }]);
+    expect(state.users.get(USER)!.app_metadata).toMatchObject({ ce_status: "active" });
+    expect(await rows()).toHaveLength(0);
+  });
+  it("the very first account becomes Nekter Support", async () => {
+    state.support = 0;
+    expect(await signIn(person())).toBe("/onboarding");
+    expect(state.users.get(USER)!.app_metadata).toMatchObject({ ce_role: "support", ce_status: "active" });
+    expect(await rows()).toHaveLength(0);
+  });
+});
+
+describe("newcomers who are let in", () => {
+  it("with an open invite, joining the inviting organization", async () => {
+    const workspaceId = await invite("new@example.test");
+    expect(await signIn(person())).toBe("/dashboard");
+    expect(await memberships()).toEqual([{ workspace_id: workspaceId }]);
+  });
+  it("with an approved request, which becomes joined", async () => {
+    await upsertRequest({ email: "new@example.test", source: "form" });
+    await db.update(schema.accessRequests).set({ status: "approved" });
+    expect(await signIn(person({ email: "New@Example.test" }))).toBe("/onboarding");
+    expect(await memberships()).toHaveLength(1);
+    const [row] = await rows();
+    expect(row.status).toBe("joined");
+    expect(row.joinedAt).not.toBeNull();
+  });
+});
+
+describe("newcomers who are turned away", () => {
+  const turnedAway = async () => {
+    expect(await memberships()).toHaveLength(0);
+    expect(state.signOuts).toBe(1);
+  };
+  it("gets a request, is signed out, and the fresh sign-in account is removed", async () => {
+    expect(await signIn(person())).toBe("/login?requested=1");
+    await turnedAway();
+    expect(await rows()).toMatchObject([{ email: "new@example.test", name: "New Person", instagram: null, reason: null, source: "google", status: "new", requestCount: 1 }]);
+    expect(state.deleted).toEqual([USER]);
+  });
+  it("keeps an older account with no status", async () => {
+    expect(await signIn(person({ ageMs: 60 * 60_000 }))).toBe("/login?requested=1");
+    await turnedAway();
+    expect(state.deleted).toEqual([]);
+  });
+  it("an unverified email never passes, even with an invite and an approval", async () => {
+    await invite("new@example.test");
+    await upsertRequest({ email: "new@example.test", source: "form" });
+    await db.update(schema.accessRequests).set({ status: "approved" });
+    expect(await signIn(person({ verified: false }))).toBe("/login?requested=1");
+    await turnedAway();
+    expect((await rows())[0].status).toBe("approved");
+  });
+  it("an invite to a disabled organization does not count", async () => {
+    await invite("new@example.test", "disabled");
+    expect(await signIn(person())).toBe("/login?requested=1");
+    await turnedAway();
+  });
+  it("keeps a declined row's status and source, counts again and fills in the name", async () => {
+    await upsertRequest({ email: "new@example.test", source: "form" });
+    await db.update(schema.accessRequests).set({ status: "declined" });
+    await signIn(person());
+    expect(await rows()).toMatchObject([{ status: "declined", source: "form", requestCount: 2, name: "New Person" }]);
+  });
+  it("still turns them away when removing the account fails", async () => {
+    state.failDelete = true;
+    expect(await signIn(person())).toBe("/login?requested=1");
+    await turnedAway();
+  });
+  it("says set-up failed, and makes no account, when the request cannot be saved", async () => {
+    await db.execute(sql`alter table access_requests rename to access_requests_off`);
+    try {
+      // The approval lookup is the first to need the table, so an unverified address reaches the save.
+      expect(await signIn(person({ verified: false }))).toBe("/login?error=setup");
+      await turnedAway();
+      expect(state.deleted).toEqual([]);
+    } finally {
+      await db.execute(sql`alter table access_requests_off rename to access_requests`);
+    }
+  });
+});
+
+describe("the request form", () => {
+  const post = async (body: unknown) => {
+    const res = await callRoute("app/auth/request-access/route.ts", "POST", { body });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  it("stores a new email, lowercased", async () => {
+    expect(await post({ name: "Hi", email: " Hello@Example.test ", website: "" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await rows()).toMatchObject([{ email: "hello@example.test", source: "form", status: "new", requestCount: 1 }]);
+  });
+  it("bumps the count for the same email", async () => {
+    await post({ name: "Hi", email: "hello@example.test" });
+    await post({ name: "Hi", email: "HELLO@example.test" });
+    expect(await rows()).toMatchObject([{ requestCount: 2 }]);
+  });
+  it("answers ok to a filled honeypot and stores nothing", async () => {
+    expect(await post({ email: "bot@example.test", website: "http://spam" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await rows()).toHaveLength(0);
+  });
+  it("answers the same for an email that has an account, and stores nothing", async () => {
+    person({ email: "has@example.test", meta: { ce_status: "active" } });
+    expect(await post({ name: "Has", email: "has@example.test" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await rows()).toHaveLength(0);
+  });
+  it("answers 400 to an invalid email", async () => {
+    expect(await post({ name: "Hi", email: "nope" })).toEqual({ status: 400, body: { error: "Enter a valid email address.", field: "email" } });
+    expect((await post(null)).status).toBe(400);
+    expect(await rows()).toHaveLength(0);
+  });
+  it("stores nothing more after too many form rows in an hour", async () => {
+    await db.insert(schema.accessRequests).values(Array.from({ length: MAX_FORM_ROWS_PER_HOUR + 1 }, (_, i) => ({ email: `p${i}@example.test`, source: "form" as const })));
+    expect(await post({ name: "Late", email: "late@example.test" })).toEqual({ status: 200, body: { ok: true } });
+    expect(await rows()).toHaveLength(MAX_FORM_ROWS_PER_HOUR + 1);
+  });
+  it("requires a name of up to 80 characters", async () => {
+    for (const name of [undefined, "", "   ", "x".repeat(81)]) expect((await post({ name, email: "a@example.test" })).status).toBe(400);
+    expect(await rows()).toHaveLength(0);
+  });
+  it.each(["@Brand", "brand", " https://www.instagram.com/Brand/?igsh=abc ", "instagram.com/brand"])("stores the handle from %s", async (instagram) => {
+    await post({ name: "Hi", email: "a@example.test", instagram });
+    expect(await rows()).toMatchObject([{ instagram: "brand" }]);
+  });
+  it("answers 400 to something that is not a handle", async () => {
+    for (const instagram of ["two words", "@", "https://instagram.com/", "x".repeat(31), "https://example.com/brand"]) {
+      expect(await post({ name: "Hi", email: "a@example.test", instagram })).toEqual({ status: 400, body: { error: "That doesn't look like an Instagram handle.", field: "instagram" } });
+    }
+    expect(await rows()).toHaveLength(0);
+  });
+  it("saves the reason trimmed, up to 500 characters", async () => {
+    await post({ name: "Hi", email: "a@example.test", reason: `  ${"y".repeat(500)}  ` });
+    expect((await rows())[0].reason).toBe("y".repeat(500));
+    expect((await post({ name: "Hi", email: "b@example.test", reason: "y".repeat(501) })).status).toBe(400);
+    expect(await rows()).toHaveLength(1);
+  });
+  it("replaces details with new ones and never wipes them with blanks", async () => {
+    await post({ name: "First", email: "a@example.test", instagram: "one", reason: "Reels" });
+    await post({ name: "Second", email: "a@example.test", instagram: "", reason: "   " });
+    expect(await rows()).toMatchObject([{ name: "Second", instagram: "one", reason: "Reels" }]);
+    await post({ name: "Second", email: "a@example.test", instagram: "two", reason: "Stories" });
+    expect(await rows()).toMatchObject([{ instagram: "two", reason: "Stories", requestCount: 3 }]);
+    await upsertRequest({ email: "a@example.test", name: "From Google", source: "google" });
+    expect(await rows()).toMatchObject([{ name: "Second", instagram: "two", reason: "Stories", source: "form" }]);
+  });
+});

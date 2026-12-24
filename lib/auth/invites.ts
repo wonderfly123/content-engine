@@ -181,6 +181,19 @@ export function isEmailVerified(user: InvitedUser): boolean {
   return (user.identities ?? []).some((i) => i.provider === "google");
 }
 
+/** Whether an open invite from an organization that is not disabled is waiting for this email (what `acceptInvitesFor` would accept). */
+export async function hasOpenInvite(rawEmail: string | null | undefined): Promise<boolean> {
+  const email = normalizeEmail(rawEmail);
+  if (!email) return false;
+  const [row] = await db
+    .select({ id: workspaceInvites.id })
+    .from(workspaceInvites)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceInvites.workspaceId))
+    .where(and(eq(workspaceInvites.email, email), openInvite(), eq(workspaces.status, "active")))
+    .limit(1);
+  return Boolean(row);
+}
+
 /**
  * Puts a person who has just signed in into every organization that invited their (verified) email,
  * with the invited role and brands, and marks those invites accepted. Returns the workspaces joined.
