@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { cleanHandleInput } from "@/lib/auth/instagram-field";
 
 const FAILED = "Couldn't send your request. Please try again.";
+/** Remembers in this browser that a request was sent, so a refresh does not ask again. */
+const REQUESTED_KEY = "nekter-access-requested";
+const REMEMBER_MS = 30 * 24 * 3_600_000;
 const LABEL = "block text-sm font-medium text-gray-700";
 const FIELD =
   "mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900 shadow-sm placeholder:text-gray-400 focus-visible:border-orange-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500 aria-invalid:border-red-500 sm:text-sm";
@@ -21,6 +24,25 @@ function cleanHandle({ target }: ChangeEvent<HTMLInputElement>) {
 export function RequestAccessForm() {
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
+
+  // Read after mount, so the server's markup and the browser's first render match.
+  useEffect(() => {
+    try {
+      const at = Date.parse(localStorage.getItem(REQUESTED_KEY) ?? "");
+      if (Date.now() - at < REMEMBER_MS) setState("sent");
+    } catch {
+      // Storage is unavailable: show the form.
+    }
+  }, []);
+
+  const startOver = () => {
+    try {
+      localStorage.removeItem(REQUESTED_KEY);
+    } catch {
+      // Nothing was stored.
+    }
+    setState("idle");
+  };
 
   /** The props every visible field shares. The inputs are uncontrolled: the DOM holds the values. */
   const field = (name: string) => ({
@@ -44,6 +66,11 @@ export function RequestAccessForm() {
         setState("idle");
         return;
       }
+      try {
+        localStorage.setItem(REQUESTED_KEY, new Date().toISOString());
+      } catch {
+        // Storage is unavailable: the form shows again after a refresh.
+      }
       setState("sent");
     } catch {
       setError({ message: FAILED });
@@ -53,9 +80,14 @@ export function RequestAccessForm() {
 
   if (state === "sent") {
     return (
-      <p role="status" className="rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">
-        You&apos;re on the list. We&apos;ll email you when your account is ready.
-      </p>
+      <div className="flex flex-col items-start gap-2">
+        <p role="status" className="w-full rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">
+          You&apos;re on the list. We&apos;ll email you when your account is ready.
+        </p>
+        <button type="button" onClick={startOver} className="text-sm text-gray-500 underline hover:text-gray-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500">
+          Use a different email
+        </button>
+      </div>
     );
   }
 
