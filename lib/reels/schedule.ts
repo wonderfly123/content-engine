@@ -48,6 +48,8 @@ export interface ScheduledCut {
   brandName: string;
   title: string;
   when: Date;
+  /** Length of the video. */
+  seconds: number;
 }
 
 export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut> {
@@ -152,5 +154,5 @@ export async function scheduleCut(input: ScheduleCutInput): Promise<ScheduledCut
 
   // Tag the new finished video like any library video (this machine has ffmpeg); after the post is made, and never able to stop it.
   const { queueFinishedTagging } = await import("@/lib/assets/finished-tagging");
-  return { postId: post.id, brandName: brand.name, title, when, tagging: queueFinishedTagging(filed) };
+  return { postId: post.id, brandName: brand.name, title, when, seconds: Number(probe.format.duration), tagging: queueFinishedTagging(filed) };
 }
