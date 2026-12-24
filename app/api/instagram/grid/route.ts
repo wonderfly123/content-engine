@@ -12,12 +12,14 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { guard, requireBrand } from "@/lib/auth/workspace";
 import { fetchInstagramProfile, listInstagramMedia } from "@/lib/publishing/meta-graph";
-import { LIVE_TILE_CAP, toIgProfile, type IgProfile, type LiveTile } from "@/lib/instagram/grid";
+import { LIVE_TILE_CAP, showsOnGrid, toIgProfile, type IgProfile, type LiveTile } from "@/lib/instagram/grid";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CACHE_MS = 5 * 60_000;
+/** How many of the newest posts are read to find the ones on the grid (three pages of 100). */
+const LIVE_FETCH = 300;
 /** A last good list is served this long when Meta fails. */
 const STALE_MS = 24 * 60 * 60_000;
 interface LiveData {
@@ -28,17 +30,18 @@ interface LiveData {
 const cache = new Map<string, { at: number } & LiveData>();
 
 async function fetchLive(accountId: string, accessToken: string, lastProfile: IgProfile | null): Promise<LiveData> {
-  // Stories never show on the grid, so a few extra are fetched to still fill the cap after they are dropped.
+  // Stories, trial Reels and Reels kept to the Reels tab never show on the grid, and an account can post many of them
+  // between grid posts, so far more than the cap is fetched to still fill it after they are dropped.
   // A profile failure does not fail the posts: the last good profile (or none) is kept.
   const [media, profile] = await Promise.all([
-    listInstagramMedia({ accountId, accessToken, maxItems: LIVE_TILE_CAP + 10 }),
+    listInstagramMedia({ accountId, accessToken, maxItems: LIVE_FETCH }),
     fetchInstagramProfile({ accountId, accessToken }).then(toIgProfile).catch((err: Error) => {
       console.error(`[instagram/grid] account=${accountId}: profile fields failed: ${err.message}`);
       return lastProfile;
     }),
   ]);
   const live = media
-    .filter((m) => m.productType !== "STORY")
+    .filter(showsOnGrid)
     .slice(0, LIVE_TILE_CAP)
     .map((m): LiveTile => ({ id: m.id, permalink: m.permalink, imageUrl: m.imageUrl, timestamp: m.timestamp, mediaType: m.mediaType, productType: m.productType }));
   return { live, profile };

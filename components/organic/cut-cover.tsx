@@ -142,7 +142,9 @@ export function CutCover({ cut, fallbackThumb, className }: { cut: ReelCutView |
       // eslint-disable-next-line @next/next/no-img-element
       inner = <img src={photo} alt="" draggable={false} className={base} />;
     } else if (cut) {
-      inner = <VideoFrame src={mediaUrl(cut, cut.final ?? cut.preview)} at={cut.coverAt ?? 1} className={base} />;
+      // Keyed on the file and the cover time: a still is taken once, so a new cover needs a fresh one.
+      const src = mediaUrl(cut, cut.final ?? cut.preview);
+      inner = <VideoFrame key={`${src}#${cut.coverAt ?? 1}`} src={src} at={cut.coverAt ?? 1} className={base} />;
     } else if (fallbackThumb) {
       // eslint-disable-next-line @next/next/no-img-element
       inner = <img src={fallbackThumb} alt="" draggable={false} className={base} />;

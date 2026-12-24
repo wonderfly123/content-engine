@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReelCutView } from "@/lib/reels/stores/types";
-import { formatIgCount, gridAsOf, gridTiles, padTiles, toIgProfile, offGridReason, pickSelected, plannedItems, refOfPlanId, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
+import { formatIgCount, gridAsOf, gridTiles, padTiles, toIgProfile, offGridReason, pickSelected, plannedItems, refOfPlanId, showsOnGrid, toScheduledItems, truncateCaption, withPendingCut, type LiveTile, type ScheduledPost } from "../grid";
 
 const post = (over: Partial<ScheduledPost>): ScheduledPost => ({
   id: "p1", draftId: "d1", status: "queued", scheduledFor: "2026-12-10T15:00:00Z", format: "reel", ...over,
@@ -193,5 +193,18 @@ describe("formatIgCount", () => {
     expect(formatIgCount(999_999)).toBe("999K");
     expect(formatIgCount(1_250_000)).toBe("1.2M");
     expect(formatIgCount(2_000_000_000)).toBe("2B");
+  });
+});
+
+describe("showsOnGrid", () => {
+  it("leaves out Stories and Reels Instagram says are not shared to the feed", () => {
+    expect(showsOnGrid({ productType: "STORY" })).toBe(false);
+    expect(showsOnGrid({ productType: "REELS", sharedToFeed: false })).toBe(false);
+  });
+  it("keeps grid Reels, Reels Instagram says nothing about, and feed posts", () => {
+    expect(showsOnGrid({ productType: "REELS", sharedToFeed: true })).toBe(true);
+    expect(showsOnGrid({ productType: "REELS" })).toBe(true);
+    expect(showsOnGrid({ productType: "FEED" })).toBe(true);
+    expect(showsOnGrid({ productType: "FEED", sharedToFeed: false })).toBe(true);
   });
 });
