@@ -26,7 +26,7 @@ export function LazyCover({ cut }: { cut: ReelCutView }) {
  * a mark when something is wrong or it failed. The hover card names it and shows the start of its caption.
  */
 export function TimelineTile({
-  cover, name, mark, time, caption, collabs = 0, status = null, problems = [], selected, draggable = false, dimmed = false, onSelect, onDragStart, onDragEnd,
+  cover, name, mark, time, caption, collabs = 0, status = null, chip, problems = [], selected, draggable = false, dimmed = false, onSelect, onDragStart, onDragEnd,
 }: {
   cover: React.ReactNode;
   name: string;
@@ -35,6 +35,8 @@ export function TimelineTile({
   caption?: string;
   collabs?: number;
   status?: StatusMark | null;
+  /** A short word on the tile ("Scheduled"), to tell it from the others. */
+  chip?: string;
   problems?: PlanProblem[];
   selected: boolean;
   draggable?: boolean;
@@ -46,7 +48,7 @@ export function TimelineTile({
 }) {
   const { icon: Icon, label } = PLACE_MARKS[mark];
   const blocked = hasBlocker(problems);
-  const said = [name, time, label, status ? STATUS_LABELS[status] : null, ...problems.map((p) => p.text)].filter(Boolean).join(". ");
+  const said = [name, chip, time, label, status ? STATUS_LABELS[status] : null, ...problems.map((p) => p.text)].filter(Boolean).join(". ");
   return (
     <HoverTip
       className="max-w-60"
@@ -60,7 +62,7 @@ export function TimelineTile({
             <span>{label}</span>
             {collabs > 0 && <><span aria-hidden="true">·</span><CollabIcon /><span>{collabs}</span></>}
           </div>
-          {status && <div className="mt-1 text-[11px] font-medium">{STATUS_LABELS[status]}</div>}
+          {(chip || status) && <div className="mt-1 text-[11px] font-medium">{[chip, status ? STATUS_LABELS[status] : null].filter(Boolean).join(" · ")}</div>}
           {caption && <p className="mt-1.5 line-clamp-4 whitespace-pre-line border-t border-background/20 pt-1.5 text-[11px] opacity-90">{caption}</p>}
           {problems.length > 0 && (
             <ul className="mt-1.5 space-y-0.5 border-t border-background/20 pt-1.5 text-[11px]">
@@ -93,6 +95,11 @@ export function TimelineTile({
         )}
       >
         {cover}
+        {chip && (
+          <span className="absolute bottom-3.5 left-0.5 rounded-full bg-white/90 px-1 py-0.5 text-[8px] font-semibold leading-none text-black shadow-sm" aria-hidden="true">
+            {chip}
+          </span>
+        )}
         <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/70 to-transparent px-1 pb-0.5 pt-2 text-[9px] font-medium leading-none text-white">
           <span className="tabular-nums">{time}</span>
           <span className="flex items-center gap-0.5">
