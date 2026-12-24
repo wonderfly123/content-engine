@@ -1,15 +1,25 @@
 import AVFoundation
 import SwiftUI
 
-/// A cut's video, looped, with sound, tap to pause and a scrubber.
+/// A video that is not a cut, such as one in the library: what tells it apart, and where its link comes from.
+struct VideoFile {
+    let id: String
+    let link: @Sendable () async throws -> URL
+    /// No picture will ever come, so none is waited for.
+    var soundOnly = false
+}
+
+/// A cut's video (or a library one), looped, with sound, tap to pause and a scrubber.
 struct LoopVideo: View {
-    let cut: ReelCut
+    var cut: ReelCut?
     let api: API
     let maxHeight: CGFloat
     /// The screen's player, which the voice-over recorder uses too.
     @ObservedObject var player: LoopPlayer
     /// Off where the screen draws its own way through the video.
     var scrubber = true
+    /// Played in place of a cut's video.
+    var file: VideoFile?
     @Environment(\.scenePhase) private var scenePhase
     @State private var attempt = 0
     /// The first picture is on screen: until then the spinner stays over the black.
@@ -17,7 +27,8 @@ struct LoopVideo: View {
     /// The first picture has taken too long to come.
     @State private var slow = false
 
-    private var waiting: Bool { player.error == nil && (!player.ready || !showing) }
+    private var pictured: Bool { showing || file?.soundOnly == true }
+    private var waiting: Bool { player.error == nil && (!player.ready || !pictured) }
     private var problem: String? {
         player.error ?? (slow && waiting ? "The video is taking too long to open. Check your connection, then try again." : nil)
     }
@@ -33,7 +44,7 @@ struct LoopVideo: View {
                         Button("Try again") { slow = false; attempt += 1 }.buttonStyle(.borderedProminent)
                     }
                     .padding()
-                } else if !player.ready || !showing {
+                } else if !player.ready || !pictured {
                     ProgressView().tint(.white)
                 } else if !player.playing {
                     Image(systemName: "play.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.85))
@@ -58,7 +69,7 @@ struct LoopVideo: View {
                 TimeLine(player: player).padding(.top, -6)
             }
         }
-        .task(id: player.source(of: cut, attempt: attempt)) { await player.load(cut: cut, api: api, attempt: attempt) }
+        .task(id: player.source(of: cut, file: file, attempt: attempt)) { await player.load(cut: cut, file: file, api: api, attempt: attempt) }
         // Never a spinner without end.
         .task(id: "\(waiting)-\(attempt)") {
             slow = false
@@ -125,8 +136,8 @@ final class LoopPlayer: ObservableObject {
         let renewed: Int
     }
 
-    func source(of cut: ReelCut, attempt: Int) -> Source {
-        Source(ref: cut.ref, file: cut.videoFile, version: cut.version ?? 1, attempt: attempt, clips: clips, renewed: renewed)
+    func source(of cut: ReelCut?, file: VideoFile? = nil, attempt: Int) -> Source {
+        Source(ref: cut?.ref ?? "library-\(file?.id ?? "")", file: cut?.videoFile ?? "", version: cut?.version ?? 1, attempt: attempt, clips: clips, renewed: renewed)
     }
 
     /// Plays another edit of the clips, from `at` seconds into it.
@@ -147,8 +158,8 @@ final class LoopPlayer: ObservableObject {
     /// Seeks that have not landed: until they do the player's clock still says the old place.
     private var landing = 0
 
-    func load(cut: ReelCut, api: API, attempt: Int) async {
-        let source = source(of: cut, attempt: attempt)
+    func load(cut: ReelCut?, file: VideoFile? = nil, api: API, attempt: Int) async {
+        let source = source(of: cut, file: file, attempt: attempt)
         // Coming back to the same video: just play on.
         if source == loaded && ready {
             if let at = landAt {
@@ -165,13 +176,20 @@ final class LoopPlayer: ObservableObject {
         do {
             let item: AVPlayerItem
             let shape: CGFloat?
-            if let clips {
+            if let clips, let cut {
                 // Several quick changes make one new picture.
                 if swapping { try await Task.sleep(for: .milliseconds(200)) }
                 item = try await ClipPlayback.item(clips, cut: cut, api: api)
                 shape = 9.0 / 16.0
             } else {
-                let url = try await api.reelMediaURL(ref: cut.ref, file: cut.videoFile, version: "\(cut.version ?? 1)")
+                let url: URL
+                if let file {
+                    url = try await file.link()
+                } else if let cut {
+                    url = try await api.reelMediaURL(ref: cut.ref, file: cut.videoFile, version: "\(cut.version ?? 1)")
+                } else {
+                    return
+                }
                 item = AVPlayerItem(url: url)
                 shape = await Self.aspect(of: item.asset)
             }

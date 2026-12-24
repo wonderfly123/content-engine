@@ -31,6 +31,12 @@ struct UploadTarget: Sendable {
     /// The signed-in person's access token; nil for an upload link.
     let token: (@Sendable () async -> String?)?
 
+    /// The library's own routes, signed in. The brand travels in the start call.
+    init(library token: @escaping @Sendable () async -> String?) {
+        uploads = Config.appBase.appendingPathComponent("api/assets/uploads")
+        self.token = token
+    }
+
     init(link: UploadLink) {
         uploads = link.uploads
         token = nil
@@ -46,13 +52,21 @@ struct UploadTarget: Sendable {
 struct UploadAPI: Sendable {
     let target: UploadTarget
 
-    struct Started: Decodable { let mediaId: String; let partSize: Int; let partCount: Int }
+    struct Started: Decodable {
+        /// Where the library wants a photo's or video's small pictures put.
+        struct Pictures: Decodable, Sendable { let thumbUrl: String?; let sheetUrl: String? }
+        let mediaId: String
+        let partSize: Int
+        let partCount: Int
+        let pictures: Pictures?
+    }
     struct PartURL: Decodable { let partNumber: Int; let url: String }
     private struct PartURLs: Decodable { let urls: [PartURL] }
     private struct Failure: Decodable { let message: String?; let error: String? }
 
-    func start(filename: String, size: Int, contentType: String) async throws -> Started {
-        try await post(target.uploads, ["filename": filename, "size": size, "contentType": contentType])
+    /// `extra`: the fields only the library's start takes.
+    func start(filename: String, size: Int, contentType: String, extra: [String: Any] = [:]) async throws -> Started {
+        try await post(target.uploads, extra.merging(["filename": filename, "size": size, "contentType": contentType]) { _, fixed in fixed })
     }
 
     /// Presigned PUT URLs, 50 at a time (the server's limit per call).
@@ -66,9 +80,9 @@ struct UploadAPI: Sendable {
         return out
     }
 
-    func complete(mediaId: String, etags: [Int: String]) async throws {
+    func complete(mediaId: String, etags: [Int: String], extra: [String: Any] = [:]) async throws {
         let parts = etags.keys.sorted().map { ["partNumber": $0, "etag": etags[$0]!] as [String: Any] }
-        let _: Ignored = try await post(target.uploads.appendingPathComponent("\(mediaId)/complete"), ["parts": parts], retries: 3)
+        let _: Ignored = try await post(target.uploads.appendingPathComponent("\(mediaId)/complete"), extra.merging(["parts": parts]) { _, fixed in fixed }, retries: 3)
     }
 
     func abort(mediaId: String) async {
