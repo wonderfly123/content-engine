@@ -91,6 +91,14 @@ struct CutSchedule: Decodable {
     let when: String?
 }
 
+/// A file in a form body.
+struct FormFile: Sendable {
+    let name: String
+    let filename: String
+    let type: String
+    let data: Data
+}
+
 /// The website's own routes, called as the signed-in person.
 struct API: Sendable {
     let token: @Sendable () async -> String?
@@ -98,7 +106,20 @@ struct API: Sendable {
     private struct Brands: Decodable { let brands: [Brand] }
     private struct Threads: Decodable { let threads: [ThreadSummary] }
     private struct Started: Decodable { let conversationId: String? }
-    private struct Failure: Decodable { let error: String?; let message: String? }
+    /// A refusal: most routes send `error` as words, the calendar's send a code and sometimes words.
+    private struct Failure: Decodable {
+        private struct Detail: Decodable { let code: String?; let message: String? }
+        private enum Key: String, CodingKey { case error, message }
+        let text: String?
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: Key.self)
+            let message = try? box.decode(String.self, forKey: .message)
+            let detail = try? box.decode(Detail.self, forKey: .error)
+            let words = detail?.code == "past_target" ? "Pick a time in the future." : detail?.message
+            text = message ?? words ?? (try? box.decode(String.self, forKey: .error))
+        }
+    }
     private struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
 
     func brands() async throws -> [Brand] {
@@ -188,8 +209,8 @@ struct API: Sendable {
         return try await perform(req)
     }
 
-    /// The same, with a form (multipart) body of plain text fields.
-    func sendForm<T: Decodable>(_ path: String, fields: [(String, String)], timeout: TimeInterval = 120) async throws -> T {
+    /// The same, with a form (multipart) body of plain text fields, and at most one file.
+    func sendForm<T: Decodable>(_ path: String, fields: [(String, String)], file: FormFile? = nil, timeout: TimeInterval = 120) async throws -> T {
         var req = try await request("POST", path, timeout: timeout)
         let boundary = "nekter-\(UUID().uuidString)"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -197,8 +218,14 @@ struct API: Sendable {
         for (name, value) in fields {
             body += "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n"
         }
-        body += "--\(boundary)--\r\n"
-        req.httpBody = Data(body.utf8)
+        var data = Data(body.utf8)
+        if let file {
+            data.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(file.name)\"; filename=\"\(file.filename)\"\r\nContent-Type: \(file.type)\r\n\r\n".utf8))
+            data.append(file.data)
+            data.append(Data("\r\n".utf8))
+        }
+        data.append(Data("--\(boundary)--\r\n".utf8))
+        req.httpBody = data
         return try await perform(req)
     }
 
@@ -219,7 +246,7 @@ struct API: Sendable {
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let failure = try? JSONDecoder().decode(Failure.self, from: data)
-            throw UploadError(message: failure?.message ?? failure?.error ?? "The server answered \(status).")
+            throw UploadError(message: failure?.text ?? "The server answered \(status).")
         }
         return try JSONDecoder().decode(T.self, from: data)
     }

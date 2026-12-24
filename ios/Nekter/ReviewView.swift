@@ -11,10 +11,10 @@ struct ReviewView: View {
     @EnvironmentObject private var auth: AuthStore
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var store: BrandStore
+    @ObservedObject var model: ReviewModel
     /// Whether the Review tab is the one on screen.
     let visible: Bool
     @AppStorage("brandID") private var brandID = ""
-    @StateObject private var model = ReviewModel()
     @State private var page = ReviewPage.cuts
     @State private var path: [ReviewRoute] = []
 

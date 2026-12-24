@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Review and edit: pick the opening text, then accept or send back.
+/// Review and edit: record a voice-over or not, pick the opening text, then accept or send back.
 struct FirstReviewPanel: View {
     let cut: ReelCut
     let brand: Brand
     let api: API
+    let video: LoopPlayer
     let done: (String) async -> Void
-    let close: () -> Void
 
     @State private var hook: String
     /// What is in the "Or write your own" box.
@@ -14,13 +14,16 @@ struct FirstReviewPanel: View {
     @State private var busy = false
     @State private var error: String?
     @State private var sendingBack = false
+    /// What is happening to the take right now, shown in the button that sends it.
+    @State private var sending = ""
+    @StateObject private var voice = VoiceTake()
 
-    init(cut: ReelCut, brand: Brand, api: API, done: @escaping (String) async -> Void, close: @escaping () -> Void) {
+    init(cut: ReelCut, brand: Brand, api: API, video: LoopPlayer, done: @escaping (String) async -> Void) {
         self.cut = cut
         self.brand = brand
         self.api = api
+        self.video = video
         self.done = done
-        self.close = close
         let start = cut.hook ?? cut.hookBurned ?? ""
         _hook = State(initialValue: start)
         let chosen = start.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -29,7 +32,7 @@ struct FirstReviewPanel: View {
 
     /// Whether the opening text can change here (local files, or a cut the server can render again).
     private var extras: Bool { !cut.isPicture && (cut.local == true || cut.cloudExtras == true) }
-    /// Accepting from the phone never adds a voice-over, and takes out one already in the video.
+    /// Accepting without a take adds no voice-over, and takes out one already in the video.
     private var wantsVoice: Bool { !cut.isPicture && (cut.asksForVoiceOver || cut.recorded == true) }
 
     private var blocked: String? {
@@ -50,6 +53,7 @@ struct FirstReviewPanel: View {
             if !brand.canEdit {
                 Text("Viewers can look and download, not change things.").font(.subheadline).foregroundStyle(.secondary)
             } else {
+                if extras { VoiceOverSection(cut: cut, api: api, voice: voice, video: video, disabled: busy) }
                 if !cut.isPicture { openingText }
                 if let blocked { Text(blocked).font(.footnote).foregroundStyle(.secondary) }
                 actions
@@ -57,6 +61,8 @@ struct FirstReviewPanel: View {
             }
         }
         .sheet(isPresented: $sendingBack) { SendBackSheet(cut: cut, api: api, done: done) }
+        // Leaving in the middle of sending would hide whether it worked.
+        .navigationBarBackButtonHidden(busy)
     }
 
     @ViewBuilder private var openingText: some View {
@@ -87,16 +93,18 @@ struct FirstReviewPanel: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if wantsVoice {
-                Text(cut.recorded == true ? "This cut has your voice-over. Accepting from the phone takes it out." : "This cut is marked for your voice.")
+            if wantsVoice && voice.take == nil {
+                Text(cut.recorded == true ? "This cut has your voice-over. Accepting without one takes it out." : "This cut is marked for your voice.")
                     .font(.subheadline.weight(.medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                accept("Accept without voice-over")
-                Button { close() } label: { Text("Record on the website").frame(maxWidth: .infinity, minHeight: 32) }
-                    .buttonStyle(.bordered)
-                    .disabled(busy)
+            }
+            if extras && voice.take != nil {
+                accept("Accept with voice-over", withTake: true)
+                secondAccept
+            } else if wantsVoice {
+                secondAccept
             } else {
-                accept("Accept")
+                accept("Accept", withTake: false)
             }
             Button { sendingBack = true } label: { Text("Send back to Claude").frame(maxWidth: .infinity, minHeight: 32) }
                 .buttonStyle(.bordered)
@@ -104,30 +112,45 @@ struct FirstReviewPanel: View {
         }
     }
 
-    private func accept(_ label: String) -> some View {
-        Button { Task { await send() } } label: {
+    private func accept(_ label: String, withTake: Bool) -> some View {
+        Button { Task { await send(withTake: withTake) } } label: {
             HStack {
                 if busy { ProgressView().tint(.white) }
-                Text(label).font(.headline)
+                Text(busy && !sending.isEmpty ? sending : label).font(.headline)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.borderedProminent)
         .tint(.orange)
-        .disabled(busy || blocked != nil)
+        .disabled(busy || blocked != nil || voice.busy)
     }
 
-    private func send() async {
+    private var secondAccept: some View {
+        Button { Task { await send(withTake: false) } } label: {
+            Text("Accept without voice-over").frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.bordered)
+        .disabled(busy || blocked != nil || voice.busy)
+    }
+
+    private func send(withTake: Bool) async {
         busy = true
         error = nil
+        sending = withTake ? "Uploading your recording…" : ""
         do {
             // Where the text cannot change here, the text already on the video goes back as it is.
             let text = cut.isPicture ? "" : extras ? hook.trimmingCharacters(in: .whitespacesAndNewlines) : cut.hookBurned ?? ""
-            try await api.accept(cut, hook: text)
-            await done("Accepted. You'll see it again in Final review.")
+            var recording: Data?
+            if withTake {
+                guard let take = voice.take else { throw UploadError(message: "Record your voice-over first.") }
+                recording = try Data(contentsOf: take.url)
+            }
+            try await api.accept(cut, hook: text, recording: recording) { sending = "Accepting…" }
+            await done(withTake ? "Accepted with your voice-over. You'll see it again in Final review." : "Accepted. You'll see it again in Final review.")
         } catch {
             self.error = error.localizedDescription
         }
+        sending = ""
         busy = false
     }
 }

@@ -18,14 +18,24 @@ extension API {
         return try await redirect(from: parts.url!, failure: file.hasSuffix(".jpg") ? "That picture could not be opened." : "That video could not be opened.")
     }
 
-    /// Accept from Review and edit, never with a voice-over from the phone. A trim saved earlier goes
-    /// back with it, or the server would drop it.
-    func accept(_ cut: ReelCut, hook: String) async throws {
-        var fields = [("ref", cut.ref), ("voice", "0"), ("hook", hook)]
+    /// Accept from Review and edit, with the reviewer's take or with no voice-over. A trim saved earlier
+    /// goes back with it, or the server would drop it. As on the website: a cut whose files are on the
+    /// server gets the take in the form; any other sends it to storage first. `uploaded` runs between.
+    func accept(_ cut: ReelCut, hook: String, recording: Data? = nil, uploaded: @MainActor () -> Void = {}) async throws {
+        var fields = [("ref", cut.ref), ("voice", recording == nil ? "0" : "1"), ("hook", hook)]
         if let keep = cut.edits?.keep, !keep.isEmpty, !cut.isPicture {
             fields.append(("edits", String(decoding: try JSONEncoder().encode(keep), as: UTF8.self)))
         }
-        let _: Done = try await sendForm("api/reels/accept", fields: fields)
+        var audio: FormFile?
+        if let recording {
+            if cut.local == true {
+                audio = FormFile(name: "audio", filename: "voiceover.m4a", type: Self.voiceContentType, data: recording)
+            } else {
+                try await uploadVoice(ref: cut.ref, recording: recording)
+            }
+            await uploaded()
+        }
+        let _: Done = try await sendForm("api/reels/accept", fields: fields, file: audio)
     }
 
     func requestChanges(ref: String, note: String) async throws {
