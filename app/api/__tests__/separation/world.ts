@@ -112,6 +112,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   const [icp] = await db.insert(schema.icps).values({ brandId, name: `${label} icp` }).returning();
   const [competitor] = await db.insert(schema.competitors).values({ brandId, handle: `${slug}_competitor`, platform: "ig" }).returning();
   const [inspiration] = await db.insert(schema.inspirationAccounts).values({ brandId, handle: `${slug}_inspiration`, platform: "ig" }).returning();
+  await db.insert(schema.inspirationReels).values({ brandId, accountId: inspiration.id, igMediaId: `${slug}-reel`, caption: `${label} reel`, permalink: `https://instagram.test/${slug}/reel` });
   const [keyword] = await db.insert(schema.keywords).values({ brandId, term: `${label} keyword` }).returning();
   const [connection] = await db
     .insert(schema.channelConnections)

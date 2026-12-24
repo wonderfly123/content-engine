@@ -7,6 +7,7 @@
     { "path": "/api/cron/analytics-hot", "schedule": "5 * * * *" },
     { "path": "/api/cron/analytics-cold", "schedule": "0 6 * * *" },
     { "path": "/api/cron/media-retention", "schedule": "20 * * * *" },
-    { "path": "/api/cron/spend-alerts", "schedule": "30 6 * * *" }
+    { "path": "/api/cron/spend-alerts", "schedule": "30 6 * * *" },
+    { "path": "/api/cron/inspiration", "schedule": "15 7 * * *" }
   ]
 }

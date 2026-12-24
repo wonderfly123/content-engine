@@ -60,6 +60,7 @@ const SKIPPED: Record<string, string> = {
   "GET app/api/cron/analytics-hot/route.ts": CRON,
   "GET app/api/cron/briefs/route.ts": CRON,
   "GET app/api/cron/connections/route.ts": CRON,
+  "GET app/api/cron/inspiration/route.ts": CRON,
   "GET app/api/cron/jobs-retry/route.ts": CRON,
   "GET app/api/cron/media-retention/route.ts": CRON,
   "GET app/api/cron/patterns/route.ts": CRON,

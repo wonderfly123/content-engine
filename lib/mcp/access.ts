@@ -9,7 +9,7 @@
 import { z } from "zod";
 import type { OrganizationRole } from "@/lib/auth/roles";
 
-export const MCP_FEATURES = ["assets", "organic", "briefs", "analytics", "ads", "brand", "reels", "posting"] as const;
+export const MCP_FEATURES = ["assets", "organic", "briefs", "analytics", "ads", "brand", "reels", "inspiration", "posting"] as const;
 export type McpFeature = (typeof MCP_FEATURES)[number];
 
 export const MCP_LEVELS = ["off", "read", "write"] as const;
@@ -25,6 +25,7 @@ export const MCP_FEATURE_LABELS: Record<McpFeature, string> = {
   ads: "Ads",
   brand: "Brand voice and style",
   reels: "Reels",
+  inspiration: "Inspiration",
   posting: "Posting",
 };
 
@@ -66,6 +67,7 @@ export const mcpAccessPatchSchema = z
     ads: levelSchema,
     brand: levelSchema,
     reels: levelSchema,
+    inspiration: levelSchema,
     posting: postingSchema,
   })
   .partial()
