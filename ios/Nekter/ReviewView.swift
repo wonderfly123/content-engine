@@ -14,6 +14,12 @@ struct ReviewView: View {
     @ObservedObject var model: ReviewModel
     /// Whether the Review tab is the one on screen.
     let visible: Bool
+    /// Opens a post on the calendar.
+    let openPost: (String) -> Void
+    @StateObject private var alerts = AlertsModel()
+    @State private var showingAlerts = false
+    /// The post picked in the alerts, opened once their sheet has closed.
+    @State private var pickedPost: String?
     @AppStorage("brandID") private var brandID = ""
     @State private var page = ReviewPage.cuts
     @State private var path: [ReviewRoute] = []
@@ -28,7 +34,13 @@ struct ReviewView: View {
             list
                 .navigationTitle(brand?.name ?? "Review")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarLeading) { AccountMenu(store: store) } }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { AccountMenu(store: store) }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        AlertsBell(count: alerts.alerts.count) { showingAlerts = true }
+                            .disabled(brand == nil)
+                    }
+                }
                 .navigationDestination(for: ReviewRoute.self) { route in
                     switch route {
                     case .claudeQueue:
@@ -41,6 +53,15 @@ struct ReviewView: View {
                 }
         }
         .task(id: PollKey(slug: brand?.slug, live: visible && scenePhase == .active)) { await poll() }
+        .task(id: PollKey(slug: brand?.id, live: visible && scenePhase == .active)) { await pollAlerts() }
+        .sheet(isPresented: $showingAlerts, onDismiss: {
+            if let post = pickedPost { openPost(post) }
+            pickedPost = nil
+        }) {
+            if let brand {
+                AlertsSheet(model: alerts, brand: brand, api: api) { pickedPost = $0 }
+            }
+        }
         .task(id: model.notice) {
             guard model.notice != nil else { return }
             try? await Task.sleep(for: .seconds(5))
@@ -134,8 +155,17 @@ struct ReviewView: View {
         }
     }
 
+    private func pollAlerts() async {
+        guard visible, scenePhase == .active, let id = brand?.id else { return }
+        while !Task.isCancelled {
+            await alerts.load(api, brandID: id)
+            try? await Task.sleep(for: .seconds(60))
+        }
+    }
+
     private func refresh() async {
         await store.load(api)
+        if let id = brand?.id { await alerts.load(api, brandID: id) }
         if let slug = brand?.slug { await model.load(api, slug: slug) }
     }
 

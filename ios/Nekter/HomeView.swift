@@ -37,18 +37,23 @@ struct HomeView: View {
     /// Kept here so library uploads carry on while another tab is up.
     @StateObject private var uploads = LibraryUploader()
     @State private var tab = Tab.review
+    /// A post picked somewhere else, for the calendar to open.
+    @State private var postToOpen: String?
 
     private var api: API { API(token: { [auth] in await auth.token() }) }
     private var hasChats: Bool { store.brand(brandID).map { $0.chatsEnabled ?? true } ?? false }
 
     var body: some View {
         TabView(selection: $tab) {
-            ReviewView(store: store, model: reviews, visible: tab == .review)
+            ReviewView(store: store, model: reviews, visible: tab == .review) { post in
+                postToOpen = post
+                tab = .calendar
+            }
                 .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
                 // What waits in Review and in Final review.
                 .badge(reviews.cuts.listed(on: .cuts).count + reviews.cuts.listed(on: .final).count)
                 .tag(Tab.review)
-            CalendarScreen(store: store, reviews: reviews, visible: tab == .calendar)
+            CalendarScreen(store: store, reviews: reviews, visible: tab == .calendar, postToOpen: $postToOpen)
                 .tabItem { Label("Calendar", systemImage: "calendar") }
                 .tag(Tab.calendar)
             LibraryView(store: store, uploads: uploads)
