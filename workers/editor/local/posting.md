@@ -25,8 +25,8 @@ The steps below are what the person does in the app.
    With no trim it moves to Final review. A trim or a note comes back to you instead (`list_cuts` shows it).
 2. They open Final review: on the Organic social page, the "Final review" column, or on the dashboard, "Finished
    videos to approve and schedule". They press "Review and schedule" on the cut.
-3. Cover: pause the video on the frame they want and press "Use current frame", or press "Confirm cover" to keep
-   the one suggested.
+3. Cover: the editor's pick is already the cover. To change it, pause the video on another frame and press
+   "Use current frame" (it saves at once). The Plan tab has the same button.
 4. They check the "Post caption", pick the date and time, and pick "Where it goes": Reels and grid (a normal
    Reel), Reels tab only (a Reel that stays off the profile grid), Trial Reel (shown only to people who don't
    follow yet; they choose whether they or Instagram move it to everyone), or Story (24 hours, no caption, no
@@ -72,5 +72,5 @@ Instagram itself. A fix means a new cut (a new `cut_id`), reviewed and scheduled
 The person scheduled "Beach setup" for Friday 7 PM. On Thursday they say: "Swap the last shot." `list_cuts` shows
 it as `scheduled`. You say: "That one's scheduled for Friday. In Final review press Scheduled on it, then
 Unschedule, and I'll send the new version." They do. You make the change, upload it with the same job and cut id, and give the
-link. They press Accept, then in Final review confirm the cover and press Approve and schedule for Friday 7 PM.
+link. They press Accept, then in Final review press Approve and schedule for Friday 7 PM.
 You check `list_cuts`: it is `scheduled`. You tell them it's set.

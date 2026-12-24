@@ -7,26 +7,20 @@ import type { ReelCutView } from "@/lib/reels/stores/types";
 import { coverPhotoUrl } from "./picture-logic";
 import { mediaUrl, patch } from "./shared";
 
-/** A frame cover counts as confirmed once it was saved as the reviewer's own (here, or with "Save for later"). */
-export const isCoverConfirmed = (cut: ReelCutView) => cut.coverAt != null && Boolean(cut.coverConfirmedAt || cut.choicesSavedAt);
-
 /**
- * A video cut's frame cover: the chosen frame, and the buttons that save the player's current frame (or confirm the
- * suggested one) straight away. `coverAt` and `confirmed` default to what the cut holds. `children` are extra buttons.
+ * A video cut's frame cover: the chosen frame, and a button that saves the player's current frame straight away.
+ * `coverAt` defaults to what the cut holds. `children` are extra buttons.
  */
 export function CoverFramePicker({
-  cut, videoRef, file, coverAt = cut.coverAt ?? null, confirmed = isCoverConfirmed(cut), canSave, disabled, onSaved, onUnconfirm, children,
+  cut, videoRef, file, coverAt = cut.coverAt ?? null, canSave, disabled, onSaved, children,
 }: {
   cut: ReelCutView;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   file: string;
   coverAt?: number | null;
-  confirmed?: boolean;
   canSave: boolean;
   disabled?: boolean;
   onSaved?: (coverAt: number) => void;
-  /** Gives "Change cover" on a confirmed one. */
-  onUnconfirm?: () => void;
   children?: React.ReactNode;
 }) {
   const qc = useQueryClient();
@@ -58,8 +52,7 @@ export function CoverFramePicker({
         <p className="text-xs text-muted-foreground">
           {cut.coverAssetId ? "A photo from the library is the cover. \"Use current frame\" replaces it."
             : coverAt === null ? "Pause the video on the frame you want as the cover."
-            : confirmed ? `Cover confirmed at ${coverAt.toFixed(1)}s.`
-            : `Suggested cover at ${coverAt.toFixed(1)}s. Confirm it or pick another frame.`}
+            : `Cover at ${coverAt.toFixed(1)}s. Pause on another frame and press "Use current frame" to change it.`}
         </p>
         <div className="flex flex-wrap gap-2">
           {canSave && (
@@ -67,8 +60,6 @@ export function CoverFramePicker({
               <Button size="sm" variant="outline" disabled={busy} onClick={() => save.mutate(Number((videoRef.current?.currentTime ?? 0).toFixed(2)))}>
                 {save.isPending ? "Saving…" : "Use current frame"}
               </Button>
-              {!cut.coverAssetId && coverAt !== null && !confirmed && <Button size="sm" disabled={busy} onClick={() => save.mutate(coverAt)}>Confirm cover</Button>}
-              {onUnconfirm && coverAt !== null && confirmed && <Button size="sm" variant="ghost" disabled={busy} onClick={onUnconfirm}>Change cover</Button>}
             </>
           )}
           {children}

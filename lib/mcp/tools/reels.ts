@@ -82,7 +82,7 @@ export const startCutUpload = defineTool({
     mode: z.enum(["music", "voice"]).describe("`music` for a cut set to music, `voice` for one with a voice-over."),
     job: z.string().max(120).regex(NAME, "job may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The local job folder's name. Same job and cut_id = a new version of the same cut. Default: \"uploads\"."),
     cut_id: z.string().max(120).regex(NAME, "cut_id may only use letters, digits, \".\", \"_\" and \"-\".").optional().describe("The cut's id in the job's manifest. Default: made from the title (a trailing \" v2\" is ignored)."),
-    cover_at: z.number().min(0).max(600).optional().describe("Suggested cover frame, in seconds into the video. The reviewer confirms or changes it."),
+    cover_at: z.number().min(0).max(600).optional().describe("Cover frame, in seconds into the video. It is the cover unless the reviewer picks another frame."),
     caption: z.string().max(5000).optional().describe("The post caption to start from."),
     hook_options: z.array(z.string().max(500)).max(20).optional().describe("Alternative opening lines. The reviewer can pick one; for a cut sent with clips the app renders the pick in, otherwise they are kept for reference."),
     ...hookInput,
