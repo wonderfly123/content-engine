@@ -4,6 +4,8 @@
  */
 
 
+import type { AppColors } from "../brands/app-colors";
+
 // ---- brands.persona_json --------------------------------------------------
 export interface Persona {
   mission?: string;
@@ -70,6 +72,8 @@ export interface BrandSettings {
   importSkipHashes?: string[];
   /** The brand's default colour for opening text and captions (a palette name, lib/reels/text-style.ts). Absent = yellow. */
   textColor?: string;
+  /** The brand's own accent colours in the app, not in videos (lib/brands/app-colors.ts). Absent = Nekter's regular colours. */
+  appColors?: AppColors;
   [key: string]: unknown;
 }
 

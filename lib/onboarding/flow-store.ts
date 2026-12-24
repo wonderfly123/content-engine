@@ -5,6 +5,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { brands, events } from "@/lib/db/schema";
+import { lookForColors, saveSuggestedColors } from "@/lib/brands/app-colors-store";
 import { anthropicKeyFor } from "@/lib/credentials/platform";
 import { researchCaller } from "@/lib/llm/research-caller";
 import { FLOW_VERSION, flowStateOf, type FlowState } from "./flow";
@@ -68,12 +69,19 @@ async function researchCall(brandId: string, makeCaller: (key: string) => Messag
 /**
  * The research step, run in the background after the route answers. Always ends with a draft saved
  * (from the web research, or from what they typed when that fails) and the step moved to "Review".
+ * The website's colours are looked for alongside and saved last; they never fail or hold up the draft.
  */
-export async function runResearchJob(brandId: string, makeCaller: (key: string) => MessagesCaller = researchCaller): Promise<void> {
+export async function runResearchJob(
+  brandId: string,
+  makeCaller: (key: string) => MessagesCaller = researchCaller,
+  findColors?: (url: string) => Promise<string[]>,
+): Promise<void> {
   const startedAt = new Date().toISOString();
+  let colors: Promise<string[]> | null = null;
   try {
     const input = await researchInput(brandId);
     if (!input) return;
+    colors = lookForColors(input.websiteUrl, findColors);
     const { call, meter } = await researchCall(brandId, makeCaller);
     const { error, ...draft } = await draftProfile(input, call).finally(() => meter?.settle());
     await updateFlowState(brandId, {
@@ -87,4 +95,6 @@ export async function runResearchJob(brandId: string, makeCaller: (key: string) 
       research: { status: "failed", startedAt, finishedAt: new Date().toISOString(), error: (err as Error).message.slice(0, 300) },
     }).catch(() => undefined);
   }
+  // After the flow state is written: that write replaces the whole settings object, this one merges.
+  if (colors) await saveSuggestedColors(brandId, await colors).catch(() => undefined);
 }

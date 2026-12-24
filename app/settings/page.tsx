@@ -21,6 +21,7 @@ import { connectionsForCaller } from "@/lib/credentials/view";
 import { PhoneCard } from "@/components/settings/phone-card";
 import { phoneForCaller } from "@/lib/conversations/phones";
 import { Suspense } from "react";
+import { AppColorsCard } from "./app-colors/app-colors-card";
 import { SettingsBrandSync } from "./brand-sync";
 import { EditorStyle } from "./editor-style/editor-style";
 import { MusicLibrary } from "./music/music-library";
@@ -161,8 +162,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
         {activeBrand && (
           <>
-            <TabsContent value="persona" className="pt-4">
+            <TabsContent value="persona" className="space-y-4 pt-4">
               <Step3ReviewProfile brand={activeBrand} />
+              {brandAdmin && <AppColorsCard key={activeBrand.id} brandId={activeBrand.id} brandName={activeBrand.name} />}
             </TabsContent>
 
             <TabsContent value="icps" className="pt-4">

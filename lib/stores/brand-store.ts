@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { AppColors } from "@/lib/brands/app-colors";
 import { can, type UiAction } from "@/lib/auth/can";
 import { atLeast, type OrganizationRole } from "@/lib/auth/roles";
 
@@ -11,6 +12,8 @@ export interface Brand {
   slug: string;
   /** Chats on for this brand. Missing (an older saved brand) counts as on; the server enforces it either way. */
   chatsEnabled?: boolean;
+  /** The brand's own accent colours in the app; absent or null = Nekter's regular colours. */
+  appColors?: AppColors | null;
   /** The caller's role in this brand's organization. Only hides controls; the server enforces it either way. */
   role?: OrganizationRole;
 }
