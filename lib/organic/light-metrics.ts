@@ -40,6 +40,8 @@ export interface TopPostCandidate {
   postId: string;
   title: string;
   thumbnailUrl: string | null;
+  /** A video to take a frame from when there is no picture. */
+  videoUrl?: string | null;
   views: number | null;
 }
 

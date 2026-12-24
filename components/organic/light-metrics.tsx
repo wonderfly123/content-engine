@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HoverTip } from "@/components/ui/hover-tip";
+import { VideoFrame } from "@/components/analytics/video-frame";
 import { PeriodFilter, useSavedPeriod } from "@/components/organic/period-filter";
 import { serializeFilters } from "@/lib/analytics/filters";
 import {
@@ -108,6 +109,8 @@ export function LightMetrics({ brandId }: { brandId: string }) {
               <Link href={`/analytics/post/${top.postId}`} className="flex min-w-[160px] max-w-[240px] flex-1 items-center gap-2 rounded-md hover:bg-accent">
                 {top.thumbnailUrl ? (
                   <Image src={top.thumbnailUrl} alt="" width={20} height={36} unoptimized className="h-9 w-5 shrink-0 rounded object-cover" />
+                ) : top.videoUrl ? (
+                  <VideoFrame src={top.videoUrl} className="h-9 w-5 shrink-0 rounded object-cover" />
                 ) : (
                   <span className="h-9 w-5 shrink-0 rounded bg-muted" />
                 )}

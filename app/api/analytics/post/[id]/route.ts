@@ -23,6 +23,7 @@ import {
   icps,
   posts,
 } from "@/lib/db/schema";
+import { viewable } from "@/lib/assets/viewable";
 
 export const runtime = "nodejs";
 
@@ -93,7 +94,8 @@ export const GET = guard(async (_req: NextRequest, ctx: RouteContext) => {
       draft: head.draft,
       brief: head.brief,
       icp: icpRows[0] ?? null,
-      assets: attached,
+      // r2:// links are private: the browser gets short-lived ones.
+      assets: attached.map((a) => ({ ...a, asset: viewable(a.asset) })),
       snapshots,
       provenance: trail,
     },

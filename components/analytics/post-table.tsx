@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VideoFrame } from "./video-frame";
 
 export interface AnalyticsPostRow {
   postId: string;
@@ -29,6 +30,7 @@ export interface AnalyticsPostRow {
   title: string;
   publishedAt: string | null;
   thumbnailUrl: string | null;
+  videoUrl?: string | null;
   reach: number | null;
   views: number | null;
   avgWatchSec: number | null;
@@ -181,6 +183,8 @@ export function PostTable({
                         unoptimized
                         className="h-9 w-9 rounded object-cover"
                       />
+                    ) : r.videoUrl ? (
+                      <VideoFrame src={r.videoUrl} className="h-9 w-9 rounded object-cover" />
                     ) : (
                       <div className="h-9 w-9 rounded bg-muted" />
                     )}
