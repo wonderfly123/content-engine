@@ -38,7 +38,7 @@ const bodySchema = z.discriminatedUnion("status", [
 export const PATCH = guard(async (req: NextRequest, { params }: Ctx): Promise<NextResponse> => {
   const access = await requireBrandAdmin((await params).id);
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Pick a colour, like #2f6f4e." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Pick a color, like #2f6f4e." }, { status: 400 });
   await saveColorChoice(access.brandId, parsed.data);
   return answer(access.brandId, access.role);
 });
