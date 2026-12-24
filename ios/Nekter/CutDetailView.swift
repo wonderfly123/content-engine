@@ -10,6 +10,9 @@ struct CutDetailView: View {
     let api: API
     let done: (String) async -> Void
     let close: () -> Void
+    /// Set when opened from the calendar: its post, and what to do once it has a new time.
+    var post: CalendarPost?
+    var moved: (Date) async -> Void = { _ in }
     /// The whole screen's height, which the keyboard does not change.
     @State private var screenHeight: CGFloat = 800
     /// Kept here without being watched, so the video's clock does not redraw the whole screen.
@@ -49,7 +52,7 @@ struct CutDetailView: View {
         } else if cut.stage == "final_review" {
             FinalReviewPanel(cut: cut, brand: brand, api: api, done: done, lost: { model.saveError = $0 })
         } else if cut.stage == "scheduled" {
-            ScheduledPanel(cut: cut, brand: brand, api: api, done: done)
+            ScheduledPanel(cut: cut, brand: brand, api: api, done: done, post: post, moved: moved)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text("With the editor").font(.headline)

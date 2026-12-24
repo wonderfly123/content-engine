@@ -106,7 +106,20 @@ struct API: Sendable {
     private struct Brands: Decodable { let brands: [Brand] }
     private struct Threads: Decodable { let threads: [ThreadSummary] }
     private struct Started: Decodable { let conversationId: String? }
-    private struct Failure: Decodable { let error: String?; let message: String? }
+    /// A refusal: most routes send `error` as words, the calendar's send a code and sometimes words.
+    private struct Failure: Decodable {
+        private struct Detail: Decodable { let code: String?; let message: String? }
+        private enum Key: String, CodingKey { case error, message }
+        let text: String?
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: Key.self)
+            let message = try? box.decode(String.self, forKey: .message)
+            let detail = try? box.decode(Detail.self, forKey: .error)
+            let words = detail?.code == "past_target" ? "Pick a time in the future." : detail?.message
+            text = message ?? words ?? (try? box.decode(String.self, forKey: .error))
+        }
+    }
     private struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
 
     func brands() async throws -> [Brand] {
@@ -233,7 +246,7 @@ struct API: Sendable {
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let failure = try? JSONDecoder().decode(Failure.self, from: data)
-            throw UploadError(message: failure?.message ?? failure?.error ?? "The server answered \(status).")
+            throw UploadError(message: failure?.text ?? "The server answered \(status).")
         }
         return try JSONDecoder().decode(T.self, from: data)
     }

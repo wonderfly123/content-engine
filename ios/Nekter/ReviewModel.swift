@@ -1,6 +1,6 @@
 import Foundation
 
-/// The picked brand's cuts, fetched again while the Review tab is on screen.
+/// The picked brand's cuts, fetched again while the Review or Calendar tab is on screen.
 @MainActor
 final class ReviewModel: ObservableObject {
     @Published private(set) var cuts: [ReelCut] = []

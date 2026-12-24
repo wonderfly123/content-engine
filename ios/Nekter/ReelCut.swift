@@ -12,6 +12,7 @@ struct ReelCut: Decodable, Identifiable, Hashable {
         let collaborators: [String]?
         let userTags: [String]?
     }
+    struct Approval: Decodable, Hashable { let collaborators: [String]?; let userTags: [String]? }
     struct Edits: Decodable, Hashable {
         struct Range: Codable, Hashable { let from: Double; let to: Double }
         let keep: [Range]?
@@ -58,6 +59,9 @@ struct ReelCut: Decodable, Identifiable, Hashable {
     let userTags: [String]?
     let plan: Plan?
     let scheduledFor: String?
+    /// The calendar post this cut became, once scheduled.
+    let postId: String?
+    let approval: Approval?
     let edits: Edits?
     let slides: [String]?
     let slideText: [String: SlideText]?
@@ -67,12 +71,14 @@ struct ReelCut: Decodable, Identifiable, Hashable {
 
     var id: String { ref }
 
-    /// When it goes out. The server sends ISO 8601, with or without fractional seconds.
-    var scheduledDate: Date? {
-        guard let text = scheduledFor else { return nil }
-        return (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-            ?? (try? Date(text, strategy: .iso8601))
-    }
+    /// When it goes out.
+    var scheduledDate: Date? { scheduledFor.flatMap(serverDate) }
+}
+
+/// The server sends ISO 8601, with or without fractional seconds.
+func serverDate(_ text: String) -> Date? {
+    (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        ?? (try? Date(text, strategy: .iso8601))
 }
 
 // MARK: - What it is (lib/reels/cut-display.ts, components/reels/picture-logic.ts)
