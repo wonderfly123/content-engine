@@ -5,6 +5,18 @@ import Foundation
 struct Brand: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
+    /// How the review routes name the brand. Optional: an older server might leave these three out.
+    let slug: String?
+    let chatsEnabled: Bool?
+    /// The signed-in person's role for this brand.
+    let role: String?
+
+    /// Older rows still say "staff" for an editor.
+    private var rank: String? { role == "staff" ? "editor" : role }
+    /// Viewers look and download only. The server enforces it; this only hides controls.
+    var canEdit: Bool { rank != "viewer" }
+    /// Approving, scheduling and unscheduling are a Brand admin's.
+    var canApprove: Bool { rank != "viewer" && rank != "editor" }
 }
 
 struct ThreadSummary: Decodable, Identifiable, Hashable {
@@ -152,16 +164,45 @@ struct API: Sendable {
 
     /// A ten-minute link to play a video. The route answers with a redirect; the link is where it points.
     func mediaURL(_ mediaID: String) async throws -> URL {
-        var req = URLRequest(url: Config.appBase.appendingPathComponent("api/media/\(mediaID)"))
-        if let token = await token() { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        let (_, res) = try await URLSession.shared.data(for: req, delegate: NoRedirect())
-        guard let http = res as? HTTPURLResponse, (300..<400).contains(http.statusCode), let location = http.value(forHTTPHeaderField: "Location"), let url = URL(string: location) else {
-            throw UploadError(message: "That video could not be opened.")
-        }
-        return url
+        try await redirect(from: Config.appBase.appendingPathComponent("api/media/\(mediaID)"), failure: "That video could not be opened.")
     }
 
-    private func send<T: Decodable>(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil, timeout: TimeInterval = 60) async throws -> T {
+    /// Where a media route's redirect points. The players cannot send the token, so it is resolved here first.
+    func redirect(from url: URL, failure: String) async throws -> URL {
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        if let token = await token() { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (_, res) = try await URLSession.shared.data(for: req, delegate: NoRedirect())
+        guard let http = res as? HTTPURLResponse, (300..<400).contains(http.statusCode), let location = http.value(forHTTPHeaderField: "Location"), let target = URL(string: location) else {
+            throw UploadError(message: failure)
+        }
+        return target
+    }
+
+    func send<T: Decodable>(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil, timeout: TimeInterval = 60) async throws -> T {
+        var req = try await request(method, path, query: query, timeout: timeout)
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        return try await perform(req)
+    }
+
+    /// The same, with a form (multipart) body of plain text fields.
+    func sendForm<T: Decodable>(_ path: String, fields: [(String, String)], timeout: TimeInterval = 120) async throws -> T {
+        var req = try await request("POST", path, timeout: timeout)
+        let boundary = "nekter-\(UUID().uuidString)"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var body = ""
+        for (name, value) in fields {
+            body += "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n"
+        }
+        body += "--\(boundary)--\r\n"
+        req.httpBody = Data(body.utf8)
+        return try await perform(req)
+    }
+
+    private func request(_ method: String, _ path: String, query: [String: String] = [:], timeout: TimeInterval) async throws -> URLRequest {
         var parts = URLComponents(url: Config.appBase.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
         var req = URLRequest(url: parts.url!, timeoutInterval: timeout)
@@ -170,10 +211,10 @@ struct API: Sendable {
         req.cachePolicy = .reloadIgnoringLocalCacheData
         guard let token = await token() else { throw UploadError(message: "Please sign in again.") }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let body {
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        }
+        return req
+    }
+
+    private func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
         let (data, res) = try await URLSession.shared.data(for: req)
         let status = (res as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
