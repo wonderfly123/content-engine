@@ -45,11 +45,6 @@ extension API {
         return res.data.draftThumbs ?? [:]
     }
 
-    /// Takes a queued post off the calendar for good. A Brand admin's; only for a post with no cut behind it.
-    func cancelPost(_ id: String) async throws {
-        let _: Moved = try await send("DELETE", "api/posts/\(id)")
-    }
-
     /// A new time for a scheduled post. A Brand admin's; the server refuses anyone else.
     func movePost(_ id: String, to date: Date) async throws {
         let _: Moved = try await send("PATCH", "api/posts/\(id)", body: ["scheduledFor": date.ISO8601Format()])
