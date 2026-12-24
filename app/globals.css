@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* A brand with its own accent is showing (set by components/brands/app-colors-theme.tsx). */
+@custom-variant branded (&:is([data-branded] *));
 
 :root {
   --background: oklch(1 0 0);
@@ -22,7 +24,10 @@
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: var(--ring-light, oklch(0.708 0 0));
+  /* The selected item: grey, or the brand's accent where it has one (the -light/-dark values). */
+  --brand-tint: var(--brand-tint-light, var(--accent));
+  --brand-ink: var(--brand-ink-light, var(--accent-foreground));
   --radius: 0.625rem;
 }
 
@@ -45,7 +50,9 @@
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --ring: var(--ring-dark, oklch(0.556 0 0));
+  --brand-tint: var(--brand-tint-dark, var(--accent));
+  --brand-ink: var(--brand-ink-dark, var(--accent-foreground));
 }
 
 @theme inline {
@@ -68,6 +75,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-brand-tint: var(--brand-tint);
+  --color-brand-ink: var(--brand-ink);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

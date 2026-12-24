@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 
 const listClass = "h-auto w-full items-stretch gap-0.5 rounded-none bg-transparent p-0";
 const triggerClass =
-  "h-auto min-h-9 flex-none justify-start px-2 py-2 text-left data-[state=active]:bg-muted data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-muted";
+  "h-auto min-h-9 flex-none justify-start px-2 py-2 text-left data-[state=active]:bg-brand-tint data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-brand-tint";
 
 export const dynamic = "force-dynamic";
 
