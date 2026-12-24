@@ -1,5 +1,6 @@
 /** Meta's Instagram messaging payload turned into the events we store. Pure: no database, no network. */
 import { z } from "zod";
+import { cleanText, id, readChange, type InstagramChangeEvents } from "./parse-changes";
 
 export interface InstagramMessageEvent {
   /** The brand's Instagram account id (`entry.id`). */
@@ -15,10 +16,13 @@ export interface InstagramMessageEvent {
   sentAt: Date;
 }
 
-/** Ids go into a Graph URL later, so only id characters are accepted. */
-const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const envelope = z.object({ object: z.literal("instagram"), entry: z.array(z.unknown()) });
-const entrySchema = z.object({ id, messaging: z.array(z.unknown()) });
+const entrySchema = z.object({
+  id,
+  time: z.number().positive().max(8.64e12).optional().catch(undefined),
+  messaging: z.array(z.unknown()).optional().catch(undefined),
+  changes: z.array(z.unknown()).optional().catch(undefined),
+});
 const eventSchema = z.object({
   sender: z.object({ id }),
   recipient: z.object({ id }),
@@ -33,16 +37,29 @@ const eventSchema = z.object({
 });
 const attachment = z.object({ type: z.string().regex(/^[a-z0-9_]{1,40}$/i) });
 
-/** `ignored` counts messaging events that are not messages (reads, reactions, postbacks) or are unreadable. */
-export function parseInstagramPayload(payload: unknown): { events: InstagramMessageEvent[]; ignored: number } {
+export interface ParsedInstagramPayload extends InstagramChangeEvents {
+  events: InstagramMessageEvent[];
+  ignored: number;
+}
+
+/** `entry.time` is in seconds; a value already in milliseconds is taken as it is, and a missing one means now. */
+const entryTime = (time: number | undefined): Date => (time === undefined ? new Date() : new Date(time > 1e11 ? time : time * 1000));
+
+/** `ignored` counts messaging events that are not messages (reads, reactions, postbacks), changes to fields we do not keep, and anything unreadable. */
+export function parseInstagramPayload(payload: unknown): ParsedInstagramPayload {
   const events: InstagramMessageEvent[] = [];
+  const changes: InstagramChangeEvents = { comments: [], mentions: [], stories: [] };
   let ignored = 0;
   const body = envelope.safeParse(payload);
-  if (!body.success) return { events, ignored };
+  if (!body.success) return { events, ...changes, ignored };
   for (const rawEntry of body.data.entry) {
     const entry = entrySchema.safeParse(rawEntry);
     if (!entry.success) continue;
-    for (const raw of entry.data.messaging) {
+    const receivedAt = entryTime(entry.data.time);
+    for (const raw of entry.data.changes ?? []) {
+      if (!readChange(raw, entry.data.id, receivedAt, changes)) ignored++;
+    }
+    for (const raw of entry.data.messaging ?? []) {
       const parsed = eventSchema.safeParse(raw);
       if (!parsed.success) {
         ignored++;
@@ -55,8 +72,7 @@ export function parseInstagramPayload(payload: unknown): { events: InstagramMess
         participantId: fromUs ? recipient.id : sender.id,
         mid: message.mid,
         fromUs,
-        // Postgres text cannot hold NUL.
-        text: (message.text ?? "").replaceAll("\u0000", ""),
+        text: cleanText(message.text ?? ""),
         attachmentTypes: (message.attachments ?? []).flatMap((a) => {
           const ok = attachment.safeParse(a);
           return ok.success ? [ok.data.type] : [];
@@ -66,5 +82,5 @@ export function parseInstagramPayload(payload: unknown): { events: InstagramMess
       });
     }
   }
-  return { events, ignored };
+  return { events, ...changes, ignored };
 }
