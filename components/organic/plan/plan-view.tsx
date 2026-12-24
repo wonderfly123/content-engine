@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -9,14 +9,17 @@ import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { useBrandStore, useCan } from "@/lib/stores/brand-store";
 import { plannedItems, toScheduledItems } from "@/lib/instagram/grid";
+import { CutDrawer } from "@/components/organic/cut-drawer";
 import { ScheduledPanel, type PanelPost } from "@/components/organic/scheduled-panel";
-import { cutsByPost } from "@/lib/calendar/post-view";
+import { cutsByPost, localDayOf } from "@/lib/calendar/post-view";
 import { cutsKey, fetchCuts, fetchPosts, gridQueryOptions, liveNoteOf, postsKey } from "@/lib/instagram/grid-client";
 import { cutFromParams, withCut } from "@/lib/reels/cut-display";
+import { canOpen } from "@/lib/reels/review-lists";
 import { planInstant, type CutPlan } from "@/lib/reels/plan";
 import {
-  dayLanes, dropPlan, localDay, planDays, plannedCuts, planProblems, planWeeks, unplannedCuts, type Lane, type PlanProblem,
+  dropPlan, laneWeeks, localDay, plannedCuts, planProblems, spanDays, unplannedCuts, type Lane, type PlanProblem,
 } from "@/lib/reels/plan-layout";
+import { planEntryLanes } from "@/lib/reels/plan-entries";
 import { FinalReviewTabs } from "../final-review-tabs";
 import { ClaudePlanPrompt } from "./claude-plan-prompt";
 import { PlanGrid } from "./plan-grid";
@@ -26,14 +29,14 @@ import { PlanTimeline } from "./plan-timeline";
 import { ScheduleAll } from "./schedule-all";
 import { useAddToPlan, useSetPlan } from "./use-plan";
 
-/** Days after the last planned one, to drag a post onto; and the days shown when nothing is planned yet. */
+/** Days after the last planned or scheduled one, to drag a post onto; and the days shown when nothing is planned yet. */
 const ROOM_AFTER = 7;
 const EMPTY_DAYS = 21;
 
 /**
  * The Plan page: many cuts from Final review laid out on dates before anything is scheduled. The timeline is the main
  * picture; under it the grid as of a chosen day and the selected post. Cuts with no plan yet are the strip above the timeline.
- * Schedule all puts the plan on the calendar.
+ * Schedule all puts the plan on the calendar. Posts already scheduled are on the timeline and the grid too.
  */
 export function PlanView() {
   const brand = useBrandStore((s) => s.active);
@@ -56,7 +59,10 @@ export function PlanView() {
   const cuts = useMemo(() => cutsQ.data ?? [], [cutsQ.data]);
   const planned = useMemo(() => plannedCuts(cuts), [cuts]);
   const tray = useMemo(() => unplannedCuts(cuts), [cuts]);
-  const days = useMemo(() => planDays(planned, today, { after: ROOM_AFTER, emptyDays: EMPTY_DAYS }), [planned, today]);
+  const scheduledItems = useMemo(() => toScheduledItems(postsQ.data ?? [], cuts), [postsQ.data, cuts]);
+  // Only today's and later scheduled posts go on the timeline: an old failed one would stretch it back and push today off screen.
+  const lanes = useMemo(() => planEntryLanes(planned, scheduledItems.filter((i) => localDayOf(i.post.scheduledFor) >= today)), [planned, scheduledItems, today]);
+  const days = useMemo(() => spanDays([...lanes.keys()], today, { after: ROOM_AFTER, emptyDays: EMPTY_DAYS }), [lanes, today]);
   const problems = useMemo(() => {
     const now = new Date();
     return new Map<string, PlanProblem[]>(planned.map((c) => [c.ref, planProblems(c, planned, now)]));
@@ -69,14 +75,22 @@ export function PlanView() {
   const qc = useQueryClient();
   const refreshPosts = () => { void qc.invalidateQueries({ queryKey: postsKey(brandId) }); void qc.invalidateQueries({ queryKey: ["reels"] }); };
   const asOf = asOfChoice ?? selected?.plan.date ?? planned[0]?.plan.date ?? today;
+  // Picking a post keeps the grid where it is; it moves forward only when the post is later than the day shown (not on the grid yet).
+  const keepInView = useCallback((day: string) => setAsOf(day > asOf ? day : asOf), [asOf]);
 
   const select = useCallback((ref: string | null) => {
     setOpenPostId(null);
     const q = withCut(search, ref);
     router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
     const cut = ref ? planned.find((c) => c.ref === ref) : null;
-    if (cut) setAsOf(cut.plan.date);
-  }, [router, pathname, search, planned]);
+    if (cut) keepInView(cut.plan.date);
+  }, [router, pathname, search, planned, keepInView]);
+
+  const openScheduled = (id: string) => {
+    setOpenPostId(id);
+    const post = scheduledItems.find((i) => i.post.id === id)?.post;
+    if (post) keepInView(localDayOf(post.scheduledFor));
+  };
 
   const save = (ref: string, plan: CutPlan | null) => setPlan.mutate({ ref, plan });
   const removeFromPlan = (ref: string) => { save(ref, null); if (ref === selectedRef) select(null); };
@@ -90,8 +104,13 @@ export function PlanView() {
     if (!cut.plan) select(ref);
   };
 
-  const scheduledItems = useMemo(() => toScheduledItems(postsQ.data ?? [], cuts), [postsQ.data, cuts]);
   const plannedGrid = useMemo(() => plannedItems(cuts, planInstant), [cuts]);
+  // A cut opened from the strip, in the drawer. It closes by itself when the cut leaves Final review (deleted, scheduled).
+  const [drawerRef, setDrawerRef] = useState<string | null>(null);
+  const drawerCut = cuts.find((c) => c.ref === drawerRef && c.stage === "final_review" && canOpen(c)) ?? null;
+  useEffect(() => {
+    if (drawerRef && cutsQ.data && !drawerCut) setDrawerRef(null);
+  }, [drawerRef, cutsQ.data, drawerCut]);
   const isLoading = (!brandsLoaded || Boolean(brand?.slug)) && cutsQ.isPending;
 
   return (
@@ -124,19 +143,22 @@ export function PlanView() {
             <p className="text-sm text-muted-foreground">
               {tray.length > 0
                 ? `Nothing is planned for ${brand?.name ?? "this brand"} yet. Drag a cut from the strip onto a day, or press Plan all.`
-                : `There are no cuts in Final review for ${brand?.name ?? "this brand"} yet.`}
+                : `There are no cuts in Final review for ${brand?.name ?? "this brand"} yet.${scheduledItems.length > 0 ? " Posts already scheduled are on the timeline." : ""}`}
             </p>
           )}
-          <PlanTray cuts={tray} planned={planned} canEdit={canEdit} onAdd={(c) => addToPlan(c, planned)} onRemove={removeFromPlan} />
+          <PlanTray cuts={tray} planned={planned} canEdit={canEdit} onOpen={setDrawerRef} onAdd={(c) => addToPlan(c, planned)} onRemove={removeFromPlan} />
           <PlanTimeline
             days={days}
-            weeks={planWeeks(days, planned)}
-            lanes={dayLanes(planned)}
+            weeks={laneWeeks(days, lanes)}
+            lanes={lanes}
             cuts={cuts}
+            draftThumbs={gridQ.data?.draftThumbs ?? {}}
             problemsOf={(ref) => problems.get(ref) ?? []}
-            selectedRef={selectedRef}
+            selectedRef={openPost ? null : selectedRef}
+            selectedPostId={openPost?.id ?? null}
             canEdit={canEdit}
             onSelect={select}
+            onOpenPost={openScheduled}
             onDrop={drop}
           />
 
@@ -178,12 +200,13 @@ export function PlanView() {
               />
             ) : (
               <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                {planned.length ? "Pick a post on the timeline or the grid to see and change it." : "Planned posts show here when you pick one."}
+                {planned.length + scheduledItems.length ? "Pick a post on the timeline or the grid to see and change it." : "Planned posts show here when you pick one."}
               </p>
             )}
           </div>
         </>
       )}
+      <CutDrawer cut={drawerCut} onClose={() => setDrawerRef(null)} onDone={refreshPosts} />
     </div>
   );
 }

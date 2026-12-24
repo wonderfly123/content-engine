@@ -98,10 +98,10 @@ export default function CalendarPage() {
             {data.total === null ? "Loading…" : scheduledSummary(data.total, data.last)}
           </p>
         </div>
-        {/* Scheduled and posted are solid tiles; planned cuts are dashed and open on the Posting plan. */}
+        {/* Scheduled and posted are solid tiles; planned cuts are dashed and open on the Plan page. */}
         <Button asChild variant="outline" size="sm" className="min-h-9 shrink-0">
           <Link href="/instagram/plan">
-            <CalendarRange className="mr-1.5 h-4 w-4" aria-hidden="true" />Posting plan
+            <CalendarRange className="mr-1.5 h-4 w-4" aria-hidden="true" />Plan
           </Link>
         </Button>
       </div>

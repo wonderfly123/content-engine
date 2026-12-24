@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { subDays } from "date-fns";
-import { ChevronRight } from "lucide-react";
+import { CalendarRange, ChevronRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { ReelCutView } from "@/lib/reels/stores/types";
@@ -120,13 +120,20 @@ function CardItem({ card, onOpen, onOpenPost }: { card: PipelineCard; onOpen: (r
 function Column({ col, onOpen, onOpenPost }: { col: PipelineColumn; onOpen: (ref: string) => void; onOpenPost: (id: string) => void }) {
   return (
     <div className="flex min-w-[240px] flex-1 basis-0 flex-col gap-2">
-      <Link href={col.href} className="group flex items-center justify-between text-xs text-muted-foreground hover:text-foreground">
-        <span className="font-medium group-hover:underline">{col.label}</span>
-        <span className="flex items-center gap-1 tabular-nums">
-          {col.available && col.planned ? <span className="font-normal opacity-70">{col.cards.length} · {col.planned} planned</span> : col.available ? (col.total ?? col.cards.length) : "-"}
-          <ChevronRight className="h-3 w-3" aria-hidden="true" />
-        </span>
-      </Link>
+      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <Link href={col.href} className="group flex min-w-0 flex-1 items-center justify-between hover:text-foreground">
+          <span className="font-medium group-hover:underline">{col.label}</span>
+          <span className="flex items-center gap-1 tabular-nums">
+            {col.available && col.planned ? <span className="font-normal opacity-70">{col.cards.length} · {col.planned} planned</span> : col.available ? (col.total ?? col.cards.length) : "-"}
+            <ChevronRight className="h-3 w-3" aria-hidden="true" />
+          </span>
+        </Link>
+        {col.key === "scheduled" && (
+          <Link href="/instagram/plan" className="flex shrink-0 items-center gap-1 hover:text-foreground hover:underline">
+            <CalendarRange className="h-3 w-3" aria-hidden="true" />Plan
+          </Link>
+        )}
+      </div>
       {!col.available ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">Not available on this machine.</p>
       ) : col.cards.length === 0 ? (

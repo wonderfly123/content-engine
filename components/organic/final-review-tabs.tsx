@@ -24,7 +24,7 @@ export function FinalReviewTabs({ active }: { active: "videos" | "plan" }) {
           {t.label}
         </Link>
       ))}
-      {/* The obvious way to the Posting plan from any tab; the Plan tab itself is the same page. */}
+      {/* The obvious way to the Plan from any tab; the Plan tab itself is the same page. */}
       {active !== "plan" && (
         <Button asChild variant="outline" size="sm" className="mb-1.5 ml-auto h-8">
           <Link href="/instagram/plan">

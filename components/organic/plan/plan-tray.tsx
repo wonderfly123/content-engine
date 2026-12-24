@@ -16,9 +16,9 @@ import { LazyCover, LIFT } from "./plan-tile";
 /**
  * Final review cuts with no plan yet, as a strip above the timeline: drag one onto a day (it takes that day's default
  * time and place), Add puts it on the next free feed day, or tick several and plan them together (Plan all when none is
- * ticked). A planned tile dropped here comes back off the plan; with nothing waiting, a slim row stays to take that drop.
+ * ticked). A click on a cut opens it. A planned tile dropped here comes back off the plan; with nothing waiting, a slim row stays to take that drop.
  */
-export function PlanTray({ cuts, planned, canEdit, onAdd, onRemove }: { cuts: ReelCutView[]; planned: Planned[]; canEdit: boolean; onAdd: (cut: ReelCutView) => void; onRemove: (ref: string) => void }) {
+export function PlanTray({ cuts, planned, canEdit, onOpen, onAdd, onRemove }: { cuts: ReelCutView[]; planned: Planned[]; canEdit: boolean; onOpen: (ref: string) => void; onAdd: (cut: ReelCutView) => void; onRemove: (ref: string) => void }) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState(false);
   const dragged = useDraggedRef();
@@ -91,7 +91,7 @@ export function PlanTray({ cuts, planned, canEdit, onAdd, onRemove }: { cuts: Re
         {cuts.map((c) => {
           const on = picked.has(c.ref);
           return (
-            <HoverTip key={c.ref} content={canEdit ? `${c.title}. Drag onto a day.` : c.title}>
+            <HoverTip key={c.ref} content={canEdit ? `${c.title}. Click to open, or drag onto a day.` : `${c.title}. Click to open.`}>
               <div
                 role="listitem"
                 draggable={canEdit}
@@ -99,22 +99,29 @@ export function PlanTray({ cuts, planned, canEdit, onAdd, onRemove }: { cuts: Re
                 onDragEnd={endPlanDrag}
                 className={cn("flex w-28 shrink-0 flex-col gap-1.5 rounded-lg border bg-card p-1.5", dragged === c.ref && "opacity-40", canEdit && "cursor-grab active:cursor-grabbing", LIFT)}
               >
-                {/* A click without a drag on the cover ticks it too (a drag fires no click). */}
-                <div className="relative" onClick={canEdit ? () => toggle(c.ref) : undefined}>
-                  <span className="block aspect-[3/4] w-full overflow-hidden rounded-md"><LazyCover cut={c} /></span>
+                {/* The tick box sits beside the open button, not in it: a button cannot hold another. */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(c.ref)}
+                    aria-label={`Open ${c.title}`}
+                    className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                  >
+                    <span className="block aspect-[3/4] w-full overflow-hidden rounded-md"><LazyCover cut={c} /></span>
+                    <span className="block w-full truncate px-0.5 text-xs leading-tight">{c.title}</span>
+                  </button>
                   {canEdit && (
                     <button
                       type="button"
                       aria-pressed={on}
                       aria-label={`Select ${c.title}`}
-                      onClick={(e) => { e.stopPropagation(); toggle(c.ref); }}
+                      onClick={() => toggle(c.ref)}
                       className={cn("absolute left-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-2 border-white shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400", on ? "bg-orange-500 text-white" : "bg-black/40")}
                     >
                       {on && <Check className="h-4 w-4" aria-hidden="true" />}
                     </button>
                   )}
                 </div>
-                <span className="block truncate px-0.5 text-xs leading-tight">{c.title}</span>
                 {canEdit && (
                   <Button size="sm" variant="outline" className="h-7 w-full cursor-pointer gap-1 px-2 text-xs" onClick={() => onAdd(c)} aria-label={`Add ${c.title} to the plan`}>
                     <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />Add
