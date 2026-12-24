@@ -90,7 +90,8 @@ export function lightMetrics(
     out.push({
       label: "Followers",
       value: f.total.toLocaleString(),
-      note: followerNote(f.net),
+      // All time has no "period": the change Instagram reports only reaches back so far, so it would mislead.
+      note: periodLabel === null ? undefined : followerNote(f.net),
       hover: f.gained != null && f.lost != null ? `${f.gained.toLocaleString()} gained · ${f.lost.toLocaleString()} lost` : undefined,
     });
   }

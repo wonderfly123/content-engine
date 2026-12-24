@@ -24,11 +24,15 @@ describe("lightMetrics", () => {
   });
 
   it("words the follower change, and omits it when unknown", () => {
-    const note = (net: number | null) => lightMetrics({ ...full, followers: { total: 10, gained: null, lost: null, net } }, null, null)[0]!;
+    const note = (net: number | null) => lightMetrics({ ...full, followers: { total: 10, gained: null, lost: null, net } }, null, "previous 7 days")[0]!;
     expect(note(12).note).toBe("+12 in this period");
     expect(note(0).note).toBe("No change in this period");
     expect(note(null).note).toBeUndefined();
     expect(note(12).hover).toBeUndefined();
+  });
+
+  it("leaves the follower change out for all time, where there is no period to compare", () => {
+    expect(lightMetrics({ ...full, followers: { total: 10, gained: null, lost: null, net: 1 } }, null, null)[0]!.note).toBeUndefined();
   });
 
   it("trends views in percent: up, down, and about the same", () => {

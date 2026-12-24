@@ -206,7 +206,7 @@ function MetricsBlock({ latest }: { latest?: DrilldownData["snapshots"][number] 
     ["Shares", num(latest?.shares)],
     ["Saves", num(latest?.saves)],
     ["Video views", num(latest?.videoViews)],
-    ["Watch time (s)", num(latest?.watchTimeSec)],
+    ["Total watch time", duration(latest?.watchTimeSec)],
     ["Profile visits", num(latest?.profileVisits)],
     ["Follows from post", num(latest?.followsFromPost)],
   ];
@@ -231,6 +231,16 @@ function MetricsBlock({ latest }: { latest?: DrilldownData["snapshots"][number] 
       </CardContent>
     </Card>
   );
+}
+
+/** Seconds as "1h 51m", "4m 12s" or "38s": the watch time of every view added together. */
+function duration(sec: number | null | undefined): string {
+  if (sec == null) return "—";
+  const s = Math.round(sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h.toLocaleString()}h ${m}m`;
+  return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
 }
 
 function num(v: number | null | undefined): string {
