@@ -23,6 +23,7 @@ const { accessRequests } = schema;
 export type RequestSource = "form" | "google";
 export type RequestStatus = "new" | "approved" | "declined" | "joined";
 export type RequestDecision = "approve" | "decline" | "reopen";
+export type RequestCounts = Record<RequestStatus, number>;
 
 export const REQUESTED_PATH = "/login?requested=1";
 export const SETUP_FAILED_PATH = "/login?error=setup";
@@ -31,6 +32,8 @@ export const FRESH_ACCOUNT_MS = 15 * 60_000;
 /** Abuse guard for the public form: past this many new form rows in an hour, nothing more is stored. */
 export const MAX_FORM_ROWS_PER_HOUR = 100;
 export const ALREADY_JOINED = "They already have an account.";
+export const REQUESTS_PAGE_SIZE = 25;
+export const MAX_REQUEST_EMAILS = 5000;
 
 export interface AccessRequestRow {
   id: string;
@@ -186,9 +189,40 @@ export async function submitFormRequest(input: Omit<RequestInput, "source">, dep
   await upsertRequest({ ...input, email, source: "form" }, now);
 }
 
-/** Every request, newest first. */
-export async function listRequests(): Promise<AccessRequestRow[]> {
-  return db.select().from(accessRequests).orderBy(desc(accessRequests.createdAt));
+/** How many requests have each status (one grouped query). */
+export async function countRequests(): Promise<RequestCounts> {
+  const rows = await db
+    .select({ status: accessRequests.status, n: sql<number>`count(*)::int` })
+    .from(accessRequests)
+    .groupBy(accessRequests.status);
+  const counts: RequestCounts = { new: 0, approved: 0, joined: 0, declined: 0 };
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
+
+/** Newest first; the id settles requests made at the same moment, so pages never overlap. */
+const NEWEST_FIRST = [desc(accessRequests.createdAt), desc(accessRequests.id)];
+
+/** One page (from 1) of the requests with this status. A page past the end is empty. */
+export async function listRequestsPage(status: RequestStatus, page: number, pageSize: number = REQUESTS_PAGE_SIZE): Promise<AccessRequestRow[]> {
+  return db
+    .select()
+    .from(accessRequests)
+    .where(eq(accessRequests.status, status))
+    .orderBy(...NEWEST_FIRST)
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+}
+
+/** The emails of every request with this status, newest first, up to `limit`. */
+export async function listRequestEmails(status: RequestStatus, limit: number = MAX_REQUEST_EMAILS): Promise<string[]> {
+  const rows = await db
+    .select({ email: accessRequests.email })
+    .from(accessRequests)
+    .where(eq(accessRequests.status, status))
+    .orderBy(...NEWEST_FIRST)
+    .limit(limit);
+  return rows.map((r) => r.email);
 }
 
 /** Approve, decline or reopen a request. A joined one cannot be changed (409). */

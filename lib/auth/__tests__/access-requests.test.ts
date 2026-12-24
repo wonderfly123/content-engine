@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import * as schema from "@/lib/db/schema";
-import { MAX_FORM_ROWS_PER_HOUR, upsertRequest } from "../access-requests";
+import { countRequests, listRequestEmails, listRequestsPage, MAX_FORM_ROWS_PER_HOUR, upsertRequest } from "../access-requests";
 import { finishSignIn } from "../finish-sign-in";
 
 let db: TestDb;
@@ -260,5 +260,30 @@ describe("the request form", () => {
     expect(await rows()).toMatchObject([{ instagram: "two", reason: "Stories", requestCount: 3 }]);
     await upsertRequest({ email: "a@example.test", name: "From Google", source: "google" });
     expect(await rows()).toMatchObject([{ name: "Second", instagram: "two", reason: "Stories", source: "form" }]);
+  });
+});
+
+describe("listing for Support", () => {
+  const add = (email: string, status: "new" | "declined", day: number) =>
+    db.insert(schema.accessRequests).values({ email, status, source: "form", createdAt: new Date(Date.UTC(2026, 11, day)) });
+
+  beforeEach(async () => {
+    await add("a@example.test", "new", 1);
+    await add("b@example.test", "new", 3);
+    await add("c@example.test", "new", 2);
+    await add("d@example.test", "declined", 4);
+  });
+
+  it("counts every status, with zero for those with none", async () => {
+    expect(await countRequests()).toEqual({ new: 3, approved: 0, joined: 0, declined: 1 });
+  });
+  it("pages one status, newest first", async () => {
+    expect((await listRequestsPage("new", 1, 2)).map((r) => r.email)).toEqual(["b@example.test", "c@example.test"]);
+    expect((await listRequestsPage("new", 2, 2)).map((r) => r.email)).toEqual(["a@example.test"]);
+    expect(await listRequestsPage("new", 3, 2)).toEqual([]);
+  });
+  it("lists the emails of one status, up to the cap", async () => {
+    expect(await listRequestEmails("new")).toEqual(["b@example.test", "c@example.test", "a@example.test"]);
+    expect(await listRequestEmails("new", 2)).toEqual(["b@example.test", "c@example.test"]);
   });
 });

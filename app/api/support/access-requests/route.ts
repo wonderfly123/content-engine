@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { decideRequest, listRequests, type RequestSource, type RequestStatus } from "@/lib/auth/access-requests";
+import {
+  countRequests,
+  decideRequest,
+  listRequestEmails,
+  listRequestsPage,
+  REQUESTS_PAGE_SIZE,
+  type RequestCounts,
+  type RequestSource,
+  type RequestStatus,
+} from "@/lib/auth/access-requests";
 import { MemberError } from "@/lib/auth/members";
 import { requireSupport } from "@/lib/auth/session";
 import { guard } from "@/lib/auth/workspace";
@@ -21,8 +30,18 @@ export interface SupportAccessRequest {
   createdAt: string;
 }
 
-async function listAll(): Promise<SupportAccessRequest[]> {
-  return (await listRequests()).map((r) => ({
+/** One page of one status, plus the count of every status. */
+export interface SupportRequestsView {
+  requests: SupportAccessRequest[];
+  counts: RequestCounts;
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+async function view(status: RequestStatus, page: number): Promise<SupportRequestsView> {
+  const [rows, counts] = await Promise.all([listRequestsPage(status, page), countRequests()]);
+  const requests = rows.map((r) => ({
     id: r.id,
     email: r.email,
     name: r.name,
@@ -33,18 +52,33 @@ async function listAll(): Promise<SupportAccessRequest[]> {
     requestCount: r.requestCount,
     createdAt: r.createdAt.toISOString(),
   }));
+  return { requests, counts, page, pageSize: REQUESTS_PAGE_SIZE, total: counts[status] };
 }
 
-export const GET = guard(async (): Promise<NextResponse> => {
+const statusSchema = z.enum(["new", "approved", "joined", "declined"]).default("new");
+const pageSchema = z.number().int().min(1).max(1_000_000);
+const querySchema = z.object({ status: statusSchema, page: z.coerce.number().pipe(pageSchema).default(1), emails: z.literal("1").optional() });
+
+export const GET = guard(async (req: NextRequest): Promise<NextResponse> => {
   try {
     await requireSupport();
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 403 });
   }
-  return NextResponse.json({ requests: await listAll() });
+  const parsed = querySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
+  if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+  const { status, page, emails } = parsed.data;
+  if (emails) return NextResponse.json({ emails: await listRequestEmails(status) });
+  return NextResponse.json(await view(status, page));
 });
 
-const patchSchema = z.object({ id: z.string().uuid(), action: z.enum(["approve", "decline", "reopen"]) });
+/** `status` and `page` are the view the person is looking at; it is what the answer holds. */
+const patchSchema = z.object({
+  id: z.string().uuid(),
+  action: z.enum(["approve", "decline", "reopen"]),
+  status: statusSchema,
+  page: pageSchema.default(1),
+});
 
 export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   let me;
@@ -61,5 +95,5 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
     if (err instanceof MemberError) return NextResponse.json({ error: err.message }, { status: err.status });
     throw err; // AccessError becomes its status in guard.
   }
-  return NextResponse.json({ requests: await listAll() });
+  return NextResponse.json(await view(parsed.data.status, parsed.data.page));
 });
