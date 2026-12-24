@@ -23,7 +23,7 @@ import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
 import { CoverFramePicker } from "./cover-frame-picker";
-import { CoverPhotoButtons, CoverPhotoChosen } from "./cover-photo-choice";
+import { CoverPhotoButtons } from "./cover-photo-choice";
 import { PostSummary, PostTabs } from "./post-tabs";
 import { DownloadCut } from "./download-cut";
 import { HookPicker, Player, Split, cutIds, patch, send } from "./shared";
@@ -145,13 +145,11 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const cover = !story && (
     <div className="flex flex-col gap-2">
       <span className="text-xs font-medium text-muted-foreground">Cover (thumbnail)</span>
-      {photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={busy} /> : (
-        // The photo was taken off here before the cut reloaded, so the picker is not given the old one.
-        <CoverFramePicker cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} coverAt={coverAt} canSave={canEdit} disabled={busy}
-          onSaved={setCoverAt}>
-          <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={busy} />
-        </CoverFramePicker>
-      )}
+      {/* One picker for both covers: the photo held here is shown before the cut reloads, and saving a frame takes it off. */}
+      <CoverFramePicker cut={{ ...cut, coverAssetId: photoId ?? undefined }} videoRef={videoRef} file={file} coverAt={coverAt} canSave={canEdit} disabled={busy}
+        onSaved={(at) => { setCoverAt(at); setPhotoId(null); }}>
+        <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={busy} chosen={Boolean(photoId)} />
+      </CoverFramePicker>
     </div>
   );
 
