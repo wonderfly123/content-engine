@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AddCreatorForm } from "@/components/inspiration/add-creator-form";
 import { CreatorChips } from "@/components/inspiration/creator-chips";
+import { ReelPlayer } from "@/components/inspiration/reel-player";
 import { ReelTile } from "@/components/inspiration/reel-tile";
 import { SuggestedStrip } from "@/components/inspiration/suggested-strip";
 import { useInspiration } from "@/components/inspiration/use-inspiration";
@@ -30,6 +31,7 @@ function Inspiration({ brandId }: { brandId: string }) {
   const canEdit = useCan("edit");
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<ReelSort>("top");
+  const [playing, setPlaying] = useState<string | null>(null);
 
   const accounts = list.data?.accounts ?? [];
   const approved = accounts.filter((a) => a.status === "approved");
@@ -80,11 +82,12 @@ function Inspiration({ brandId }: { brandId: string }) {
                 <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                   {reels.map((r) => (
                     <li key={r.id}>
-                      <ReelTile reel={r} />
+                      <ReelTile reel={r} onPlay={() => setPlaying(r.id)} />
                     </li>
                   ))}
                 </ul>
               )}
+              <ReelPlayer reels={reels} playingId={playing} onPlay={setPlaying} />
             </>
           )}
         </>

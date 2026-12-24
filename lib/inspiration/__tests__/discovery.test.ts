@@ -46,6 +46,37 @@ describe("fetchCreatorMedia", () => {
     expect(asked(fn, 1)).not.toContain("thumbnail_url");
     expect(asked(fn, 1)).toContain("media.limit(50){");
   });
+  const good = () => reply(account([{ id: "1", media_type: "VIDEO" }]));
+  it("asks the same full field list again after a passing error", async () => {
+    for (const first of [() => reply({ error: { code: 1 } }, 500), () => reply({ error: { code: 2 } }, 500), () => reply("oops", 502)]) {
+      const fn = vi.fn().mockResolvedValueOnce(first()).mockResolvedValueOnce(good());
+      expect(await fetchCreatorMedia(input, fn as FetchLike)).toMatchObject({ ok: true });
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(asked(fn, 1)).toContain("thumbnail_url,media_url");
+    }
+    const dropped = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(good());
+    expect(await fetchCreatorMedia(input, dropped as FetchLike)).toMatchObject({ ok: true });
+  });
+  it("gives up after the second passing error, without dropping the file links", async () => {
+    const fn = vi.fn(async () => reply({ error: { code: 2 } }, 500));
+    expect(await fetchCreatorMedia(input, fn as FetchLike)).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(asked(fn, 1)).toContain("thumbnail_url,media_url");
+  });
+  it("never makes more than three requests", async () => {
+    const fn = vi.fn()
+      .mockResolvedValueOnce(reply({ error: { code: 1 } }, 500))
+      .mockResolvedValueOnce(reply({ error: { code: 100 } }, 400))
+      .mockImplementation(async () => reply({ error: { code: 1 } }, 500));
+    expect(await fetchCreatorMedia(input, fn as FetchLike)).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(fn).toHaveBeenCalledTimes(3);
+    expect(asked(fn, 2)).not.toContain("thumbnail_url");
+  });
+  it("stops when the short field list is rejected too", async () => {
+    const fn = vi.fn(async () => reply({ error: { code: 100 } }, 400));
+    expect(await fetchCreatorMedia(input, fn as FetchLike)).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
   it("names the failure without retrying a bad token, and never returns the token", async () => {
     const fn = vi.fn(async () => reply({ error: { code: 190, message: "bad secret-token" } }, 400));
     const result = await fetchCreatorMedia(input, fn as FetchLike);
@@ -56,6 +87,7 @@ describe("fetchCreatorMedia", () => {
   it("reads an unknown or personal account as not found", async () => {
     const fn = vi.fn(async () => reply({ error: { code: 110 } }, 400));
     expect(await fetchCreatorMedia(input, fn as FetchLike)).toMatchObject({ ok: false, reason: "not_found" });
+    expect(fn).toHaveBeenCalledTimes(1);
   });
   it("is unavailable when the network fails", async () => {
     const fn = vi.fn(async () => { throw new Error("offline"); });

@@ -31,6 +31,8 @@ export async function storeCreatorMedia(account: InspirationAccountRow, data: Cr
   await db.delete(inspirationReels).where(and(eq(inspirationReels.accountId, account.id), lt(inspirationReels.postedAt, cutoff)));
   if (kept.length) {
     const fresh = (column: string) => sql.raw(`excluded.${column}`);
+    // A fetch can come back without the file links (Instagram omits them now and then): keep the ones already stored.
+    const freshOrStored = (column: string) => sql.raw(`coalesce(excluded.${column}, inspiration_reels.${column})`);
     await db
       .insert(inspirationReels)
       .values(kept.map((r) => ({ ...r, brandId: account.brandId, accountId: account.id, fetchedAt: now })))
@@ -41,8 +43,8 @@ export async function storeCreatorMedia(account: InspirationAccountRow, data: Cr
           caption: fresh("caption"),
           mediaType: fresh("media_type"),
           mediaProductType: fresh("media_product_type"),
-          thumbnailUrl: fresh("thumbnail_url"),
-          mediaUrl: fresh("media_url"),
+          thumbnailUrl: freshOrStored("thumbnail_url"),
+          mediaUrl: freshOrStored("media_url"),
           viewCount: fresh("view_count"),
           likeCount: fresh("like_count"),
           commentsCount: fresh("comments_count"),
