@@ -11,6 +11,8 @@ struct FirstReviewPanel: View {
     let lost: (String) -> Void
 
     @State private var caption: String
+    /// The trim as saved on this phone; it goes with Accept.
+    @State private var keep: [KeptRange]
     @State private var savedCaption: String
     @State private var accepted = false
     @FocusState private var typing: Bool
@@ -33,6 +35,7 @@ struct FirstReviewPanel: View {
         self.done = done
         self.lost = lost
         _caption = State(initialValue: cut.caption ?? "")
+        _keep = State(initialValue: cut.isPicture ? [] : TrimStore.keep(cut))
         _savedCaption = State(initialValue: cut.caption ?? "")
         let start = cut.hook ?? cut.hookBurned ?? ""
         _hook = State(initialValue: start)
@@ -60,7 +63,11 @@ struct FirstReviewPanel: View {
             if let renderError = cut.renderError, cut.rendering == nil {
                 Text("\(renderError) The earlier video is still in place.").font(.footnote).foregroundStyle(.red)
             }
-            if extras && brand.canEdit { VoiceOverSection(cut: cut, api: api, voice: voice, video: video, disabled: busy) }
+            // As on the website: a cut with its clip list is edited clip by clip there, not trimmed.
+            if !cut.isPicture && brand.canEdit && cut.clips != true {
+                TrimRow(cut: cut, api: api, keep: $keep, video: video, locked: voice.take != nil, disabled: busy)
+            }
+            if extras && brand.canEdit { VoiceOverSection(cut: cut, api: api, voice: voice, video: video, keep: keep, disabled: busy) }
             if !cut.isPicture { openingText }
             CaptionSection(text: $caption, editable: brand.canEdit && !busy, none: cut.noCaption, typing: $typing)
             if !brand.canEdit {
@@ -74,6 +81,7 @@ struct FirstReviewPanel: View {
         .sheet(item: $sendingBack) { SendBackSheet(cut: cut, api: api, startAt: $0.seconds, done: done) }
         .onChange(of: typing) { if !typing { saveCaption() } }
         .onDisappear { saveCaption() }
+        .onChange(of: keep, initial: true) { video.keep = keep }
         // Leaving in the middle of sending would hide whether it worked.
         .navigationBarBackButtonHidden(busy)
     }
@@ -181,8 +189,9 @@ struct FirstReviewPanel: View {
                 try await api.saveCaption(ref: cut.ref, caption: caption)
                 savedCaption = caption
             }
-            try await api.accept(cut, hook: text, recording: recording) { sending = "Accepting…" }
+            try await api.accept(cut, hook: text, keep: keep, recording: recording) { sending = "Accepting…" }
             accepted = true
+            TrimStore.forget(cut)
             await done(withTake ? "Accepted with your voice-over. You'll see it again in Final review." : "Accepted. You'll see it again in Final review.")
         } catch {
             self.error = error.localizedDescription

@@ -19,12 +19,12 @@ extension API {
         return try await redirect(from: parts.url!, failure: file.hasSuffix(".jpg") || file == "cover-photo" ? "That picture could not be opened." : "That video could not be opened.")
     }
 
-    /// Accept from Review and edit, with the reviewer's take or with no voice-over. A trim saved earlier
-    /// goes back with it, or the server would drop it. As on the website: a cut whose files are on the
+    /// Accept from Review and edit, with the reviewer's take or with no voice-over. The trim goes with it
+    /// (empty for none), or the server would drop one saved earlier. As on the website: a cut whose files are on the
     /// server gets the take in the form; any other sends it to storage first. `uploaded` runs between.
-    func accept(_ cut: ReelCut, hook: String, recording: Data? = nil, uploaded: @MainActor () -> Void = {}) async throws {
+    func accept(_ cut: ReelCut, hook: String, keep: [KeptRange], recording: Data? = nil, uploaded: @MainActor () -> Void = {}) async throws {
         var fields = [("ref", cut.ref), ("voice", recording == nil ? "0" : "1"), ("hook", hook)]
-        if let keep = cut.edits?.keep, !keep.isEmpty, !cut.isPicture {
+        if !keep.isEmpty, !cut.isPicture {
             fields.append(("edits", String(decoding: try JSONEncoder().encode(keep), as: UTF8.self)))
         }
         var audio: FormFile?

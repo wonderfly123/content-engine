@@ -82,9 +82,10 @@ final class LoopPlayer: ObservableObject {
     @Published private(set) var ready = false
     @Published private(set) var error: String?
 
-    /// Held by the voice-over recorder: muted, played once through, over the parts in `keep`.
+    /// Held by the voice-over recorder: muted and played once through.
     private(set) var held = false
-    private var keep: [ReelCut.Edits.Range] = []
+    /// The parts a trim keeps: playback jumps over the rest. Empty for all of it.
+    var keep: [KeptRange] = []
     private var loaded = ""
     private var clock: Any?
     private var ended: NSObjectProtocol?
@@ -109,7 +110,8 @@ final class LoopPlayer: ObservableObject {
             observe(item)
             if let shape { aspect = shape }
             duration = length.isFinite ? length : 0
-            time = 0
+            time = keep.first?.from ?? 0
+            if time > 0 { seek(time) }
             loaded = key
             ready = true
             play()
@@ -134,7 +136,7 @@ final class LoopPlayer: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.held { return self.pause() }
-                self.player.seek(to: .zero)
+                self.seek(self.keep.first?.from ?? 0)
                 self.player.play()
             }
         }
@@ -143,7 +145,7 @@ final class LoopPlayer: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, !self.seeking else { return }
                     self.time = now.seconds
-                    if self.held { self.skipTrimmed(now.seconds) }
+                    self.skipTrimmed(now.seconds)
                 }
             }
         }
@@ -179,9 +181,9 @@ final class LoopPlayer: ObservableObject {
     }
 
     /// How long one play through is while held.
-    var takeLength: Double { keep.isEmpty ? duration : keep.reduce(0) { $0 + $1.to - $1.from } }
+    var takeLength: Double { keep.isEmpty ? duration : keep.seconds }
 
-    func hold(keep: [ReelCut.Edits.Range]) {
+    func hold(keep: [KeptRange]) {
         held = true
         self.keep = keep
         player.isMuted = true
@@ -199,16 +201,21 @@ final class LoopPlayer: ObservableObject {
     /// Back to an ordinary looping video with sound, paused.
     func release() {
         held = false
-        keep = []
         player.isMuted = false
         pause()
-        seek(0)
+        seek(keep.first?.from ?? 0)
     }
 
-    /// A trim saved earlier: jump over what it cuts out, and stop at its end.
+    /// Jumps over what a trim cuts out. At its end a held video stops and any other starts over.
     private func skipTrimmed(_ now: Double) {
         guard playing, !keep.isEmpty, !keep.contains(where: { now >= $0.from - 0.05 && now < $0.to }) else { return }
-        if let next = keep.first(where: { $0.from > now }) { seek(next.from) } else { pause() }
+        if let next = keep.first(where: { $0.from > now }) {
+            seek(next.from)
+        } else if held {
+            pause()
+        } else {
+            seek(keep[0].from)
+        }
     }
 
     /// The finger went down on (or left) the scrubber.
