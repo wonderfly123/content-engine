@@ -57,7 +57,7 @@ struct CutDetailView: View {
 
     @ViewBuilder private func panel(_ cut: ReelCut) -> some View {
         if cut.sentBack || cut.stage == "editing" {
-            SentBackPanel(cut: cut, api: api, video: video.player)
+            SentBackPanel(cut: cut)
         } else if cut.inFirstReview {
             FirstReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done, lost: { model.saveError = $0 })
         } else if cut.stage == "final_review" {

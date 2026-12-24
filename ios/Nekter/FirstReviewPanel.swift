@@ -10,7 +10,7 @@ struct FirstReviewPanel: View {
     /// A caption save that failed after this screen was left, to be said on the list.
     let lost: (String) -> Void
 
-    @State private var choices: CutChoices
+    @State private var caption: String
     @State private var savedCaption: String
     @State private var accepted = false
     @FocusState private var typing: Bool
@@ -32,7 +32,7 @@ struct FirstReviewPanel: View {
         self.video = video
         self.done = done
         self.lost = lost
-        _choices = State(initialValue: .starting(cut))
+        _caption = State(initialValue: cut.caption ?? "")
         _savedCaption = State(initialValue: cut.caption ?? "")
         let start = cut.hook ?? cut.hookBurned ?? ""
         _hook = State(initialValue: start)
@@ -62,11 +62,7 @@ struct FirstReviewPanel: View {
             }
             if extras && brand.canEdit { VoiceOverSection(cut: cut, api: api, voice: voice, video: video, disabled: busy) }
             if !cut.isPicture { openingText }
-            CutSections(
-                cut: cut, api: api, choices: $choices, editable: brand.canEdit && !busy ? .caption : [],
-                shownPlace: cut.chosenPlace, shownTime: cut.planTime, laterNote: "You choose these in Final review.",
-                typing: $typing, video: video
-            )
+            CaptionSection(text: $caption, editable: brand.canEdit && !busy, none: cut.noCaption, typing: $typing)
             if !brand.canEdit {
                 Text("Viewers can look and download, not change things.").font(.subheadline).foregroundStyle(.secondary)
             } else {
@@ -84,7 +80,7 @@ struct FirstReviewPanel: View {
 
     /// Reads the text now, not later: the screen may be gone by the time the server answers.
     private func saveCaption() {
-        let text = choices.caption
+        let text = caption
         guard brand.canEdit, !accepted, !busy, text != savedCaption else { return }
         savedCaption = text
         Task {
@@ -181,9 +177,9 @@ struct FirstReviewPanel: View {
                 recording = try Data(contentsOf: take.url)
             }
             // The caption goes first: an accepted cut has left this screen.
-            if choices.caption != savedCaption {
-                try await api.saveCaption(ref: cut.ref, caption: choices.caption)
-                savedCaption = choices.caption
+            if caption != savedCaption {
+                try await api.saveCaption(ref: cut.ref, caption: caption)
+                savedCaption = caption
             }
             try await api.accept(cut, hook: text, recording: recording) { sending = "Accepting…" }
             accepted = true
