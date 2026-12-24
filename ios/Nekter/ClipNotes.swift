@@ -2,10 +2,21 @@ import Foundation
 
 // Notes pinned to clips when a cut is sent back (lib/reels/clip-notes.ts, components/reels/clip-notes.tsx).
 
-/// One shot of the cut's clip list: how much of its source it uses, and how fast.
-struct CutClip: Decodable {
-    let dur: Double
+/// One shot of the cut's clip list: which part of its footage it uses, and how fast.
+struct CutClip: Codable, Hashable {
+    /// The library video it is cut from.
+    let file: String
+    /// Where the shot starts in its footage, and how much of it is used, in seconds.
+    var `in`: Double
+    var dur: Double
     let speed: Double
+    let cropX: Double?
+    /// The shot keeps its own sound (someone talking).
+    let sound: Bool?
+    /// How long the footage is.
+    var max: Double?
+    /// The footage's name in the library.
+    let label: String?
     /// Length on the cut's timeline.
     var length: Double { dur / speed }
 }
@@ -86,8 +97,6 @@ extension ReelCut.ClipNote {
 
 extension API {
     func cutClips(ref: String) async throws -> [CutClip] {
-        struct List: Decodable { let clips: [CutClip] }
-        let res: List = try await send("GET", "api/reels/clips", query: ["ref": ref])
-        return res.clips
+        try await clipList(ref: ref).clips
     }
 }

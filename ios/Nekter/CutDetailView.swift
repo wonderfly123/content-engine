@@ -42,8 +42,11 @@ struct CutDetailView: View {
                     if let id = postedID(cut) { PostedNumbers(postID: id, api: api) }
                     if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7, player: video.player) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
-                        // A trim belongs to Review and edit; the next stage plays its video whole.
-                        .onChange(of: cut.stage) { video.player.keep = [] }
+                        // A trim or clip edit belongs to Review and edit; the next stage plays its video whole.
+                        .onChange(of: cut.stage) {
+                            video.player.keep = []
+                            video.player.clips = nil
+                        }
                 }
                 .padding(16)
             }

@@ -27,6 +27,7 @@ struct ReelCut: Decodable, Identifiable, Hashable {
     struct SlideText: Decodable, Hashable { let text: String? }
     struct Preparing: Decodable, Hashable { let file: String? }
     struct PendingEdit: Decodable, Hashable { let accept: Bool? }
+    struct CloudSound: Decodable, Hashable { let bed: Bool?; let voice: Bool? }
 
     /// The row id: every request about the cut names it.
     let ref: String
@@ -54,6 +55,8 @@ struct ReelCut: Decodable, Identifiable, Hashable {
     let clipNotes: [ClipNote]?
     /// Whether the server has the cut's clip list, so notes can be pinned to clips.
     let clips: Bool?
+    /// What a new video of the cut plays: music under the shots, a voice-over. Nil when its sound is only in the video.
+    let cloudSound: CloudSound?
     let caption: String?
     let hook: String?
     let hookBurned: String?

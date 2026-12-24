@@ -26,7 +26,7 @@ enum LocalClips {
 /// the music and voice mix is exactly what it made.
 enum LocalCut {
     struct Built {
-        let asset: AVComposition
+        let asset: AVMutableComposition
         let video: AVVideoComposition
     }
 
@@ -49,6 +49,11 @@ enum LocalCut {
     }
 
     static func build(shots: [Cut.Shot], soundFrom: URL?, cloud: ((String) async throws -> URL)? = nil) async throws -> Built {
+        try await build(shots: shots, soundFrom: soundFrom) { try await source($0, cloud: cloud) }
+    }
+
+    /// `footage`: the clip to cut from, by its media id.
+    static func build(shots: [Cut.Shot], soundFrom: URL?, footage: (String) async throws -> AVAsset) async throws -> Built {
         guard !shots.isEmpty else { throw UploadError(message: "This cut has no edit list.") }
         let composition = AVMutableComposition()
         guard let picture = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
@@ -59,7 +64,7 @@ enum LocalCut {
         var cursor = CMTime.zero
 
         for shot in shots {
-            if originals[shot.mediaId] == nil { originals[shot.mediaId] = try await source(shot.mediaId, cloud: cloud) }
+            if originals[shot.mediaId] == nil { originals[shot.mediaId] = try await footage(shot.mediaId) }
             let asset = originals[shot.mediaId]!
             guard let source = try await asset.loadTracks(withMediaType: .video).first else { throw UploadError(message: "One of the clips has no picture.") }
             let (natural, transform) = try await source.load(.naturalSize, .preferredTransform)
