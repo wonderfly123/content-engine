@@ -7,6 +7,8 @@ describe("the Instagram box", () => {
     ["https://www.instagram.com/Test.Brand/?hl=en", "Test.Brand"],
     ["instagram.com/@brand", "brand"],
     ["my brand", "mybrand"],
+    ["Test.Brand/?hl=en", "Test.Brand"],
+    ["brand!#x", "brand"],
     ["", ""],
   ])("cleans %j to %j", (raw, handle) => {
     expect(cleanHandleInput(raw)).toBe(handle);
