@@ -12,19 +12,21 @@ struct LoopVideo: View {
     var scrubber = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var attempt = 0
+    /// The first picture is on screen: until then the spinner stays over the black.
+    @State private var showing = false
 
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
                 Color.black
-                PlayerSurface(player: player.player)
+                PlayerSurface(player: player.player) { showing = $0 }
                 if let error = player.error {
                     VStack(spacing: 8) {
                         Text(error).font(.footnote).foregroundStyle(.white)
                         Button("Try again") { attempt += 1 }.buttonStyle(.borderedProminent)
                     }
                     .padding()
-                } else if !player.ready {
+                } else if !player.ready || !showing {
                     ProgressView().tint(.white)
                 } else if !player.playing {
                     Image(systemName: "play.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.85))
@@ -91,8 +93,8 @@ final class LoopPlayer: ObservableObject {
     private var ended: NSObjectProtocol?
     private var wasPlaying = false
     private var seeking = false
-    /// A jump over a trimmed part has not landed yet.
-    private var skipping = false
+    /// Seeks that have not landed: until they do the player's clock still says the old place.
+    private var landing = 0
 
     func load(cut: ReelCut, api: API, attempt: Int) async {
         let key = "\(cut.ref)-\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)"
@@ -145,7 +147,7 @@ final class LoopPlayer: ObservableObject {
         if clock == nil {
             clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] now in
                 MainActor.assumeIsolated {
-                    guard let self, !self.seeking else { return }
+                    guard let self, !self.seeking, self.landing == 0 else { return }
                     self.time = now.seconds
                     self.skipTrimmed(now.seconds)
                 }
@@ -179,7 +181,10 @@ final class LoopPlayer: ObservableObject {
 
     func seek(_ to: Double) {
         time = to
-        player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        landing += 1
+        player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.landing -= 1 }
+        }
     }
 
     /// How long one play through is while held.
@@ -210,15 +215,10 @@ final class LoopPlayer: ObservableObject {
 
     /// Jumps over what a trim cuts out. At its end a held video stops and any other starts over.
     private func skipTrimmed(_ now: Double) {
-        guard playing, !skipping, !keep.isEmpty, !keep.contains(where: { now >= $0.from - 0.05 && now < $0.to }) else { return }
+        guard playing, !keep.isEmpty, !keep.contains(where: { now >= $0.from - 0.05 && now < $0.to }) else { return }
         let next = keep.first { $0.from > now }
         guard let to = next?.from ?? (held ? nil : keep[0].from) else { return pause() }
-        // One jump at a time: a second would cancel the first before the picture is there.
-        skipping = true
-        time = to
-        player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in self?.skipping = false }
-        }
+        seek(to)
     }
 
     /// The finger went down on (or left) the scrubber.
@@ -235,9 +235,12 @@ final class LoopPlayer: ObservableObject {
 
 struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    /// Told whether a picture is on screen yet.
+    var shown: (@MainActor @Sendable (Bool) -> Void)?
 
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var watching: NSKeyValueObservation?
     }
 
     func makeUIView(context: Context) -> Surface {
@@ -245,6 +248,12 @@ struct PlayerSurface: UIViewRepresentable {
         let layer = view.layer as? AVPlayerLayer
         layer?.player = player
         layer?.videoGravity = .resizeAspect
+        if let shown {
+            view.watching = layer?.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+                let ready = layer.isReadyForDisplay
+                Task { @MainActor in shown(ready) }
+            }
+        }
         return view
     }
 

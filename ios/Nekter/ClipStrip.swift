@@ -12,7 +12,7 @@ struct ClipStrip: View {
 
     private var total: Double { max(spans.last?.to ?? 0, 0.1) }
     /// A finger that moves less than this is a tap.
-    private static let slop: CGFloat = 6
+    private static let slop: CGFloat = 8
 
     var body: some View {
         VStack(spacing: 6) {
@@ -30,6 +30,8 @@ struct ClipStrip: View {
                         .frame(width: 3, height: 46)
                         .offset(x: min(max(player.time / total, 0), 1) * width - 1.5, y: -3)
                 }
+                // The blocks are only offset, so without this the touch area is as wide as one of them.
+                .frame(width: width, height: 40, alignment: .topLeading)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -45,7 +47,7 @@ struct ClipStrip: View {
                             if dragging {
                                 dragging = false
                                 player.scrubbing(false)
-                            } else if abs(drag.translation.height) <= Self.slop, let span = spans.clip(at: time(drag.location.x, width)) {
+                            } else if hypot(drag.translation.width, drag.translation.height) < Self.slop, let span = spans.clip(at: time(drag.location.x, width)) {
                                 player.pause()
                                 player.seek(span.start)
                             }

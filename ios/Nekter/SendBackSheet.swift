@@ -30,8 +30,8 @@ struct SendBackSheet: View {
     /// The field being typed in: a clip note's, or the whole cut's.
     @FocusState private var writing: UUID?
     @State private var wholeField = UUID()
-
-    private static let video = "video"
+    /// The sheet's height, which the keyboard does not change.
+    @State private var sheetHeight: CGFloat = 700
 
     private var trimmed: String { note.trimmed }
     private var written: [PinnedNote] { pinned.filter { !$0.trimmed.isEmpty } }
@@ -41,17 +41,32 @@ struct SendBackSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { scroller in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if cut.takesClipNotes { onClips(scroller) }
-                        whole
-                    }
-                    .padding(20)
+            VStack(spacing: 0) {
+                if cut.takesClipNotes {
+                    // Stays put: only the notes scroll under it.
+                    top
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .layoutPriority(1)
+                    Divider()
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
-                .onChange(of: writing) { show(writing, scroller) }
+                ScrollViewReader { scroller in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if cut.takesClipNotes { clipNotes }
+                            whole
+                        }
+                        .padding(20)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                    .onChange(of: writing) { show(writing, scroller) }
+                }
+            }
+            .background {
+                Color.clear
+                    .ignoresSafeArea()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sheetHeight = $0 }
             }
             .navigationTitle("Send back to Claude")
             .navigationBarTitleDisplayMode(.inline)
@@ -62,16 +77,19 @@ struct SendBackSheet: View {
         .task { await loadClips() }
     }
 
-    @ViewBuilder private func onClips(_ scroller: ScrollViewProxy) -> some View {
+    private var top: some View {
         VStack(spacing: 8) {
-            LoopVideo(cut: cut, api: api, maxHeight: 300, player: player, scrubber: !strip)
-                .id(Self.video)
+            // Smaller while typing, so the field keeps its room above the keyboard.
+            LoopVideo(cut: cut, api: api, maxHeight: sheetHeight * (writing == nil ? 0.3 : 0.14), player: player, scrubber: !strip)
                 .onChange(of: player.ready) { if player.ready { player.seek(min(startAt, player.duration)) } }
             if strip {
                 ClipStrip(spans: spans, noted: Set(pinned.map(\.clip)), player: player)
                 here
             }
         }
+    }
+
+    @ViewBuilder private var clipNotes: some View {
         if let clipsError {
             Text("Notes on single clips are not available for this cut (\(clipsError)). Use the note on the whole cut.")
                 .font(.footnote)
@@ -91,7 +109,6 @@ struct SendBackSheet: View {
                             writing = nil
                             player.pause()
                             player.seek(item.from + 0.01)
-                            withAnimation { scroller.scrollTo(Self.video, anchor: .top) }
                         },
                         remove: { pinned.removeAll { $0.id == item.id } }
                     )
@@ -161,6 +178,9 @@ struct SendBackSheet: View {
 
     private func write(on span: ClipSpan) {
         player.pause()
+        // Stays on the clip that was asked about, should the video have just run on.
+        let now = player.player.currentTime().seconds
+        if !(now >= span.from && now < span.to) { player.seek(span.start) }
         if let there = pinned.first(where: { $0.clip == span.clip }) {
             writing = there.id
             return
