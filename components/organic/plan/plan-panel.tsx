@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CaptionField, useCaptionDraft } from "@/components/reels/caption-step";
 import { CollabWith } from "@/components/reels/collab-with";
 import { CoverFramePicker } from "@/components/reels/cover-frame-picker";
-import { CoverPhotoButtons, CoverPhotoChosen } from "@/components/reels/cover-photo-choice";
+import { CoverPhotoButtons } from "@/components/reels/cover-photo-choice";
 import { TagPeople } from "@/components/reels/tag-people";
 import { isPicture, pictureSubtitle, pictureWhere } from "@/components/reels/picture-logic";
 import { PostSummary, PostTabs } from "@/components/reels/post-tabs";
@@ -145,12 +145,12 @@ export function PlanPanel({
         {picture && <p className="text-xs text-muted-foreground">{pictureSubtitle(cut)} · {isPictureStory(cut) ? "not on the grid" : "on the grid"}</p>}
       </div>
 
-      {!picture && !story && (photoId ? <CoverPhotoChosen cut={cut} photoId={photoId} onChange={setPhotoId} disabled={!canEdit} /> : (
-        // The photo was taken off here before the cuts reloaded, so the picker is not given the old one.
-        <CoverFramePicker key={cut.ref} cut={{ ...cut, coverAssetId: undefined }} videoRef={videoRef} file={file} canSave disabled={!canEdit}>
-          <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={!canEdit} />
+      {/* One picker for both covers: the photo held here is shown before the cuts reload, and saving a frame takes it off. */}
+      {!picture && !story && (
+        <CoverFramePicker key={cut.ref} cut={{ ...cut, coverAssetId: photoId ?? undefined }} videoRef={videoRef} file={file} canSave disabled={!canEdit} onSaved={() => setPhotoId(null)}>
+          <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={!canEdit} chosen={Boolean(photoId)} />
         </CoverFramePicker>
-      ))}
+      )}
 
       {problems.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs" aria-label="Problems">

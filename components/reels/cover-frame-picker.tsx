@@ -50,7 +50,7 @@ export function CoverFramePicker({
       )}
       <div className="flex flex-1 flex-col gap-2">
         <p className="text-xs text-muted-foreground">
-          {cut.coverAssetId ? "A photo from the library is the cover. \"Use current frame\" replaces it."
+          {cut.coverAssetId ? "The cover is a photo from the library. Pause on a frame and press \"Use current frame\" to use the video instead."
             : coverAt === null ? "Pause the video on the frame you want as the cover."
             : `Cover at ${coverAt.toFixed(1)}s. Pause on another frame and press "Use current frame" to change it.`}
         </p>
