@@ -7,73 +7,23 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-
-interface Track {
-  id: string;
-  title: string;
-  seconds: number;
-  bpm: number | null;
-  source: string;
-  active: boolean;
-  url: string | null;
-}
-
-const endpoint = (brandId: string) => `/api/brands/${encodeURIComponent(brandId)}/music`;
-
-async function load(brandId: string): Promise<Track[]> {
-  const res = await fetch(endpoint(brandId), { cache: "no-store" });
-  const json = (await res.json().catch(() => ({}))) as { tracks?: Track[]; error?: string };
-  if (!res.ok || !json.tracks) throw new Error(json.error ?? `HTTP ${res.status}`);
-  return json.tracks;
-}
-
-/** The file's length in seconds, read by the browser (no upload needed). */
-function durationOf(file: File): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const audio = new Audio();
-    const url = URL.createObjectURL(file);
-    audio.preload = "metadata";
-    audio.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      resolve(audio.duration);
-    };
-    audio.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error(`${file.name} couldn't be read as audio.`));
-    };
-    audio.src = url;
-  });
-}
-
-async function post<T>(brandId: string, body: unknown): Promise<T> {
-  const res = await fetch(endpoint(brandId), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-  return json;
-}
-
-async function uploadTrack(brandId: string, file: File): Promise<void> {
-  const seconds = await durationOf(file);
-  const { key, url } = await post<{ key: string; url: string }>(brandId, { action: "start", filename: file.name, size: file.size });
-  const put = await fetch(url, { method: "PUT", body: file, headers: { "Content-Type": file.type || "audio/mpeg" } });
-  if (!put.ok) throw new Error(`${file.name} didn't upload (HTTP ${put.status}).`);
-  await post(brandId, { action: "finish", key, title: file.name.replace(/\.[a-z0-9]+$/i, ""), seconds });
-}
+import { FreeMusicList } from "@/components/music/free-music-list";
+import { loadTracks, musicEndpoint, musicQueryKey, uploadTrack, type Track } from "@/lib/music/upload-client";
 
 const length = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /**
- * Settings > Music: one brand's tracks the editor can choose from (a new brand starts with the
- * platform library), its own uploads, and a pointer to the Epidemic Sound connection
+ * Settings > Music: one brand's tracks the editor can choose from (a new brand usually starts with
+ * none; lib/music/library.ts), its own uploads, and a pointer to the Epidemic Sound connection
  * (a workspace key under Integrations; tracks the editor brings in from it are listed here too).
  */
 export function MusicLibrary({ brandId }: { brandId: string }) {
   const qc = useQueryClient();
-  const queryKey = ["brand-music", brandId];
-  const { data, isLoading, isError } = useQuery({ queryKey, queryFn: () => load(brandId) });
+  const queryKey = musicQueryKey(brandId);
+  const { data, isLoading, isError } = useQuery({ queryKey, queryFn: () => loadTracks(brandId) });
   const toggle = useMutation({
     mutationFn: async (v: { id: string; active: boolean }) => {
-      const res = await fetch(endpoint(brandId), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
+      const res = await fetch(musicEndpoint(brandId), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return v;
     },
@@ -154,7 +104,15 @@ export function MusicLibrary({ brandId }: { brandId: string }) {
         <CardContent className="flex flex-col divide-y">
           {isLoading && <p className="py-3 text-sm text-muted-foreground">Loading…</p>}
           {isError && <p className="py-3 text-sm text-muted-foreground">The music couldn&apos;t be loaded. Try again in a moment.</p>}
-          {data && data.length === 0 && <p className="py-3 text-sm text-muted-foreground">No tracks yet. Upload some above.</p>}
+          {data && data.length === 0 && (
+            <div className="space-y-3 py-3">
+              <p className="text-sm text-muted-foreground">
+                No tracks yet. Cuts are made without music until you connect Epidemic Sound or upload tracks you have the rights to.
+                You can also add a sound in Instagram when you post.
+              </p>
+              <FreeMusicList />
+            </div>
+          )}
           {data?.map((t) => (
             <div key={t.id} className={cn("flex flex-wrap items-center gap-3 py-3", !t.active && "opacity-50")}>
               <Music className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

@@ -66,8 +66,8 @@ export const platformSettings = pgTable("platform_settings", {
  * The editor's built-in music: tracks on R2 under `music/library/`, imported from the owner's
  * music folder (scripts/import-music.ts) with the beat data the skill's music index has.
  * Each brand has its own library (brandId set, workspaceId = the brand's workspace), managed in
- * Settings > Music; a new brand starts with a copy of the platform library (brandId and workspaceId
- * null). Rows with no brand are the platform library and older workspace tracks, kept so cuts made
+ * Settings > Music; a new brand starts empty, except in the organizations listed in
+ * MUSIC_STARTER_WORKSPACE_IDS, which get a copy of the platform library (brandId and workspaceId null). Rows with no brand are the platform library and older workspace tracks, kept so cuts made
  * before libraries were per brand still validate. The cloud editor gets only the job's brand's tracks.
  */
 export const musicTracks = pgTable(

@@ -3,23 +3,27 @@ import { ExternalLink, MessageSquareText } from "lucide-react";
 import { ChannelConnectCard } from "@/components/onboarding/channel-connect-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FinishButton } from "./finish-button";
+import { MusicChoice } from "./music-choice";
 
 interface ExtrasProps {
   brandId: string;
   instagramConnected: boolean;
+  epidemicConnected: boolean;
   justConnected: boolean;
   appId?: string;
   redirectUri?: string;
 }
 
 /**
- * Step 6, all optional: connect Instagram (the existing Meta sign-in; when it is not set up for this
- * site the card says so and the step can still be skipped) and add a phone for texting the editor.
+ * Step 6, all optional: choose how the editor gets music, connect Instagram (the existing Meta sign-in;
+ * when it is not set up for this site the card says so and the step can still be skipped) and add a
+ * phone for texting the editor.
  */
-export function Extras({ brandId, instagramConnected, justConnected, appId, redirectUri }: ExtrasProps) {
+export function Extras({ brandId, instagramConnected, epidemicConnected, justConnected, appId, redirectUri }: ExtrasProps) {
   return (
     <div className="space-y-4">
-      <header>
+      <MusicChoice brandId={brandId} epidemicConnected={epidemicConnected} />
+      <header className="pt-4">
         <h2 className="text-xl font-semibold">Two optional extras</h2>
         <p className="text-sm text-muted-foreground">Both can wait. You&apos;ll find them in Settings any time.</p>
       </header>
@@ -43,7 +47,7 @@ export function Extras({ brandId, instagramConnected, justConnected, appId, redi
         </Card>
       </div>
       <div className="flex justify-end gap-2">
-        <FinishButton brandId={brandId} label={instagramConnected ? "Continue" : "Skip for now"} />
+        <FinishButton brandId={brandId} label="Continue" />
       </div>
     </div>
   );

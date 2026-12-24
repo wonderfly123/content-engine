@@ -30,7 +30,7 @@ Raised 2026-11-14. Options, from smallest to largest:
 To decide: which ones, and in what order. The app would show a short "how to connect" guide for each.
 
 ### Music and audio
-Raised 2026-11-14. Options:
+Raised 2026-11-14. Decided 2026-12-24: each organization uses its own Epidemic Sound account, its own uploads (Meta Sound Collection and Pixabay Music as free sources) or no music; no starter copy for new organizations. Options considered:
 - **Upload your own tracks:** a music library per workspace, for tracks the user has the rights to.
 - **Epidemic Sound:** a normal subscription covers the subscriber's own channels, not a platform serving other people. Either Nekter signs Epidemic's partner API deal, or each user links their own Epidemic account. Confirm with Epidemic before selling it.
 - **YouTube Audio Library:** free tracks from YouTube Studio that are licensed for use in videos. Users download them and upload them here.
