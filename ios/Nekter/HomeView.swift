@@ -25,9 +25,9 @@ final class BrandStore: ObservableObject {
     }
 }
 
-/// Signed in: the review pipeline first, the calendar, the library, then chats when the brand has them.
+/// Signed in: the review pipeline first, the calendar, the library, the numbers, then chats when the brand has them.
 struct HomeView: View {
-    enum Tab { case review, calendar, library, chats }
+    enum Tab { case review, calendar, library, numbers, chats }
 
     @EnvironmentObject private var auth: AuthStore
     @AppStorage("brandID") private var brandID = ""
@@ -54,6 +54,9 @@ struct HomeView: View {
             LibraryView(store: store, uploads: uploads)
                 .tabItem { Label("Library", systemImage: "photo.on.rectangle") }
                 .tag(Tab.library)
+            NumbersView(store: store)
+                .tabItem { Label("Numbers", systemImage: "chart.bar") }
+                .tag(Tab.numbers)
             if hasChats {
                 ChatsView(store: store)
                     .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }

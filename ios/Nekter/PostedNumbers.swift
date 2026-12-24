@@ -60,18 +60,7 @@ struct PostedNumbers: View {
             if failed {
                 Text("The numbers could not be loaded.").font(.footnote).foregroundStyle(.red)
             } else if let numbers {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                    ForEach(numbers.tiles, id: \.label) { tile in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tile.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                            Text(tile.value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                        .accessibilityElement(children: .combine)
-                    }
-                }
+                NumberTiles(tiles: numbers.tiles)
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }
@@ -83,6 +72,26 @@ struct PostedNumbers: View {
                 failed = false
             } catch {
                 if !Task.isCancelled && numbers == nil { failed = true }
+            }
+        }
+    }
+}
+
+/// Small rounded tiles of a post's numbers, three across.
+struct NumberTiles: View {
+    let tiles: [(label: String, value: String)]
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(tiles, id: \.label) { tile in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tile.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(tile.value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .combine)
             }
         }
     }
