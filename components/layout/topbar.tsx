@@ -42,7 +42,7 @@ export function Topbar() {
       <h1 className="text-lg font-semibold tracking-tight">
         {title}
         {brand && (
-          <span className="ml-2 text-sm font-normal text-muted-foreground">
+          <span className="ml-2 text-sm font-normal text-muted-foreground branded:text-brand-ink">
             · {brand.name}
           </span>
         )}

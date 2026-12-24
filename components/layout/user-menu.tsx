@@ -76,7 +76,7 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         )}
         aria-label="Account menu"
       >
-        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-semibold text-white">
+        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-semibold text-white branded:from-primary branded:to-primary branded:text-primary-foreground">
           {initials(user)}
         </span>
         {!collapsed && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accentForeground, accentInUse, contrastRatio, isHexColor, parseHexInput, readAppColors, usableAccent } from "@/lib/brands/app-colors";
+import { accentForeground, accentInUse, blend, brandInk, brandRing, brandTint, contrastRatio, isHexColor, parseHexInput, readAppColors, usableAccent } from "@/lib/brands/app-colors";
 import { extractColors, parseColor } from "@/lib/brands/extract-colors";
 
 describe("hex colours", () => {
@@ -35,6 +35,41 @@ describe("usableAccent and accentForeground", () => {
   it("picks the text that reads better", () => {
     expect(accentForeground("#0a1f44")).toBe("#ffffff");
     expect(accentForeground("#ffd400")).toBe("#111111");
+  });
+});
+
+describe("brand ink, tint and ring", () => {
+  // Pale yellow, mid blue, near-black navy, bright red.
+  const accents = ["#fff3a0", "#3b82f6", "#070b24", "#ff1a1a"];
+
+  it("reads at 4.5:1 on the light page and on its tint", () => {
+    for (const accent of accents) {
+      const ink = brandInk(accent, "light");
+      expect(contrastRatio(ink, "#ffffff"), accent).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(ink, blend(accent, "#ffffff", 0.12)), accent).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("reads at 4.5:1 on the dark page, its tint and an active tab", () => {
+    for (const accent of accents) {
+      const ink = brandInk(accent, "dark");
+      for (const under of ["#0a0a0a", "#303030", blend(ink, "#0a0a0a", 0.14)]) expect(contrastRatio(ink, under), `${accent} on ${under}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("leaves a colour that already reads alone", () => {
+    expect(brandInk("#070B24", "light")).toBe("#070b24");
+    expect(brandInk("#fff3a0", "dark")).toBe("#fff3a0");
+  });
+
+  it("writes the tint as a see-through mix", () => {
+    expect(brandTint("#3B82F6", "light")).toBe("color-mix(in oklab, #3b82f6 12%, transparent)");
+    expect(brandTint("#070b24", "dark")).toBe(`color-mix(in oklab, ${brandInk("#070b24", "dark")} 14%, transparent)`);
+  });
+
+  it("lightens the ring only on the dark theme", () => {
+    expect(brandRing("#070b24", "light")).toBe("#070b24");
+    expect(contrastRatio(brandRing("#070b24", "dark"), "#0a0a0a")).toBeGreaterThanOrEqual(3);
   });
 });
 
