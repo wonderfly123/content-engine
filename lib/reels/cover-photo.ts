@@ -79,8 +79,11 @@ export async function setCoverPhoto(scope: CutScope, ref: string, assetId: strin
   if (assetId !== null && !photo) throw new Error(NOT_A_COVER_PHOTO);
   return updateUploadedCut(scope, ref, (c) => {
     checkCoverPhotoTarget(c);
-    if (photo) c.coverAssetId = photo.id;
-    else delete c.coverAssetId;
+    if (photo) {
+      c.coverAssetId = photo.id;
+      // The confirmation was of the frame cover, which the photo replaces.
+      delete c.coverConfirmedAt;
+    } else delete c.coverAssetId;
   }, admin);
 }
 

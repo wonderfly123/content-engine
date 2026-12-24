@@ -51,6 +51,7 @@ export type PatchInput =
   | { action: "remove_note"; remove?: { kind: "overall" | "clip"; index: number; text: string } }
   | { action: "save_caption"; caption?: string }
   | { action: "save_choices"; caption?: string; mode?: ReelMode; coverAt?: number | null; hook?: string; collaborators?: string[]; userTags?: string[] }
+  | { action: "save_cover"; coverAt?: number | null }
   | { action: "save_hook"; hook?: string }
   | { action: "save_voice_script"; voiceScript?: string }
   | { action: "save_captions"; captions?: CaptionsEdit }
@@ -83,6 +84,18 @@ export function applyCaptionsEdit(c: UploadedCut, edit: CaptionsEdit | undefined
   if (!isTextColor(edit.style.color)) throw new Error("Pick one of the colours shown.");
   const width = edit.style.width ?? stored.style?.width;
   c.captions = { lines: stored.lines.map((l, i) => ({ ...l, text: texts[i] })), on: edit.on, style: captionStyleOf({ ...edit.style, width }) };
+}
+
+/** Saves a frame of the video as the cover, confirmed by the reviewer; it replaces a library photo cover. */
+export function applyCover(c: UploadedCut, coverAt: number | null | undefined): void {
+  if (isPictureKind(c.kind)) throw new Error("A carousel or picture post has no cover frame: its first picture is the cover.");
+  if (c.stage !== "final_review") throw new Error("this cut is not in Final review");
+  if (typeof coverAt !== "number" || !Number.isFinite(coverAt) || coverAt < 0) throw new Error("say which frame to use");
+  // Half a second of leeway, as scheduling allows: the player's length can run past the stored one.
+  if (c.seconds && coverAt > c.seconds + 0.5) throw new Error("the cover frame is outside the video");
+  c.coverAt = coverAt;
+  c.coverConfirmedAt = new Date().toISOString();
+  delete c.coverAssetId;
 }
 
 /** Sets (or with null clears) a cut's posting plan, or throws a plain sentence. Only a cut in Final review is planned. */
@@ -148,6 +161,7 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       else delete c.clipNotes;
       c.changesRequested = true;
       delete c.choicesSavedAt;
+      delete c.coverConfirmedAt;
       if (c.stage === "final_review") c.stage = "editing";
     } else if (input.action === "remove_note") {
       const remove = input.remove;
@@ -184,10 +198,18 @@ export async function patchCut(scope: CutScope, ref: string, input: PatchInput, 
       if (input.collaborators !== undefined && input.mode !== "story") c.collaborators = collabs.names;
       // "Tag people" ("Mention people" on a Story) was part of this save: the list replaces the saved one (empty clears it).
       if (input.userTags !== undefined) setCutUserTags(c, tags.names);
-      if (input.coverAt === null || input.coverAt === undefined) delete c.coverAt;
-      else c.coverAt = input.coverAt;
+      const now = new Date().toISOString();
+      if (input.coverAt === null || input.coverAt === undefined) {
+        delete c.coverAt;
+        delete c.coverConfirmedAt;
+      } else {
+        c.coverAt = input.coverAt;
+        c.coverConfirmedAt = now;
+      }
       if (input.hook !== undefined) c.hook = input.hook.trim();
-      c.choicesSavedAt = new Date().toISOString();
+      c.choicesSavedAt = now;
+    } else if (input.action === "save_cover") {
+      applyCover(c, input.coverAt);
     } else if (input.action === "save_hook") {
       // The opening text kept as a draft: it goes on the video only when the cut is accepted or approved.
       if (!inFirstReview(c.stage) && c.stage !== "final_review") throw new Error("this cut is not waiting for review");

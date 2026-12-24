@@ -15,7 +15,7 @@ import type { LocalFiles, UploadedCut } from "./stores/types";
 export const SYNC_FIELDS = [
   "title", "seconds", "mode", "stage", "preview", "edl", "final", "script", "caption", "voiceover", "note", "clipNotes",
   "changesRequested", "edits", "coverAt", "hookOptions", "hook", "hookBurned", "hookSeconds", "hookPos", "original",
-  "approval", "scheduledFor", "postId", "trial", "placement", "collaborators", "userTags", "voiceScript", "choicesSavedAt",
+  "approval", "scheduledFor", "postId", "trial", "placement", "collaborators", "userTags", "voiceScript", "choicesSavedAt", "coverConfirmedAt",
 ] as const satisfies readonly (keyof ReelCut)[];
 export type SyncField = (typeof SYNC_FIELDS)[number];
 
@@ -36,7 +36,7 @@ export type FieldOwner = "reviewer" | "editor" | "stage" | "cover";
 export const FIELD_OWNER: Record<SyncField, FieldOwner> = {
   note: "reviewer", clipNotes: "reviewer", changesRequested: "reviewer", caption: "reviewer", hook: "reviewer", hookSeconds: "reviewer",
   hookPos: "reviewer", edits: "reviewer", approval: "reviewer", voiceScript: "reviewer", mode: "reviewer", voiceover: "reviewer",
-  original: "reviewer", scheduledFor: "reviewer", postId: "reviewer", trial: "reviewer", placement: "reviewer", collaborators: "reviewer", userTags: "reviewer", choicesSavedAt: "reviewer",
+  original: "reviewer", scheduledFor: "reviewer", postId: "reviewer", trial: "reviewer", placement: "reviewer", collaborators: "reviewer", userTags: "reviewer", choicesSavedAt: "reviewer", coverConfirmedAt: "reviewer",
   final: "editor", hookBurned: "editor", edl: "editor", preview: "editor", seconds: "editor", title: "editor", hookOptions: "editor", script: "editor",
   stage: "stage", coverAt: "cover",
 };
@@ -100,7 +100,7 @@ function winnerOf(field: SyncField, base: ReelCut | undefined, session: ReelCut,
     case "stage":
       return EDITOR_TO.includes(session.stage) && (!base || EDITOR_FROM.includes(base.stage)) ? "session" : "row";
     case "cover":
-      return row.approval || row.stage === "scheduled" || row.stage === "posted" ? "row" : "session";
+      return row.coverConfirmedAt || row.approval || row.stage === "scheduled" || row.stage === "posted" ? "row" : "session";
   }
 }
 
@@ -174,6 +174,8 @@ export function applyChanges(stored: UploadedCut, changes: FieldChange[]): { cut
   const state = cut as unknown as Record<string, unknown>;
   let droppedFinalKey: string | undefined;
   for (const { field, value } of changes) {
+    // A confirmation is of one frame: a new frame drops it (a confirmation in the same changes comes later and is kept).
+    if (field === "coverAt") delete state.coverConfirmedAt;
     if (isPath(field)) {
       const slot = local as Record<string, unknown>;
       if (value === undefined || value === "") delete slot[field];
