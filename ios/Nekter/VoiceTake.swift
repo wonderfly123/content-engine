@@ -35,8 +35,8 @@ final class VoiceTake: ObservableObject {
     @Published private(set) var refused = false
     @Published private(set) var error: String?
 
-    /// How far past the end of the video a take may run.
-    private static let margin = 0.5
+    /// A take ends with the video, as on the website.
+    private static let margin = 0.0
 
     private var task: Task<Void, Never>?
     private var recorder: AVAudioRecorder?
