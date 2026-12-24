@@ -10,8 +10,13 @@ struct CutDetailView: View {
     let api: API
     let done: (String) async -> Void
     let close: () -> Void
+    /// Set when opened from the calendar: its post, and what to do once it has a new time.
+    var post: CalendarPost?
+    var moved: (Date) async -> Void = { _ in }
     /// The whole screen's height, which the keyboard does not change.
     @State private var screenHeight: CGFloat = 800
+    /// Kept here without being watched, so the video's clock does not redraw the whole screen.
+    @StateObject private var video = VideoHolder()
 
     private var cut: ReelCut? { model.cuts.first { $0.ref == ref && $0.listed(on: page) && $0.canOpen } }
 
@@ -23,7 +28,7 @@ struct CutDetailView: View {
                         Text(cut.title).font(.title3.bold())
                         Text("\(humanizeJob(cut.job)) · \(cut.subtitle)").font(.subheadline).foregroundStyle(.secondary)
                     }
-                    if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7) }
+                    if cut.isPicture { SlidePager(cut: cut, api: api) } else { LoopVideo(cut: cut, api: api, maxHeight: screenHeight * 0.7, player: video.player) }
                     panel(cut).id("\(cut.ref)-\(cut.stage)")
                 }
                 .padding(16)
@@ -43,11 +48,11 @@ struct CutDetailView: View {
 
     @ViewBuilder private func panel(_ cut: ReelCut) -> some View {
         if cut.inFirstReview {
-            FirstReviewPanel(cut: cut, brand: brand, api: api, done: done, close: close)
+            FirstReviewPanel(cut: cut, brand: brand, api: api, video: video.player, done: done)
         } else if cut.stage == "final_review" {
             FinalReviewPanel(cut: cut, brand: brand, api: api, done: done, lost: { model.saveError = $0 })
         } else if cut.stage == "scheduled" {
-            ScheduledPanel(cut: cut, brand: brand, api: api, done: done)
+            ScheduledPanel(cut: cut, brand: brand, api: api, done: done, post: post, moved: moved)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text("With the editor").font(.headline)
@@ -55,6 +60,11 @@ struct CutDetailView: View {
             }
         }
     }
+}
+
+@MainActor
+private final class VideoHolder: ObservableObject {
+    let player = LoopPlayer()
 }
 
 /// "Send back to Claude": a note on what should change.

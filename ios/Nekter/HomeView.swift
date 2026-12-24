@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The brands this person can see, shared by both tabs. Which one is picked lives in "brandID".
+/// The brands this person can see, shared by the tabs. Which one is picked lives in "brandID".
 @MainActor
 final class BrandStore: ObservableObject {
     @Published private(set) var brands: [Brand] = []
@@ -25,38 +25,37 @@ final class BrandStore: ObservableObject {
     }
 }
 
-/// Signed in: the review pipeline first, then chats when the brand has them. Without chats there
-/// is only one place to be, so there is no tab bar.
+/// Signed in: the review pipeline first, the calendar, then chats when the brand has them.
 struct HomeView: View {
-    enum Tab { case review, chats }
+    enum Tab { case review, calendar, chats }
 
     @EnvironmentObject private var auth: AuthStore
     @AppStorage("brandID") private var brandID = ""
     @StateObject private var store = BrandStore()
+    /// The cuts, shared by Review and the calendar.
+    @StateObject private var reviews = ReviewModel()
     @State private var tab = Tab.review
 
     private var api: API { API(token: { [auth] in await auth.token() }) }
     private var hasChats: Bool { store.brand(brandID).map { $0.chatsEnabled ?? true } ?? false }
 
     var body: some View {
-        // A real container, so the load below does not run again when the tab bar comes or goes.
-        ZStack {
+        TabView(selection: $tab) {
+            ReviewView(store: store, model: reviews, visible: tab == .review)
+                .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
+                .tag(Tab.review)
+            CalendarScreen(store: store, reviews: reviews, visible: tab == .calendar)
+                .tabItem { Label("Calendar", systemImage: "calendar") }
+                .tag(Tab.calendar)
             if hasChats {
-                TabView(selection: $tab) {
-                    ReviewView(store: store, visible: tab == .review)
-                        .tabItem { Label("Review", systemImage: "play.rectangle.on.rectangle") }
-                        .tag(Tab.review)
-                    ChatsView(store: store)
-                        .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
-                        .tag(Tab.chats)
-                }
-            } else {
-                ReviewView(store: store, visible: true)
+                ChatsView(store: store)
+                    .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+                    .tag(Tab.chats)
             }
         }
         .tint(.orange)
         .task { await store.load(api) }
-        .onChange(of: hasChats) { if !hasChats { tab = .review } }
+        .onChange(of: hasChats) { if !hasChats && tab == .chats { tab = .review } }
     }
 }
 

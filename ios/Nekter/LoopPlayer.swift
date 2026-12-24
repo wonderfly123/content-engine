@@ -6,8 +6,9 @@ struct LoopVideo: View {
     let cut: ReelCut
     let api: API
     let maxHeight: CGFloat
+    /// The screen's player, which the voice-over recorder uses too.
+    @ObservedObject var player: LoopPlayer
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var player = LoopPlayer()
     @State private var attempt = 0
 
     var body: some View {
@@ -42,7 +43,8 @@ struct LoopVideo: View {
                 .accessibilityLabel("Position in the video")
         }
         .task(id: "\(cut.videoFile)-\(cut.version ?? 1)-\(attempt)") { await player.load(cut: cut, api: api, attempt: attempt) }
-        .onDisappear { player.leave() }
+        // The recorder covering this screen is not leaving it.
+        .onDisappear { if !player.held { player.leave() } }
         .onChange(of: scenePhase) { if scenePhase != .active { player.pause() } }
     }
 }
@@ -58,6 +60,9 @@ final class LoopPlayer: ObservableObject {
     @Published private(set) var ready = false
     @Published private(set) var error: String?
 
+    /// Held by the voice-over recorder: muted, played once through, over the parts in `keep`.
+    private(set) var held = false
+    private var keep: [ReelCut.Edits.Range] = []
     private var loaded = ""
     private var clock: Any?
     private var ended: NSObjectProtocol?
@@ -105,8 +110,10 @@ final class LoopPlayer: ObservableObject {
         if let ended { NotificationCenter.default.removeObserver(ended) }
         ended = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.player.seek(to: .zero)
-                self?.player.play()
+                guard let self else { return }
+                if self.held { return self.pause() }
+                self.player.seek(to: .zero)
+                self.player.play()
             }
         }
         if clock == nil {
@@ -114,6 +121,7 @@ final class LoopPlayer: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, !self.seeking else { return }
                     self.time = now.seconds
+                    if self.held { self.skipTrimmed(now.seconds) }
                 }
             }
         }
@@ -148,6 +156,39 @@ final class LoopPlayer: ObservableObject {
         player.seek(to: CMTime(seconds: to, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    /// How long one play through is while held.
+    var takeLength: Double { keep.isEmpty ? duration : keep.reduce(0) { $0 + $1.to - $1.from } }
+
+    func hold(keep: [ReelCut.Edits.Range]) {
+        held = true
+        self.keep = keep
+        player.isMuted = true
+        pause()
+        seek(keep.first?.from ?? 0)
+    }
+
+    /// Back to the start, waiting until the picture is there.
+    func restart() async {
+        pause()
+        time = keep.first?.from ?? 0
+        await player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    /// Back to an ordinary looping video with sound, paused.
+    func release() {
+        held = false
+        keep = []
+        player.isMuted = false
+        pause()
+        seek(0)
+    }
+
+    /// A trim saved earlier: jump over what it cuts out, and stop at its end.
+    private func skipTrimmed(_ now: Double) {
+        guard playing, !keep.isEmpty, !keep.contains(where: { now >= $0.from - 0.05 && now < $0.to }) else { return }
+        if let next = keep.first(where: { $0.from > now }) { seek(next.from) } else { pause() }
+    }
+
     /// The finger went down on (or left) the scrubber.
     func scrubbing(_ on: Bool) {
         seeking = on
@@ -160,7 +201,7 @@ final class LoopPlayer: ObservableObject {
     }
 }
 
-private struct PlayerSurface: UIViewRepresentable {
+struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
 
     final class Surface: UIView {
