@@ -44,13 +44,15 @@ struct NumbersTrendChart: View {
 
     private func chart(_ points: [Point]) -> some View {
         Chart(points) { point in
+            // Lines, as on the website: single-day bars would be hairlines over "All time".
             if metric == .views {
-                BarMark(x: .value("Date", point.day, unit: .day), y: .value(metric.rawValue, point.value))
-            } else {
-                LineMark(x: .value("Date", point.day, unit: .day), y: .value(metric.rawValue, point.value))
-                PointMark(x: .value("Date", point.day, unit: .day), y: .value(metric.rawValue, point.value))
-                    .symbolSize(20)
+                AreaMark(x: .value("Date", point.day, unit: .day), y: .value(metric.rawValue, point.value))
+                    .opacity(0.2)
+                    .accessibilityHidden(true)
             }
+            LineMark(x: .value("Date", point.day, unit: .day), y: .value(metric.rawValue, point.value))
+            PointMark(x: .value("Date", point.day, unit: .day), y: .value(metric.rawValue, point.value))
+                .symbolSize(20)
         }
         .foregroundStyle(Color.orange)
         // At least 0 to 10%, as on the website, so a quiet period does not look dramatic.
