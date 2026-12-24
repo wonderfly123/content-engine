@@ -73,7 +73,7 @@ function describe(input: ResearchInput): string {
 
 export function researchPrompt(input: ResearchInput): string {
   const site = input.websiteUrl
-    ? `1. Fetch ${input.websiteUrl}, then the pages that say what they offer: about, menu, services, products, locations. Up to 6 pages.\n2. Search the web for the brand name once or twice to find press, listings and locations.`
+    ? `1. Fetch ${input.websiteUrl}, then the pages that say what they offer: about, menu, services, products, locations. Do not stop at the home page: read at least 3 pages when the site has them, up to 6.\n2. Search the web for the brand name once or twice to find press, listings and locations. Always search at least once.`
     : `1. There is no website. Search the web for the brand name to find its site, listings and press, and fetch what you find.`;
   return `${describe(input)}
 

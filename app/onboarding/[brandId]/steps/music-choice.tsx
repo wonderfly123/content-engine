@@ -110,7 +110,7 @@ export function MusicChoice({ brandId, epidemicConnected }: { brandId: string; e
             {count > 0 && (
               <p className="inline-flex items-center gap-1 text-sm font-medium text-green-700">
                 <Check className="h-4 w-4" aria-hidden="true" />
-                {count === 1 ? "1 track added" : `${count} tracks added`}
+                {count === 1 ? "1 track in your library" : `${count} tracks in your library`}
               </p>
             )}
             <FreeMusicList />
