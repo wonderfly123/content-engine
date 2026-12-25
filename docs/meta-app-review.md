@@ -52,5 +52,5 @@ everything that is not in the first table; that removes it from this request onl
 - Upload the app icon (`public/brand/nekter-icon-1024.png`) on the Meta app's Basic settings page.
 - Answer the data handling questions.
 - Record the screen videos (one per permission in the first table).
-- Create a login for the reviewer: a Google account that can sign in to Nekter, in an organization
+- Create a login for the reviewer: an email and password account (Supabase, Authentication, Add user), which signs in at app.nekter.io/login/review, then run scripts/reviewer-account.ts to put it in an organization
   with one brand and a test Instagram account connected.
