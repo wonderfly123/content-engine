@@ -163,6 +163,18 @@ describe("initialAccess", () => {
   });
 });
 
+describe("the reviewer sign-in page", () => {
+  it("is reachable signed out, on the app host, like /login", () => {
+    expect(decideAccess("/login/review", null)).toEqual({ kind: "allow" });
+    expect(hostRedirect("app.nekter.io", "/login/review", "nekter.io", "app.nekter.io")).toBeNull();
+    expect(hostRedirect("nekter.io", "/login/review", "nekter.io", "app.nekter.io")).toBe("https://app.nekter.io/login/review");
+    expect(decideAccess("/loginreview", null)).toEqual({ kind: "redirect", to: "/login" });
+  });
+  it("moves a signed-in, active user on to the dashboard", () => {
+    expect(decideAccess("/login/review", user())).toEqual({ kind: "redirect", to: "/dashboard" });
+  });
+});
+
 describe("public website", () => {
   it("lets anyone read the landing and policy pages", () => {
     for (const p of ["/", "/privacy", "/terms", "/texting", "/data-deletion"]) expect(decideAccess(p, null)).toEqual({ kind: "allow" });

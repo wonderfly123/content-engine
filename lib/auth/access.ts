@@ -126,6 +126,8 @@ export const MCP_PATH = "/api/mcp";
 const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/media/render", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress", "/api/webhooks/instagram"];
 /** The public website: the landing page and the policy pages carriers and visitors read without signing in. */
 export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/texting", "/data-deletion"];
+/** The email and password sign-in for app reviewers. Public like /login (under its prefix), and not linked from it. */
+export const REVIEW_LOGIN_PATH = "/login/review";
 /** Finishes a first sign-in (public: it checks the session itself). */
 export const SETUP_PATH = "/auth/welcome";
 /** The connector endpoint and OAuth discovery: the paths that skip the outer basic-auth gate. */
@@ -151,8 +153,8 @@ export function decideAccess(pathname: string, access: Access | null): Decision 
   const isApi = pathname.startsWith("/api/");
   if (PUBLIC_PAGES.includes(pathname)) return { kind: "allow" };
   if (matches(pathname, PUBLIC_PREFIXES)) {
-    // A signed-in, approved user has no business on the login page.
-    if (pathname === "/login" && access?.status === "active") return { kind: "redirect", to: "/dashboard" };
+    // A signed-in, approved user has no business on a login page.
+    if ((pathname === "/login" || pathname === REVIEW_LOGIN_PATH) && access?.status === "active") return { kind: "redirect", to: "/dashboard" };
     return { kind: "allow" };
   }
   if (!access) {
