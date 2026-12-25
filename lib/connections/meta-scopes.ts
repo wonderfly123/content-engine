@@ -2,7 +2,7 @@
  * The Meta permissions the Connect button asks for, shared by the button and the OAuth callback so
  * the two cannot drift.
  *
- * Some extra permissions are each behind their own switch, both off unless set to 1:
+ * Some extra permissions are each behind their own switch, all off unless set to 1:
  *   NEXT_PUBLIC_META_COMMENTS_SCOPE  instagram_manage_comments: reading the comments on a brand's
  *                                    posts and the posts it is tagged in (list_comments, list_tagged_posts).
  *   NEXT_PUBLIC_META_MESSAGES_SCOPE  instagram_manage_messages and pages_manage_metadata: reading the
