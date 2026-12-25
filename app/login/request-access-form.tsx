@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { cleanHandleInput } from "@/lib/auth/instagram-field";
+import { FIELD, LABEL, PRIMARY_BUTTON } from "./form-styles";
 import { TurnstileWidget, type TurnstileHandle } from "./turnstile-widget";
 
 const FAILED = "Couldn't send your request. Please try again.";
@@ -10,9 +11,6 @@ const REQUESTED_KEY = "nekter-access-requested";
 const REMEMBER_MS = 30 * 24 * 3_600_000;
 /** Unset where Turnstile is not configured: the form then has no check. */
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-const LABEL = "block text-sm font-medium text-gray-700";
-const FIELD =
-  "mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 text-base text-gray-900 shadow-sm placeholder:text-gray-400 focus-visible:border-orange-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500 aria-invalid:border-red-500 sm:text-sm";
 
 /** Rewrites the box as it is typed or pasted into, keeping the caret where the person was. */
 function cleanHandle({ target }: ChangeEvent<HTMLInputElement>) {
@@ -159,7 +157,7 @@ export function RequestAccessForm() {
       <button
         type="submit"
         disabled={state === "sending"}
-        className="h-11 w-full rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 text-sm font-semibold text-white shadow-sm transition-all hover:from-amber-600 hover:to-orange-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500 disabled:opacity-60"
+        className={PRIMARY_BUTTON}
       >
         {state === "sending" ? "Sending…" : "Request access"}
       </button>
