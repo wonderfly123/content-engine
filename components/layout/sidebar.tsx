@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { NekterLogo } from "@/components/brand/nekter-logo";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -83,12 +84,11 @@ export function Sidebar() {
         aria-label="Main navigation"
       >
         <div className={cn("flex flex-col gap-2 p-3", collapsed && "items-center p-2")}>
-          <span
-            className={cn("px-1 text-sm font-semibold tracking-tight", collapsed && "px-0 text-xs")}
-            aria-label="Nekter"
-          >
-            {collapsed ? "N" : "Nekter"}
-          </span>
+          <div className={cn("flex items-center gap-2 px-1", collapsed && "px-0")}>
+            <NekterLogo size={24} className="shrink-0" />
+            {/* The mark is already named "Nekter", so the word is not read a second time. */}
+            {!collapsed && <span className="text-sm font-semibold tracking-tight" aria-hidden="true">Nekter</span>}
+          </div>
           <BrandSwitcher collapsed={collapsed} />
         </div>
 
