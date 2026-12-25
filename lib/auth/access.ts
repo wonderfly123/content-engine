@@ -125,7 +125,7 @@ export type Decision =
 export const MCP_PATH = "/api/mcp";
 const PUBLIC_PREFIXES = [MCP_PATH, "/.well-known/", "/login","/auth/", "/api/salesmsg/", "/u/", "/api/u/", "/w/", "/api/w/", "/api/media/optimized", "/api/media/frames", "/api/media/render", "/api/editor/uploads", "/api/editor/callback", "/api/editor/progress", "/api/webhooks/instagram"];
 /** The public website: the landing page and the policy pages carriers and visitors read without signing in. */
-export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/texting"];
+export const PUBLIC_PAGES = ["/", "/privacy", "/terms", "/texting", "/data-deletion"];
 /** Finishes a first sign-in (public: it checks the session itself). */
 export const SETUP_PATH = "/auth/welcome";
 /** The connector endpoint and OAuth discovery: the paths that skip the outer basic-auth gate. */

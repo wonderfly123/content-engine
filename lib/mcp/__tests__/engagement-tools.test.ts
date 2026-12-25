@@ -82,6 +82,14 @@ describe("Meta scopes", () => {
     expect(metaScopes("1")).not.toContain(META_MESSAGES_SCOPE);
     expect(metaScopes(undefined, "1")).toEqual([...META_BASE_SCOPES, META_MESSAGES_SCOPE, "pages_manage_metadata"]);
   });
+
+  it("asks for the ad permissions only when their switch is on", () => {
+    for (const off of [undefined, "0"]) {
+      expect(metaScopes(undefined, undefined, off)).not.toContain("ads_read");
+      expect(metaScopes(undefined, undefined, off)).not.toContain("business_management");
+    }
+    expect(metaScopes(undefined, undefined, "1")).toEqual([...META_BASE_SCOPES, "ads_read", "business_management"]);
+  });
 });
 
 describe("Graph helpers for comments and tags", () => {

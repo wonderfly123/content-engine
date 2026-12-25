@@ -22,7 +22,7 @@ import { db } from "@/lib/db";
 import { channelConnections, events } from "@/lib/db/schema";
 import type { ConnectedAdAccount } from "@/lib/db/types";
 import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
-import { metaScopes } from "@/lib/connections/meta-scopes";
+import { META_ADS_SCOPE, metaScopes } from "@/lib/connections/meta-scopes";
 
 export const runtime = "nodejs";
 
@@ -213,19 +213,20 @@ export const GET = guard(async (req: NextRequest) => {
       }
     }
 
-    // 4b) list ad accounts visible to the granting user (ads_read scope).
+    // 4b) list ad accounts visible to the granting user (ads_read scope). Skipped when the
+    //     ads permissions were not asked for; a refused or failed lookup also means none.
     //     If 0, the brand is organic-only — that's fine.
     //     If 1, auto-select.
     //     If >1 and no ?ad_account_id= override → surface picker.
     const adAccountIdOverride = sp.get("ad_account_id");
-    const adAccountsRes = await graphGet<{ data: MetaAdAccount[] }>(
-      "/me/adaccounts",
-      {
-        access_token: userToken,
-        fields: "id,account_id,name,currency,account_status,business",
-        limit: "200",
-      },
-    ).catch(() => ({ data: [] as MetaAdAccount[] }));
+    const noAdAccounts = { data: [] as MetaAdAccount[] };
+    const adAccountsRes = META_SCOPES.includes(META_ADS_SCOPE)
+      ? await graphGet<{ data: MetaAdAccount[] }>("/me/adaccounts", {
+          access_token: userToken,
+          fields: "id,account_id,name,currency,account_status,business",
+          limit: "200",
+        }).catch(() => noAdAccounts)
+      : noAdAccounts;
     const adAccounts = adAccountsRes.data ?? [];
     const adAccountsForMeta: ConnectedAdAccount[] = adAccounts.map((a) => ({
       id: a.id,

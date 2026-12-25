@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PolicyPage } from "@/components/public/public-shell";
 import { SITE } from "@/lib/site";
 
@@ -49,6 +50,7 @@ export default function PrivacyPage() {
       <p>
         We keep your information while your account is open. You can delete content in the app at any time. To close your
         account and delete its data, email <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>.
+        The steps are on our <Link href="/data-deletion">data deletion</Link> page.
       </p>
 
       <h2>Separation between accounts</h2>
