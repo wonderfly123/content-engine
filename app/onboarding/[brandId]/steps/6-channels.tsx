@@ -1,77 +1,62 @@
-import Link from "next/link";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { channelConnections } from "@/lib/db/schema";
+import { META_CONNECTED_MESSAGE } from "@/lib/connections/meta-messages";
 import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
-import { Button } from "@/components/ui/button";
-import { ChannelConnectCard } from "@/components/onboarding/channel-connect-card";
+import { metaStatusLines } from "@/lib/connections/meta-status";
+import { MetaConnectCard } from "@/components/onboarding/meta-connect-card";
 import type { Brand } from "../page";
 
 interface Step6Props {
   brand: Brand;
   /** Why the last Meta connection did not finish. */
   notice?: string | null;
+  /** The person has just come back from a sign-in that connected both. */
+  justConnected?: boolean;
 }
 
-export async function Step6Channels({ brand, notice }: Step6Props) {
+/** Settings > Social accounts. Onboarding's own Instagram card is in ./extras.tsx. */
+export async function Step6Channels({ brand, notice, justConnected }: Step6Props) {
   const rows = await db
     .select({
       channel: channelConnections.channel,
       status: channelConnections.status,
+      metaJson: channelConnections.metaJson,
     })
     .from(channelConnections)
     .where(eq(channelConnections.brandId, brand.id));
-  const connected = new Set(
-    rows.filter((r) => r.status === "connected").map((r) => r.channel),
+  const lines = metaStatusLines(
+    rows.map((r) => ({
+      channel: r.channel,
+      status: r.status,
+      accountName: typeof r.metaJson.accountName === "string" ? r.metaJson.accountName : null,
+    })),
   );
-
-  const appId = process.env.NEXT_PUBLIC_META_APP_ID;
-  const redirectUri = process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI;
-  const scopes = metaScopesForWorkspace(brand.workspaceId);
+  // The address alone does not earn the line: both connections have to be there.
+  const confirmed = justConnected && lines.every((l) => l.state === "connected");
 
   return (
     <div className="space-y-4">
-      <header>
-        <h2 className="text-xl font-semibold">Social accounts</h2>
-        <p className="text-sm text-muted-foreground">
-          We use one Meta connection for Instagram and Facebook. Skip for now if
-          you&apos;d rather connect from Settings later.
-        </p>
-      </header>
+      <h2 className="text-xl font-semibold">Social accounts</h2>
 
       {notice && (
         <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
           {notice}
         </p>
       )}
+      {confirmed && (
+        <p className="text-sm text-green-700" role="status">
+          {META_CONNECTED_MESSAGE}
+        </p>
+      )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ChannelConnectCard
-          channel="instagram"
-          brandId={brand.id}
-          connected={connected.has("instagram")}
-          appId={appId}
-          redirectUri={redirectUri}
-          scopes={scopes}
-        />
-        <ChannelConnectCard
-          channel="facebook"
-          brandId={brand.id}
-          connected={connected.has("facebook")}
-          appId={appId}
-          redirectUri={redirectUri}
-          scopes={scopes}
-        />
-      </div>
-
-      <div className="flex justify-end gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link href={`/onboarding/${brand.id}?step=7`}>Skip</Link>
-        </Button>
-        <Button asChild>
-          <Link href={`/onboarding/${brand.id}?step=7`}>Continue</Link>
-        </Button>
-      </div>
+      <MetaConnectCard
+        brandId={brand.id}
+        lines={lines}
+        appId={process.env.NEXT_PUBLIC_META_APP_ID}
+        redirectUri={process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI}
+        scopes={metaScopesForWorkspace(brand.workspaceId)}
+      />
     </div>
   );
 }

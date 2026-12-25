@@ -19,8 +19,11 @@ export function metaConnectMessage(code: unknown): string | null {
   return typeof code === "string" && Object.hasOwn(META_CONNECT_MESSAGES, code) ? META_CONNECT_MESSAGES[code as MetaConnectError] : null;
 }
 
-/** Settings > Social accounts for a brand, with the reason when there is one. */
-export function socialAccountsPath(brandId?: string, error?: MetaConnectError): string {
-  const query = new URLSearchParams({ ...(brandId ? { brandId } : {}), tab: "social-accounts", ...(error ? { metaError: error } : {}) });
+export const META_CONNECTED_MESSAGE = "Instagram and Facebook are connected.";
+
+/** Settings > Social accounts for a brand, with how the sign-in ended when it has just done so. */
+export function socialAccountsPath(brandId?: string, outcome?: MetaConnectError | "connected"): string {
+  const result: Record<string, string> = outcome === "connected" ? { connected: "1" } : outcome ? { metaError: outcome } : {};
+  const query = new URLSearchParams({ ...(brandId ? { brandId } : {}), tab: "social-accounts", ...result });
   return `/settings?${query}`;
 }

@@ -1,12 +1,11 @@
 "use client";
 
-import { Check, ExternalLink, Facebook, Instagram } from "lucide-react";
+import { Check, ExternalLink, Instagram } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { startMetaSignIn } from "@/lib/connections/meta-connect";
 
 interface ChannelConnectCardProps {
-  channel: "instagram" | "facebook";
   brandId: string;
   connected: boolean;
   /** Public Meta App ID, exposed via NEXT_PUBLIC_META_APP_ID env. */
@@ -17,17 +16,14 @@ interface ChannelConnectCardProps {
   scopes: string[];
 }
 
+/** The Instagram card on onboarding step 6. Settings has one card for both channels (meta-connect-card.tsx). */
 export function ChannelConnectCard({
-  channel,
   brandId,
   connected,
   appId,
   redirectUri,
   scopes,
 }: ChannelConnectCardProps) {
-  const Icon = channel === "instagram" ? Instagram : Facebook;
-  const label = channel === "instagram" ? "Instagram" : "Facebook";
-
   const canConnect = Boolean(appId && redirectUri);
 
   const connect = () => {
@@ -38,8 +34,8 @@ export function ChannelConnectCard({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
         <CardTitle className="flex items-center gap-2 text-base">
-          <Icon className="h-5 w-5" aria-hidden="true" />
-          {label}
+          <Instagram className="h-5 w-5" aria-hidden="true" />
+          Instagram
         </CardTitle>
         {connected && (
           <span className="flex items-center gap-1 text-xs font-medium text-green-600">
@@ -50,9 +46,7 @@ export function ChannelConnectCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-muted-foreground">
-          {channel === "instagram"
-            ? "Connect an Instagram Business or Creator account linked to a Facebook Page."
-            : "Connect a Facebook Page you manage."}
+          Connect an Instagram Business or Creator account linked to a Facebook Page.
         </p>
         {canConnect ? (
           <Button variant={connected ? "outline" : "default"} size="sm" onClick={connect}>
