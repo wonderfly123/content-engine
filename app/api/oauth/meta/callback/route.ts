@@ -12,12 +12,14 @@
  *
  * `state` is `brandId|nonce` or `brandId|nonce|pageId` (lib/connections/meta-connect.ts). Tokens are
  * stored via the `encryptedText` column transformer and never leave the server. A failure sends the
- * person to Settings with a reason (lib/connections/meta-messages.ts).
+ * person to Settings with a reason (lib/connections/meta-messages.ts). Success returns a brand still
+ * in onboarding to step 6 and any other brand to Settings, going by the brand's status in the database.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { events } from "@/lib/db/schema";
+import { brands, events } from "@/lib/db/schema";
 import type { ConnectedAdAccount } from "@/lib/db/types";
 import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
 import { META_NONCE_COOKIE, parseMetaState } from "@/lib/connections/meta-connect";
@@ -226,7 +228,7 @@ export const GET = guard(async (req: NextRequest) => {
     });
 
     const done = igBusinessId
-      ? NextResponse.redirect(new URL(`/onboarding/${brandId}?step=6&connected=1`, req.nextUrl.origin))
+      ? NextResponse.redirect(new URL(await connectedPath(brandId), req.nextUrl.origin))
       : backToSettings("no_instagram", brandId);
     done.cookies.delete({ name: META_CHOICES_COOKIE, path: "/connect/meta" });
     return done;
@@ -242,6 +244,12 @@ export const GET = guard(async (req: NextRequest) => {
     return backToSettings("failed", brandId);
   }
 });
+
+/** Where a successful connection returns to: onboarding for a draft brand, otherwise Settings. */
+async function connectedPath(brandId: string): Promise<string> {
+  const [brand] = await db.select({ status: brands.status }).from(brands).where(eq(brands.id, brandId));
+  return brand?.status === "draft" ? `/onboarding/${brandId}?step=6&connected=1` : socialAccountsPath(brandId, "connected");
+}
 
 /** Several Pages: hand their names and ids (no tokens) to the chooser. */
 function toChooser(req: NextRequest, brandId: string, pages: MetaPage[]): NextResponse {

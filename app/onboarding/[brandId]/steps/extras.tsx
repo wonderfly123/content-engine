@@ -30,7 +30,7 @@ export function Extras({ brandId, instagramConnected, epidemicConnected, justCon
       </header>
       {justConnected && instagramConnected && <p className="text-sm text-green-700">Instagram is connected.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <ChannelConnectCard channel="instagram" brandId={brandId} connected={instagramConnected} appId={appId} redirectUri={redirectUri} scopes={scopes} />
+        <ChannelConnectCard brandId={brandId} connected={instagramConnected} appId={appId} redirectUri={redirectUri} scopes={scopes} />
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

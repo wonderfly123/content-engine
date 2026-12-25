@@ -6,7 +6,7 @@ const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
   process.env.TOKEN_ENCRYPTION_KEY ??= "0000000000000000000000000000000000000000000000000000000000000000";
   type Row = { channel?: string; externalAccountId?: string; metaJson?: Record<string, unknown> };
-  return { saved: [] as Row[], existing: [] as Array<Record<string, unknown>> };
+  return { saved: [] as Row[], existing: [] as Array<Record<string, unknown>>, brandStatus: "draft" };
 });
 
 vi.mock("@/lib/auth/workspace", () => ({
@@ -16,7 +16,7 @@ vi.mock("@/lib/auth/workspace", () => ({
 
 vi.mock("@/lib/db", () => ({
   db: {
-    select: () => ({ from: () => ({ where: async () => state.existing }) }),
+    select: (columns: object) => ({ from: () => ({ where: async () => ("status" in columns ? [{ status: state.brandStatus }] : state.existing) }) }),
     insert: () => ({ values: async (row: object) => void state.saved.push(row) }),
     update: () => ({ set: (row: object) => ({ where: async () => void state.saved.push(row) }) }),
   },
@@ -55,6 +55,7 @@ async function connect(pages: object[], opts: { pageId?: string; adAccounts?: ob
 beforeEach(() => {
   state.saved = [];
   state.existing = [];
+  state.brandStatus = "draft";
   vi.stubEnv("META_APP_ID", "app");
   vi.stubEnv("META_APP_SECRET", "secret");
   vi.stubEnv("NEXT_PUBLIC_META_ADS_SCOPE", "1");
@@ -96,6 +97,17 @@ describe("Meta sign-in return Pages", () => {
     const out = await connect([page("1")]);
     expect(out.location.pathname).toBe(`/onboarding/${BRAND}`);
     expect(out.connections.map((c) => c.externalAccountId)).toEqual(["1", "ig1"]);
+  });
+
+  it("returns a brand still in onboarding to step 6", async () => {
+    const { location } = await connect([page("1")]);
+    expect(location.pathname + location.search).toBe(`/onboarding/${BRAND}?step=6&connected=1`);
+  });
+
+  it("returns an active brand to Settings > Social accounts", async () => {
+    state.brandStatus = "active";
+    const { location } = await connect([page("1")]);
+    expect(location.pathname + location.search).toBe(`/settings?brandId=${BRAND}&tab=social-accounts&connected=1`);
   });
 
   it("sends several Pages to the chooser, with no token in the address or the cookie", async () => {
