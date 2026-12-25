@@ -7,9 +7,9 @@ import { supabaseEnv } from "@/lib/supabase/env";
 
 export const config = {
   // Run on everything except cron routes (they auth via CRON_SECRET header),
-  // static assets, and Next internals.
+  // static assets, the landing page's demo video, and Next internals.
   matcher: [
-    "/((?!api/cron|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)).*)",
+    "/((?!api/cron|_next/static|_next/image|favicon.ico|brand/nekter-demo\\.mp4$|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)).*)",
   ],
 };
 

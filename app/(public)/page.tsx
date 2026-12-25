@@ -41,16 +41,8 @@ const FAQS = [
   { q: "Can I text it?", a: "Yes, if you turn texting on in Settings. Text “new reel” or “new story” to start, reply with changes, and reply “yes” to approve. Message frequency varies and message and data rates may apply; reply STOP to cancel or HELP for help." },
 ];
 
-/** The hero visual: a text thread beside a reel preview, inside a browser frame. */
-function ProductPreview() {
-  const thread = [
-    { me: true, text: "new reel" },
-    { me: false, text: "On it. Upload the clips here: app.nekter.io/chats/…" },
-    { me: true, text: "make it shorter and open on the pour" },
-    { me: false, text: "Done. New 15s cut is ready to review." },
-    { me: true, text: "yes" },
-    { me: false, text: "Scheduled for Friday at 9:00 AM." },
-  ];
+/** The hero visual: the product demo video inside a browser frame. */
+function DemoVideo() {
   return (
     <div className="relative mt-16">
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl shadow-gray-200/50">
@@ -62,28 +54,16 @@ function ProductPreview() {
           </div>
           <span className="flex-1 text-center text-xs text-gray-400">{SITE.appHost}</span>
         </div>
-        <div className="grid gap-6 p-6 md:grid-cols-[1fr_auto] md:p-10">
-          <div className="flex flex-col gap-3" aria-label="Example conversation">
-            {thread.map((m, i) => (
-              <div key={i} className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${m.me ? "self-end bg-gradient-to-r from-amber-500 to-orange-500 text-white" : "self-start bg-gray-100 text-gray-800"}`}>
-                {m.text}
-              </div>
-            ))}
-          </div>
-          <div className="mx-auto w-44 md:w-52" aria-label="Example reel preview">
-            <div className="relative aspect-[9/16] overflow-hidden rounded-2xl bg-gradient-to-br from-amber-200 via-orange-300 to-rose-400 shadow-lg">
-              <div className="absolute inset-x-3 top-5 rounded-lg bg-black/55 px-3 py-2 text-center text-xs font-semibold text-white">Day 1 vs day 30</div>
-              <div className="absolute inset-x-3 bottom-4 space-y-1.5">
-                <div className="flex gap-1">
-                  {[30, 18, 24, 12, 16].map((w, i) => (
-                    <span key={i} className="h-6 rounded bg-white/70" style={{ width: `${w}%` }} />
-                  ))}
-                </div>
-                <div className="text-center text-[10px] font-medium text-white/90">15s · ready to review</div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <video
+          className="block w-full aspect-video bg-gray-900"
+          controls
+          playsInline
+          preload="none"
+          poster="/brand/nekter-demo-poster.jpg"
+          aria-label="Nekter product demo"
+        >
+          <source src="/brand/nekter-demo.mp4" type="video/mp4" />
+        </video>
       </div>
       <p className="mx-auto mt-6 max-w-2xl text-center text-sm text-gray-500">
         {SITE.productName} is an AI video editor that turns raw phone footage into vertical reels and stories, keeps every request
@@ -129,7 +109,7 @@ export default async function LandingPage() {
               </a>
             </div>
           </div>
-          <ProductPreview />
+          <DemoVideo />
         </div>
       </section>
 
