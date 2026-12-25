@@ -2,8 +2,9 @@
  * The Meta permissions the Connect button asks for, shared by the button and the OAuth callback so
  * the two cannot drift.
  *
- * Everyone is asked for META_BASE_SCOPES. Some extra permissions are each behind their own switch, all
- * off unless set to 1:
+ * Everyone is asked for META_BASE_SCOPES. It holds nothing for publishing to a Facebook Page or for Page
+ * insights: Nekter does neither, and Meta App Review rejects a permission it cannot see used.
+ * Some extra permissions are each behind their own switch, all off unless set to 1:
  *   NEXT_PUBLIC_META_COMMENTS_SCOPE  instagram_manage_comments: reading the comments on a brand's
  *                                    posts and the posts it is tagged in (list_comments, list_tagged_posts).
  *   NEXT_PUBLIC_META_MESSAGES_SCOPE  instagram_manage_messages and pages_manage_metadata: reading the
@@ -23,8 +24,6 @@ export const META_BASE_SCOPES = [
   "instagram_basic",
   "instagram_content_publish",
   "instagram_manage_insights",
-  "pages_manage_posts",
-  "read_insights",
 ] as const;
 
 export const META_COMMENTS_SCOPE = "instagram_manage_comments";
@@ -50,7 +49,7 @@ const envSwitches = (): MetaScopeSwitches => ({
 
 /**
  * The permissions to ask for. `listed` says whether the organization is one that may be asked for the
- * optional groups (lib/connections/meta-scopes-workspace.ts); any other gets the base seven only.
+ * optional groups (lib/connections/meta-scopes-workspace.ts); any other gets the base five only.
  */
 export function metaScopes(listed: boolean, switches: MetaScopeSwitches = envSwitches()): string[] {
   const on = (value: string | undefined) => listed && value === "1";
