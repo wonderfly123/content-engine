@@ -67,7 +67,7 @@ export function StartVideo({ brandId }: { brandId: string }) {
 
   return (
     <>
-      <Card className="overflow-hidden border-orange-200/70 bg-gradient-to-br from-amber-50 to-orange-50 dark:border-orange-900/50 dark:from-amber-950/30 dark:to-orange-950/20">
+      <Card className="overflow-hidden border-orange-200/70 bg-gradient-to-br from-amber-50 to-orange-50 dark:border-orange-900/50 dark:from-amber-950/30 dark:to-orange-950/20 branded:border-primary/30 branded:from-brand-tint branded:to-brand-tint">
         <CardContent className="space-y-5 p-6">
           <div>
             <h3 className="text-xl font-semibold tracking-tight">Make a video</h3>
@@ -81,9 +81,9 @@ export function StartVideo({ brandId }: { brandId: string }) {
                 type="button"
                 onClick={() => void start(kind)}
                 disabled={busy !== null}
-                className="group flex items-start gap-4 rounded-xl border bg-background p-4 text-left shadow-sm transition-all hover:border-orange-300 hover:shadow-md disabled:opacity-60"
+                className="group flex items-start gap-4 rounded-xl border bg-background p-4 text-left shadow-sm transition-all hover:border-orange-300 branded:hover:border-primary/50 hover:shadow-md disabled:opacity-60"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 text-white">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 text-white branded:from-primary branded:to-primary branded:text-primary-foreground">
                   <Icon className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">

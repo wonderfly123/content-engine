@@ -61,7 +61,7 @@ export function PlanGrid({
           max={daysBetween(first, last)}
           value={Math.min(Math.max(daysBetween(first, asOf), 0), daysBetween(first, last))}
           onChange={(e) => onAsOf(addDays(first, Number(e.target.value)))}
-          className="w-full cursor-pointer accent-orange-500"
+          className="w-full cursor-pointer accent-orange-500 branded:accent-primary"
           aria-label="Move through the plan's days"
         />
       )}

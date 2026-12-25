@@ -82,7 +82,7 @@ export function ScheduleAll({ cuts }: { cuts: Planned<ReelCutView>[] }) {
           {run && (
             <div className="flex flex-col gap-2" aria-live="polite">
               <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.done}>
-                <div className="h-full bg-orange-500 transition-[width] motion-reduce:transition-none" style={{ width: `${run.total ? (run.done / run.total) * 100 : 100}%` }} />
+                <div className="h-full bg-orange-500 branded:bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${run.total ? (run.done / run.total) * 100 : 100}%` }} />
               </div>
               <p className="text-sm">{run.running ? `Scheduling ${run.done + 1} of ${run.total}…` : `Done: ${run.ok} scheduled${run.failed.length ? `, ${run.failed.length} failed` : ""}.`}</p>
               {run.failed.length > 0 && (

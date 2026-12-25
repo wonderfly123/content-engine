@@ -26,7 +26,7 @@ function Choice({ label, values, value, onChange }: { label: string; values: num
       <span className="text-xs font-medium text-muted-foreground" id={id}>{label}</span>
       <div role="group" aria-labelledby={id} className="flex gap-1.5">
         {values.map((n) => (
-          <Button key={n} type="button" variant={n === value ? "default" : "outline"} aria-pressed={n === value} className={cn("min-h-10 min-w-12 cursor-pointer", n === value && "bg-orange-500 text-white hover:bg-orange-600")} onClick={() => onChange(n)}>
+          <Button key={n} type="button" variant={n === value ? "default" : "outline"} aria-pressed={n === value} className={cn("min-h-10 min-w-12 cursor-pointer", n === value && "bg-orange-500 text-white hover:bg-orange-600 branded:bg-primary branded:text-primary-foreground branded:hover:bg-primary/90")} onClick={() => onChange(n)}>
             {n}
           </Button>
         ))}
@@ -127,7 +127,7 @@ export function PlanThese({ cuts, planned, open, onOpenChange, onDone }: { cuts:
         {run && (
           <div className="flex flex-col gap-2" aria-live="polite">
             <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.done}>
-              <div className="h-full bg-orange-500 transition-[width] motion-reduce:transition-none" style={{ width: `${run.total ? (run.done / run.total) * 100 : 100}%` }} />
+              <div className="h-full bg-orange-500 branded:bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${run.total ? (run.done / run.total) * 100 : 100}%` }} />
             </div>
             <p className="text-sm">{run.running ? `Planning ${run.done + 1} of ${run.total}…` : `Done: ${run.ok} planned${run.failed.length ? `, ${run.failed.length} failed` : ""}.`}</p>
             {run.failed.length > 0 && (

@@ -59,7 +59,7 @@ export function PlanTray({ cuts, planned, canEdit, onOpen, onAdd, onRemove }: { 
       <section
         aria-label="Not planned yet"
         {...dropProps}
-        className={cn("flex h-10 items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground transition-colors motion-reduce:transition-none", draggedPlanned && "border-orange-500 text-orange-700 dark:text-orange-300", over && "bg-orange-100/70 dark:bg-orange-900/40")}
+        className={cn("flex h-10 items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground transition-colors motion-reduce:transition-none", draggedPlanned && "border-orange-500 text-orange-700 dark:text-orange-300 branded:border-primary branded:text-brand-ink", over && "bg-orange-100/70 dark:bg-orange-900/40 branded:bg-brand-tint")}
       >
         {draggedPlanned ? dropLabel : "Nothing waiting. Drag a planned post here to take it off the plan."}
       </section>
@@ -68,18 +68,18 @@ export function PlanTray({ cuts, planned, canEdit, onOpen, onAdd, onRemove }: { 
 
   return (
     <section
-      className={cn("flex flex-col gap-1 rounded-lg transition-colors motion-reduce:transition-none", draggedPlanned && "outline-dashed outline-2 outline-offset-4 outline-orange-500 bg-orange-50/60 dark:bg-orange-950/30", over && "bg-orange-100/70 dark:bg-orange-900/40")}
+      className={cn("flex flex-col gap-1 rounded-lg transition-colors motion-reduce:transition-none", draggedPlanned && "outline-dashed outline-2 outline-offset-4 outline-orange-500 bg-orange-50/60 dark:bg-orange-950/30 branded:outline-primary branded:bg-brand-tint/60", over && "bg-orange-100/70 dark:bg-orange-900/40 branded:bg-brand-tint")}
       aria-label="Not planned yet"
       {...dropProps}
     >
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium">Not planned yet <span className="font-normal text-muted-foreground">({cuts.length})</span></h2>
-        {draggedPlanned && <span className="text-xs font-medium text-orange-700 dark:text-orange-300">{dropLabel}</span>}
+        {draggedPlanned && <span className="text-xs font-medium text-orange-700 dark:text-orange-300 branded:text-brand-ink">{dropLabel}</span>}
         {canEdit && !draggedPlanned && (
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => setPicked(new Set(cuts.map((c) => c.ref)))}>Select all</Button>
             <Button size="sm" variant="outline" className="cursor-pointer" onClick={() => setPicked(new Set())} disabled={chosen.length === 0}>Clear</Button>
-            <Button size="sm" className="cursor-pointer bg-orange-500 text-white hover:bg-orange-600" onClick={() => setDialog(true)}>
+            <Button size="sm" className="cursor-pointer bg-orange-500 text-white hover:bg-orange-600 branded:bg-primary branded:text-primary-foreground branded:hover:bg-primary/90" onClick={() => setDialog(true)}>
               {chosen.length === 0 ? `Plan all ${cuts.length}` : `Plan ${chosen.length} selected`}
             </Button>
           </div>
@@ -105,7 +105,7 @@ export function PlanTray({ cuts, planned, canEdit, onOpen, onAdd, onRemove }: { 
                     type="button"
                     onClick={() => onOpen(c.ref)}
                     aria-label={`Open ${c.title}`}
-                    className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                    className="flex w-full cursor-pointer flex-col gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 branded:focus-visible:ring-primary"
                   >
                     <span className="block aspect-[3/4] w-full overflow-hidden rounded-md"><LazyCover cut={c} /></span>
                     <span className="block w-full truncate px-0.5 text-xs leading-tight">{c.title}</span>
@@ -116,7 +116,7 @@ export function PlanTray({ cuts, planned, canEdit, onOpen, onAdd, onRemove }: { 
                       aria-pressed={on}
                       aria-label={`Select ${c.title}`}
                       onClick={() => toggle(c.ref)}
-                      className={cn("absolute left-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-2 border-white shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400", on ? "bg-orange-500 text-white" : "bg-black/40")}
+                      className={cn("absolute left-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-2 border-white shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 branded:focus-visible:ring-primary", on ? "bg-orange-500 text-white branded:bg-primary branded:text-primary-foreground" : "bg-black/40")}
                     >
                       {on && <Check className="h-4 w-4" aria-hidden="true" />}
                     </button>

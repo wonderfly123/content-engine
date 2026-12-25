@@ -11,6 +11,11 @@ describe("resolveSettingsTab", () => {
     expect(resolveSettingsTab("team", full)).toBe("team");
   });
 
+  it("opens Chats only while it has something to show", () => {
+    expect(resolveSettingsTab("chats", { ...full, chats: true })).toBe("chats");
+    expect(resolveSettingsTab("chats", full)).toBe("persona");
+  });
+
   it("sends the old Integrations links to Social accounts when a brand is active", () => {
     for (const old of ["integrations", "app", "connections", "channels"]) {
       expect(resolveSettingsTab(old, full)).toBe("social-accounts");

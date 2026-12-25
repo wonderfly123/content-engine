@@ -69,7 +69,7 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
     if (!data) return;
     const activeOnly = data.brands
       .filter((b) => b.status === "active")
-      .map((b) => ({ id: b.id, name: b.name, slug: b.slug, chatsEnabled: b.chatsEnabled !== false, appColors: b.appColors ?? null, role: b.role }));
+      .map((b) => ({ id: b.id, name: b.name, slug: b.slug, chatsEnabled: b.chatsEnabled === true, appColors: b.appColors ?? null, role: b.role }));
     const next = activeOnly;
     setBrands(next, data.role);
     // A saved brand (ce.brand) the caller can no longer see is dropped for one they can.

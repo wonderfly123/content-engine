@@ -86,7 +86,7 @@ const money = (usd: number) => (usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
 /** The N avatar, matching the editor's chat bubbles. */
 export function EditorAvatar() {
   return (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-bold text-white" aria-hidden="true">
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-xs font-bold text-white branded:from-primary branded:to-primary branded:text-primary-foreground" aria-hidden="true">
       N
     </span>
   );

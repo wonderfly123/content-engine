@@ -85,7 +85,7 @@ describe("ensureBrandTracks", () => {
 
   it("does nothing for a brand of another workspace, or while the platform library is empty", async () => {
     await ensureBrandTracks(b.brandId, a.workspaceId);
-    expect(await settings(b.brandId)).toEqual({});
+    expect(await settings(b.brandId)).toEqual({ chatsEnabled: true }); // as seeded: nothing added
     await db.delete(schema.musicTracks).where(eq(schema.musicTracks.workspaceId, a.workspaceId));
     await db.delete(schema.musicTracks).where(sql`${schema.musicTracks.workspaceId} is null`);
     const fresh = await newBrand(a.workspaceId, "fresh");

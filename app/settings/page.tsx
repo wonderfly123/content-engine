@@ -25,7 +25,6 @@ import { AppColorsCard } from "./app-colors/app-colors-card";
 import { SettingsBrandContent, SettingsBrandSync } from "./brand-sync";
 import { EditorStyle } from "./editor-style/editor-style";
 import { MusicLibrary } from "./music/music-library";
-import { ChatsSettings } from "./chats/chats-settings";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
@@ -96,7 +95,10 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     ? ((await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, organizationId)).limit(1).catch(() => []))[0]?.name ?? null)
     : null;
 
-  const defaultTab = resolveSettingsTab(sp.tab, { hasBrand: Boolean(activeBrand), brandAdmin, organizationAdmin: homeOwner });
+  // Chats holds the texting card, so it is there only while Nekter Support has Chats on for the brand.
+  const textingPhone = activeBrand && chatsEnabled(activeBrand.settingsJson) ? phone : null;
+
+  const defaultTab = resolveSettingsTab(sp.tab, { hasBrand: Boolean(activeBrand), brandAdmin, organizationAdmin: homeOwner, chats: Boolean(textingPhone) });
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -149,7 +151,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <TabsTrigger className={triggerClass} value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
               {brandAdmin && <TabsTrigger className={triggerClass} value="music">Music</TabsTrigger>}
               {brandAdmin && <TabsTrigger className={triggerClass} value="storage">Storage</TabsTrigger>}
-              <TabsTrigger className={triggerClass} value="chats" disabled={!activeBrand}>Chats</TabsTrigger>
+              {textingPhone && <TabsTrigger className={triggerClass} value="chats">Chats</TabsTrigger>}
               <TabsTrigger className={triggerClass} value="social-accounts" disabled={!activeBrand}>Social accounts</TabsTrigger>
             </TabsList>
           </div>
@@ -183,18 +185,17 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               {brandAdmin ? <StorageSettings key={activeBrand.id} brandId={activeBrand.id} /> : brandAdminOnly}
             </TabsContent>
 
-            <TabsContent value="chats" className="space-y-4 pt-4">
-              {phone && chatsEnabled(activeBrand.settingsJson) && (
+            {textingPhone && (
+              <TabsContent value="chats" className="space-y-4 pt-4">
                 <PhoneCard
                   brandId={activeBrand.id}
                   brandName={activeBrand.name}
-                  status={phone.status}
-                  textingEnabled={phone.textingEnabled}
-                  onForBrand={phone.onForBrand}
+                  status={textingPhone.status}
+                  textingEnabled={textingPhone.textingEnabled}
+                  onForBrand={textingPhone.onForBrand}
                 />
-              )}
-              <ChatsSettings key={activeBrand.id} brandId={activeBrand.id} />
-            </TabsContent>
+              </TabsContent>
+            )}
 
             <TabsContent value="social-accounts" className="space-y-4 pt-4">
               {brandAdmin ? <Step6Channels brand={activeBrand} /> : brandAdminOnly}

@@ -29,7 +29,7 @@ export function PlanGhost({ cut, time }: { cut: Parameters<typeof CutCover>[0]["
     return () => a.cancel();
   }, []);
   return (
-    <div ref={el} className="pointer-events-none relative aspect-[3/4] w-full overflow-hidden rounded-md bg-muted opacity-60 outline-dashed outline-2 -outline-offset-2 outline-orange-500" aria-hidden="true">
+    <div ref={el} className="pointer-events-none relative aspect-[3/4] w-full overflow-hidden rounded-md bg-muted opacity-60 outline-dashed outline-2 -outline-offset-2 outline-orange-500 branded:outline-primary" aria-hidden="true">
       {snap && "canvas" in snap ? (
         <canvas ref={canvas} className="block h-full w-full object-cover" />
       ) : snap ? (
