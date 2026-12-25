@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { FilterBar } from "@/components/analytics/filter-bar";
 import { toplineTiles, type ToplineMetrics } from "@/components/analytics/topline-cards";
 import { trendTiles } from "@/components/analytics/trend-charts";
-import { calloutTiles } from "@/components/analytics/callout-cards";
 import { TileGrid, type AnalyticsTile } from "@/components/analytics/tile-grid";
 import { useTileLayout } from "@/components/analytics/use-tile-layout";
 import { Button } from "@/components/ui/button";
@@ -50,10 +49,6 @@ export default function AnalyticsPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [editingLayout]);
-
-  // Brand callouts — could come from /api/brands/[id]; for now read empty.
-  const [whatWorks] = useState<string[] | undefined>(undefined);
-  const [whatToAvoid] = useState<string[] | undefined>(undefined);
 
   useEffect(() => {
     if (!brand) return;
@@ -122,7 +117,6 @@ export default function AnalyticsPage() {
           newFollowers: trends.newFollowers as never,
         })
       : (["chart-views", "chart-engagement", "chart-new-followers"] as const).map((id) => ({ id, node: placeholder }))),
-    ...calloutTiles(whatWorks, whatToAvoid),
     { id: "posts", node: <PostTable rows={posts} loading={loading} /> },
   ];
 

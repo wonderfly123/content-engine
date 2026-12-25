@@ -11,8 +11,6 @@ export const TILE_IDS = [
   "chart-views",
   "chart-engagement",
   "chart-new-followers",
-  "insight-working",
-  "insight-avoid",
   "posts",
 ] as const;
 
@@ -46,8 +44,6 @@ export const TILE_MIN: Record<TileId, { w: number; h: number }> = {
   "chart-views": { w: 3, h: 6 },
   "chart-engagement": { w: 3, h: 6 },
   "chart-new-followers": { w: 3, h: 6 },
-  "insight-working": { w: 3, h: 4 },
-  "insight-avoid": { w: 3, h: 4 },
   posts: { w: 6, h: 5 },
 };
 
@@ -62,12 +58,10 @@ export const TILE_LABEL: Record<TileId, string> = {
   "chart-views": "Views by post",
   "chart-engagement": "Engagement rate",
   "chart-new-followers": "New followers per day",
-  "insight-working": "What's working",
-  "insight-avoid": "Patterns to avoid",
   posts: "Posts",
 };
 
-/** Today's page: six stat tiles across, three charts, two insight cards, then the Posts table full width. */
+/** Today's page: six stat tiles across, three charts, then the Posts table full width. */
 export const DEFAULT_LAYOUT: readonly TileRect[] = [
   { id: "followers", x: 0, y: 0, w: 2, h: 3 },
   { id: "net-new-followers", x: 2, y: 0, w: 2, h: 3 },
@@ -78,9 +72,7 @@ export const DEFAULT_LAYOUT: readonly TileRect[] = [
   { id: "chart-views", x: 0, y: 3, w: 4, h: 7 },
   { id: "chart-engagement", x: 4, y: 3, w: 4, h: 7 },
   { id: "chart-new-followers", x: 8, y: 3, w: 4, h: 7 },
-  { id: "insight-working", x: 0, y: 10, w: 6, h: 5 },
-  { id: "insight-avoid", x: 6, y: 10, w: 6, h: 5 },
-  { id: "posts", x: 0, y: 15, w: 12, h: 14 },
+  { id: "posts", x: 0, y: 10, w: 12, h: 14 },
 ];
 
 const tileIdSchema = z.enum(TILE_IDS);

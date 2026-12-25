@@ -23,11 +23,11 @@ describe("default layout", () => {
     }
   });
 
-  it("reads top to bottom as stats, charts, insights, posts", () => {
+  it("reads top to bottom as stats, charts, posts", () => {
     const order = stackOrder([...DEFAULT_LAYOUT]);
     expect(order.slice(0, 6)).toEqual(TILE_IDS.slice(0, 6));
     expect(order.slice(6, 9)).toEqual(["chart-views", "chart-engagement", "chart-new-followers"]);
-    expect(order.slice(9)).toEqual(["insight-working", "insight-avoid", "posts"]);
+    expect(order.slice(9)).toEqual(["posts"]);
   });
 });
 
