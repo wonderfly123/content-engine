@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { channelConnections } from "@/lib/db/schema";
+import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
 import { Button } from "@/components/ui/button";
 import { ChannelConnectCard } from "@/components/onboarding/channel-connect-card";
 import type { Brand } from "../page";
@@ -24,6 +25,7 @@ export async function Step6Channels({ brand }: Step6Props) {
 
   const appId = process.env.NEXT_PUBLIC_META_APP_ID;
   const redirectUri = process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI;
+  const scopes = metaScopesForWorkspace(brand.workspaceId);
 
   return (
     <div className="space-y-4">
@@ -42,6 +44,7 @@ export async function Step6Channels({ brand }: Step6Props) {
           connected={connected.has("instagram")}
           appId={appId}
           redirectUri={redirectUri}
+          scopes={scopes}
         />
         <ChannelConnectCard
           channel="facebook"
@@ -49,6 +52,7 @@ export async function Step6Channels({ brand }: Step6Props) {
           connected={connected.has("facebook")}
           appId={appId}
           redirectUri={redirectUri}
+          scopes={scopes}
         />
       </div>
 

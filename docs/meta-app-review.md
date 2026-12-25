@@ -11,7 +11,7 @@ recording per permission, and check the icon, privacy policy, terms and data del
 ## Ask only for what the recording can show
 
 The Meta app lists 20 permissions. Nekter's Connect button asks for the seven below, plus up to five
-more behind switches in `lib/connections/meta-scopes.ts`. On the App Review page, press "remove" on
+more behind switches in `lib/connections/meta-scopes.ts`, for chosen organizations only. On the App Review page, press "remove" on
 everything that is not in the first table; that removes it from this request only, not from the app.
 
 ### First submission
@@ -37,10 +37,12 @@ everything that is not in the first table; that removes it from this request onl
 
 ## Open questions before pressing Submit
 
-1. The three switches are on in production today, so Connect asks every person for all twelve
-   permissions. Someone outside the Meta app's roles can only be granted the approved ones. Before the
-   first outside brand connects, either turn the switches off or make them apply only to chosen
-   organizations. Turning one off means a brand that reconnects loses that permission.
+1. Answered. The three switches now apply only to the organizations listed in
+   `META_EXTRA_SCOPE_WORKSPACE_IDS` (comma-separated organization ids, server only). Every other
+   organization is asked for the seven permissions in the first table, and an empty or unset list means
+   every organization is. Before this is deployed, set the variable in production to the owner's
+   organization id so it keeps all twelve. A listed brand keeps them on reconnect; a brand of an
+   unlisted organization that reconnects is recorded with the seven.
 2. Without `business_management`, Pages owned through a Meta business portfolio may not be listed and
    the connection would fail with "No Facebook Pages found on this account". Test a connection with the
    ads switch off before relying on it.

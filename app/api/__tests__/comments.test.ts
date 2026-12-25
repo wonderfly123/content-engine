@@ -9,7 +9,7 @@ vi.mock("@/lib/db", () => {
 });
 vi.mock("@/lib/auth/workspace", () => ({
   guard: (handler: unknown) => handler,
-  requireOwned: async () => ({ brandId: "b1" }),
+  requireOwned: async () => ({ brandId: "b1", workspaceId: "w1" }),
 }));
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/analytics/instagram-engagement", async () => ({
@@ -20,7 +20,7 @@ vi.mock("@/lib/analytics/instagram-engagement", async () => ({
 import { NextRequest } from "next/server";
 import { InstagramReadError, listInstagramComments } from "@/lib/analytics/instagram-engagement";
 import { clearCommentsCache, COMMENTS_CACHE_MS } from "@/lib/analytics/post-comments";
-import { NEEDS_PERMISSION } from "@/lib/mcp/tools/engagement";
+import { COMMENTS_NOT_AVAILABLE, NEEDS_PERMISSION } from "@/lib/mcp/tools/engagement";
 import { GET } from "../comments/[postId]/route";
 
 const graph = vi.mocked(listInstagramComments);
@@ -35,6 +35,9 @@ async function call(...rows: unknown[][]) {
 }
 
 beforeEach(() => {
+  // The brand's organization is one that may be asked for the comments permission.
+  vi.stubEnv("NEXT_PUBLIC_META_COMMENTS_SCOPE", "1");
+  vi.stubEnv("META_EXTRA_SCOPE_WORKSPACE_IDS", "w1");
   clearCommentsCache();
   graph.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -42,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("GET /api/comments/[postId]", () => {
@@ -99,6 +103,13 @@ describe("GET /api/comments/[postId]", () => {
     graph.mockResolvedValue([]);
     const { body } = await call([post], [{ ...conn, metaJson: {} }]);
     expect(body.data).toEqual({ comments: [], reason: NEEDS_PERMISSION });
+  });
+
+  it("does not ask an unlisted organization to reconnect", async () => {
+    vi.stubEnv("META_EXTRA_SCOPE_WORKSPACE_IDS", "");
+    graph.mockResolvedValue([]);
+    const { body } = await call([post], [{ ...conn, metaJson: {} }]);
+    expect(body.data).toEqual({ comments: [], reason: COMMENTS_NOT_AVAILABLE });
   });
 
   it("does not fail when the network does, or when nothing is connected", async () => {

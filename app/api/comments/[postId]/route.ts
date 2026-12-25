@@ -34,5 +34,5 @@ export const GET = guard(async (_req: NextRequest, ctx: RouteContext) => {
     );
   }
 
-  return NextResponse.json({ data: await getPostComments(row), error: null });
+  return NextResponse.json({ data: await getPostComments({ ...row, workspaceId: access.workspaceId }), error: null });
 });

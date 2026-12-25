@@ -22,6 +22,7 @@ import {
   type InstagramComment,
 } from "@/lib/analytics/instagram-engagement";
 import { META_COMMENTS_SCOPE } from "@/lib/connections/meta-scopes";
+import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
 import { readSavedConversations, savingSince, type SavedConversation } from "@/lib/instagram-messages/read";
 import { defineTool } from "../registry";
 import { clip, idArg, MAX_PAGE, openableUrl, requireBrandRecord } from "./helpers";
@@ -33,6 +34,8 @@ const MAX_REPLIES = 5;
 
 export const NEEDS_PERMISSION =
   "Instagram has not given Nekter permission to read comments for this brand. An admin needs to reconnect Instagram in Nekter (Settings, Channels) and approve the comments permission.";
+/** For an organization Nekter does not ask for the comments permission: reconnecting would not add it. */
+export const COMMENTS_NOT_AVAILABLE = "Reading comments is not turned on for this organization, so reconnecting Instagram will not add it.";
 const NOT_CONNECTED = "This brand has no connected Instagram account.";
 
 interface IgConnection {
@@ -53,12 +56,22 @@ async function instagramConnection(brandId: string): Promise<IgConnection | null
   return { accountId, accessToken: conn.accessToken, scopes: conn.metaJson.scopes ?? [] };
 }
 
+/** Whether connecting a brand of this organization asks for the comments permission. */
+export const asksForComments = (workspaceId: string): boolean => metaScopesForWorkspace(workspaceId).includes(META_COMMENTS_SCOPE);
+
+/** What to say when the comments permission is missing. */
+export const missingCommentsReason = (canAsk: boolean): string => (canAsk ? NEEDS_PERMISSION : COMMENTS_NOT_AVAILABLE);
+
 /** Turns an Instagram refusal into something a person can act on; anything else is rethrown. */
-export function explainGraphError(err: unknown, scopes: string[]): { error: string } {
+export function explainGraphError(err: unknown, scopes: string[], canAsk: boolean): { error: string } {
   if (err instanceof InstagramReadError) {
     if (err.code === "rate_limit") return { error: "Instagram is rate limiting this account. Try again in a few minutes." };
-    if (!scopes.includes(META_COMMENTS_SCOPE) || /permission|\(#10\)|\(#200\)/i.test(err.message)) return { error: NEEDS_PERMISSION };
-    if (err.code === "oauth_exception") return { error: "The Instagram connection has expired. An admin needs to reconnect Instagram in Nekter." };
+    const refused = /permission|\(#10\)|\(#200\)/i.test(err.message);
+    const expired = { error: "The Instagram connection has expired. An admin needs to reconnect Instagram in Nekter." };
+    // Where the permission cannot be asked for, an expired sign-in must still be reported as that.
+    if (!canAsk && !refused && err.code === "oauth_exception") return expired;
+    if (refused || !scopes.includes(META_COMMENTS_SCOPE)) return { error: missingCommentsReason(canAsk) };
+    if (err.code === "oauth_exception") return expired;
     return { error: `Instagram could not answer: ${clip(err.message, 200).text}` };
   }
   throw err;
@@ -143,7 +156,7 @@ export const listComments = defineTool({
         hasMore: all.length > limit,
       };
     } catch (err) {
-      return explainGraphError(err, conn.scopes);
+      return explainGraphError(err, conn.scopes, asksForComments(ctx.brand!.workspaceId));
     }
   },
 });
@@ -188,7 +201,7 @@ export const listTaggedPosts = defineTool({
         hasMore: recent.length > limit,
       };
     } catch (err) {
-      return explainGraphError(err, conn.scopes);
+      return explainGraphError(err, conn.scopes, asksForComments(ctx.brand!.workspaceId));
     }
   },
 });
