@@ -19,7 +19,7 @@ export interface Brand {
 }
 
 /** Whether Chats is on for a brand (null while none is chosen: on, so nothing flickers away). */
-export const brandHasChats = (brand: Brand | null | undefined): boolean => brand?.chatsEnabled !== false;
+export const brandHasChats = (brand: Brand | null | undefined): boolean => brand?.chatsEnabled === true;
 
 /** Chats on or off for the active brand, for hiding every way in. */
 export const useChatsEnabled = (): boolean => useBrandStore((s) => brandHasChats(s.active));

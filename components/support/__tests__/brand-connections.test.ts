@@ -18,10 +18,11 @@ describe("brandSocialState", () => {
 describe("groupBrandsByOrganization", () => {
   it("lists every brand under its organization, connected or not", () => {
     const grouped = groupBrandsByOrganization(
-      [{ id: "b1", name: "One", workspaceId: "o1" }, { id: "b2", name: "Two", workspaceId: "o1" }, { id: "b3", name: "Three", workspaceId: "o2" }],
+      [{ id: "b1", name: "One", workspaceId: "o1", chatsEnabled: true }, { id: "b2", name: "Two", workspaceId: "o1", chatsEnabled: false }, { id: "b3", name: "Three", workspaceId: "o2", chatsEnabled: false }],
       [conn({ brandId: "b1" }), conn({ id: "d", brandId: "b3", status: "expired" })],
     );
     expect(grouped.get("o1")?.map((b) => [b.name, b.state])).toEqual([["One", "connected"], ["Two", "none"]]);
+    expect(grouped.get("o1")?.map((b) => b.chatsEnabled)).toEqual([true, false]);
     expect(grouped.get("o2")?.map((b) => [b.name, b.state])).toEqual([["Three", "needs_reconnecting"]]);
   });
 });

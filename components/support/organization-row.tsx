@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BrandChatsSwitch } from "@/components/support/brand-chats-switch";
 import type { OrganizationBrand } from "@/components/support/brand-connections";
 import { ViewAsButton } from "@/components/support/view-as-button";
 import { gb } from "@/components/support/organizations-api";
@@ -101,12 +102,15 @@ export function OrganizationRow({ org, busy, onDisable, onEnable, onSetLimit, br
                     </p>
                   ))}
                 </div>
-                <Badge
-                  variant={b.state === "needs_reconnecting" ? "destructive" : "secondary"}
-                  className={b.state === "connected" ? "bg-emerald-600 text-white hover:bg-emerald-600" : undefined}
-                >
-                  {SOCIAL_LABEL[b.state]}
-                </Badge>
+                <div className="flex items-center gap-4">
+                  <BrandChatsSwitch brandId={b.id} brandName={b.name} enabled={b.chatsEnabled} />
+                  <Badge
+                    variant={b.state === "needs_reconnecting" ? "destructive" : "secondary"}
+                    className={b.state === "connected" ? "bg-emerald-600 text-white hover:bg-emerald-600" : undefined}
+                  >
+                    {SOCIAL_LABEL[b.state]}
+                  </Badge>
+                </div>
               </li>
             ))}
           </ul>

@@ -174,7 +174,9 @@ describe("Support with no view", () => {
   });
 
   // The separation suite's attacks, with Nekter Support (no view) as the attacker: Support grants nothing on organizations.
-  const attacks = [...brandAttacks, ...conversationAttacks].filter((a) => !a.attackerMayPass && !a.route.startsWith("app/api/support/"));
+  // The one exception is the Chats switch, which is Nekter Support's on every brand (lib/auth/__tests__/chats.test.ts).
+  const supportSwitch = (a: { route: string; method: string }) => a.route === "app/api/brands/[id]/chats/route.ts" && a.method === "PATCH";
+  const attacks = [...brandAttacks, ...conversationAttacks].filter((a) => !a.attackerMayPass && !a.route.startsWith("app/api/support/") && !supportSwitch(a));
   it.each(attacks.map((a) => [`${a.method} ${a.route}${a.name ? ` (${a.name})` : ""}`, a] as const))("is refused: %s", async (_label, attack) => {
     const res = await call(attack.route, attack.method, attack.build(viewed, home));
     expect(REFUSED, `got ${res.status}: ${(await res.text()).slice(0, 200)}`).toContain(res.status);

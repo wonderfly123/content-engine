@@ -119,7 +119,7 @@ async function requireChatsOn(brandId: string): Promise<void> {
     await requireChats({ brandId });
   } catch (err) {
     if (err instanceof AccessError && err.message === CHATS_DISABLED) {
-      throw refuse("Chats are turned off for this brand, so there is nowhere to review an uploaded cut. Ask an organization admin to turn Chats on for the brand, then try again.");
+      throw refuse("Chats are turned off for this brand, so there is nowhere to review an uploaded cut. Ask Nekter Support to turn Chats on for the brand, then try again.");
     }
     throw err;
   }

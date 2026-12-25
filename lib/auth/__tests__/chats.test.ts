@@ -32,7 +32,7 @@ import * as chatsRoute from "@/app/api/brands/[id]/chats/route";
 
 let db: TestDb;
 let a: Seeded;
-const STAFF = "00000000-0000-4000-8000-0000000000cc";
+const EDITOR = "00000000-0000-4000-8000-0000000000cc";
 
 const setChats = (value: boolean | undefined) =>
   db.update(schema.brands).set({ settingsJson: value === undefined ? {} : { chatsEnabled: value } }).where(eq(schema.brands.id, a.brandId));
@@ -52,9 +52,12 @@ beforeEach(async () => {
 });
 
 describe("requireChats", () => {
-  it("allows a brand with the setting missing, on, or no brand yet", async () => {
+  it("refuses a brand that never had Chats turned on", async () => {
     await setChats(undefined);
-    await expect(requireChats({ brandId: a.brandId })).resolves.toBeUndefined();
+    await expect(requireChats({ brandId: a.brandId })).rejects.toMatchObject({ status: 403, message: CHATS_DISABLED });
+  });
+
+  it("allows a brand with Chats on, or no brand yet", async () => {
     await setChats(true);
     await expect(requireChats({ brandId: a.brandId })).resolves.toBeUndefined();
     await expect(requireChats({ brandId: null })).resolves.toBeUndefined();
@@ -142,38 +145,49 @@ describe("texting with Chats off", () => {
 });
 
 describe("PATCH /api/brands/[id]/chats", () => {
-  const patch = (enabled: unknown) => chatsRoute.PATCH(json(`/api/brands/${a.brandId}/chats`, "PATCH", { enabled }), ctx(a.brandId));
-  const staff: Access = { userId: STAFF, email: "staff@test", role: "user", status: "active", flags: [] };
+  const patch = (enabled: unknown, brandId = a.brandId) => chatsRoute.PATCH(json(`/api/brands/${brandId}/chats`, "PATCH", { enabled }), ctx(brandId));
+  const get = () => chatsRoute.GET(json(`/api/brands/${a.brandId}/chats`, "GET"), ctx(a.brandId));
+  const editor: Access = { userId: EDITOR, email: "editor@test", role: "user", status: "active", flags: [] };
+  // Nekter Support belongs to no organization here: the switch does not depend on membership.
+  const support: Access = { userId: "00000000-0000-4000-8000-0000000000ee", email: "support@test", role: "support", status: "active", flags: [] };
 
   beforeEach(async () => {
-    await db.insert(schema.workspaceMembers).values({ workspaceId: a.workspaceId, userId: STAFF, role: "staff" });
+    await setChats(undefined);
+    await db.insert(schema.workspaceMembers).values({ workspaceId: a.workspaceId, userId: EDITOR, role: "editor" });
   });
 
-  it("lets the owner turn it off and on, keeping the other settings", async () => {
+  it("lets Nekter Support turn it on and off, keeping the other settings", async () => {
     await db.update(schema.brands).set({ settingsJson: { rawClipRetention: "7d" } }).where(eq(schema.brands.id, a.brandId));
-    expect(await (await patch(false)).json()).toEqual({ enabled: false, canEdit: true });
-    const [off] = await db.select().from(schema.brands).where(eq(schema.brands.id, a.brandId));
-    expect(off.settingsJson).toEqual({ rawClipRetention: "7d", chatsEnabled: false });
+    as(support);
     expect(await (await patch(true)).json()).toEqual({ enabled: true, canEdit: true });
+    const [on] = await db.select().from(schema.brands).where(eq(schema.brands.id, a.brandId));
+    expect(on.settingsJson).toEqual({ rawClipRetention: "7d", chatsEnabled: true });
+    expect(await (await patch(false)).json()).toEqual({ enabled: false, canEdit: true });
+    expect(await brandChatsEnabled(a.brandId)).toBe(false);
   });
 
-  it("refuses staff (403) and changes nothing", async () => {
-    as(staff);
-    const res = await patch(false);
-    expect(res.status).toBe(403);
-    expect(await brandChatsEnabled(a.brandId)).toBe(true);
-  });
-
-  it("lets staff read it, read-only", async () => {
-    as(staff);
-    const res = await chatsRoute.GET(json(`/api/brands/${a.brandId}/chats`, "GET"), ctx(a.brandId));
-    expect(await res.json()).toEqual({ enabled: true, canEdit: false });
-  });
-
-  it("refuses anyone not in the workspace (404) and a bad body (400)", async () => {
-    as({ userId: "00000000-0000-4000-8000-0000000000dd", email: "x@test", role: "user", status: "active", flags: [] });
-    expect((await patch(false)).status).toBe(404);
-    as(a.user);
+  it("answers Nekter Support 404 for a brand that does not exist and 400 for a bad body", async () => {
+    as(support);
+    expect((await patch(true, "11111111-1111-4111-8111-111111111111")).status).toBe(404);
+    expect((await patch(true, "nope")).status).toBe(404);
     expect((await patch("no")).status).toBe(400);
+  });
+
+  it.each([
+    ["an organization admin", () => a.user],
+    ["an editor", () => editor],
+  ])("refuses %s (403) and changes nothing", async (_who, user) => {
+    as(user());
+    expect((await patch(true)).status).toBe(403);
+    expect(await brandChatsEnabled(a.brandId)).toBe(false);
+  });
+
+  it("lets the organization's own people read it, read-only", async () => {
+    expect(await (await get()).json()).toEqual({ enabled: false, canEdit: false });
+  });
+
+  it("refuses anyone not in the organization (404)", async () => {
+    as({ userId: "00000000-0000-4000-8000-0000000000dd", email: "x@test", role: "user", status: "active", flags: [] });
+    expect((await patch(true)).status).toBe(404);
   });
 });

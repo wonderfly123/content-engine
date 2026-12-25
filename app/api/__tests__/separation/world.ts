@@ -106,7 +106,7 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   await db.insert(schema.workspaceCredentials).values({ workspaceId: ws.id, provider: "anthropic", secret: `${label}-anthropic-key` });
   const [brand] = await db
     .insert(schema.brands)
-    .values({ workspaceId: ws.id, name: `${label} brand`, slug, status: "active", description: `${label} description`, voiceFreeform: `${label} voice` })
+    .values({ workspaceId: ws.id, name: `${label} brand`, slug, status: "active", description: `${label} description`, voiceFreeform: `${label} voice`, settingsJson: { chatsEnabled: true } })
     .returning();
   const brandId = brand.id;
   const [icp] = await db.insert(schema.icps).values({ brandId, name: `${label} icp` }).returning();
@@ -319,7 +319,7 @@ export async function seedEditorJob(db: TestDb, s: Seeded, label: string): Promi
 export async function seedRestrictedStaff(db: TestDb, owner: Seeded, userId: string): Promise<{ allowedBrandId: string; user: Access }> {
   const [allowed] = await db
     .insert(schema.brands)
-    .values({ workspaceId: owner.workspaceId, name: "Partner allowed brand", slug: "partner-allowed", status: "active", description: "Partner allowed description" })
+    .values({ workspaceId: owner.workspaceId, name: "Partner allowed brand", slug: "partner-allowed", status: "active", description: "Partner allowed description", settingsJson: { chatsEnabled: true } })
     .returning();
   await db.insert(schema.workspaceMembers).values({ workspaceId: owner.workspaceId, userId, role: "staff", brandIds: [allowed.id] });
   return { allowedBrandId: allowed.id, user: { userId, email: "partner@example.test", role: "user", status: "active", flags: [] } };

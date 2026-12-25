@@ -28,7 +28,7 @@ let n = 0;
 
 const text = (from: string, body: string) => handleIncomingText({ from, body, messageSid: `SM-pb-${++n}`, origin: "https://app.test" });
 const addBrand = async (name: string, workspaceId = a.workspaceId) =>
-  (await db.insert(schema.brands).values({ workspaceId, name, slug: name.toLowerCase().replace(/\W+/g, "-"), status: "active" }).returning())[0].id;
+  (await db.insert(schema.brands).values({ workspaceId, name, slug: name.toLowerCase().replace(/\W+/g, "-"), status: "active", settingsJson: { chatsEnabled: true } }).returning())[0].id;
 const unlinkAll = () => db.delete(schema.memberPhoneBrands).where(eq(schema.memberPhoneBrands.userId, a.user.userId));
 const threadOf = async (conversationId: string) =>
   (await db.select().from(schema.conversations).where(eq(schema.conversations.id, conversationId)))[0];

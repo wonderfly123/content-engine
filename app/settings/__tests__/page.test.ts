@@ -29,7 +29,6 @@ vi.mock("@/app/onboarding/[brandId]/steps/6-channels", () => ({ Step6Channels: (
 vi.mock("../app-colors/app-colors-card", () => ({ AppColorsCard: () => null }));
 vi.mock("../editor-style/editor-style", () => ({ EditorStyle: () => null }));
 vi.mock("../music/music-library", () => ({ MusicLibrary: () => null }));
-vi.mock("../chats/chats-settings", () => ({ ChatsSettings: () => null }));
 vi.mock("../storage/storage-settings", () => ({ StorageSettings: () => null }));
 vi.mock("../people/people-settings", () => ({ PeopleSettings: () => null }));
 

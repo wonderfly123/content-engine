@@ -98,9 +98,9 @@ export function UserMenu({ collapsed, user }: { collapsed: boolean; user: Curren
         <DropdownMenuSeparator />
         <DropdownMenuItem
           asChild
-          className="bg-orange-500/10 font-medium text-orange-700 focus:bg-orange-500/15 focus:ring-1 focus:ring-orange-500/50 focus:text-orange-800 dark:text-orange-300 dark:focus:text-orange-200"
+          className="bg-orange-500/10 font-medium text-orange-700 focus:bg-orange-500/15 focus:ring-1 focus:ring-orange-500/50 focus:text-orange-800 dark:text-orange-300 dark:focus:text-orange-200 branded:bg-brand-tint branded:text-brand-ink branded:focus:bg-brand-tint branded:focus:text-brand-ink branded:focus:ring-primary/50"
         >
-          <Link href="/claude-code"><Plug className="text-orange-600 dark:text-orange-400" aria-hidden="true" />Claude connector</Link>
+          <Link href="/claude-code"><Plug className="text-orange-600 dark:text-orange-400 branded:text-brand-ink" aria-hidden="true" />Claude connector</Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/settings"><Settings aria-hidden="true" />Settings</Link>

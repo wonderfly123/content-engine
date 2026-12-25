@@ -64,7 +64,7 @@ export function DayTimeline<T>({
         {/* Day headers */}
         <div className={cn(sticky, "row-start-1")} style={{ gridColumn: 1 }} />
         {days.map((d, i) => (
-          <div key={`head-${d.date}`} className={cn("row-start-1 flex flex-col items-center py-1 text-[10px] leading-tight", d.weekend && "bg-muted/50", d.today && "bg-orange-100 font-semibold text-orange-700 dark:bg-orange-950 dark:text-orange-300")} style={{ gridColumn: col(i) }}>
+          <div key={`head-${d.date}`} className={cn("row-start-1 flex flex-col items-center py-1 text-[10px] leading-tight", d.weekend && "bg-muted/50", d.today && "bg-orange-100 font-semibold text-orange-700 dark:bg-orange-950 dark:text-orange-300 branded:bg-brand-tint branded:text-brand-ink")} style={{ gridColumn: col(i) }}>
             <span className="text-muted-foreground">{i === 0 || dayNumber(d.date) === 1 ? monthOf(d.date) : WEEKDAY[d.weekday]}</span>
             <span className="text-xs font-medium tabular-nums">{dayNumber(d.date)}</span>
           </div>
@@ -90,9 +90,9 @@ export function DayTimeline<T>({
                   className={cn(
                     "flex min-h-24 flex-col gap-1 border-l border-border/50 px-1 py-1",
                     d.weekend && "bg-muted/50",
-                    d.today && "bg-orange-50 dark:bg-orange-950/40",
+                    d.today && "bg-orange-50 dark:bg-orange-950/40 branded:bg-brand-tint/50",
                     dragging && "transition-colors motion-reduce:transition-none",
-                    over === id && "bg-orange-100/70 dark:bg-orange-900/40",
+                    over === id && "bg-orange-100/70 dark:bg-orange-900/40 branded:bg-brand-tint",
                   )}
                   onDragOver={drop ? (e) => { if (!e.dataTransfer.types.includes(drop.type)) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (over !== id) setOver(id); } : undefined}
                   onDragLeave={drop ? (e) => { if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return; setOver((o) => (o === id ? null : o)); } : undefined}

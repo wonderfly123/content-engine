@@ -64,7 +64,7 @@ export interface BrandSettings {
   patterns?: unknown; // computed nightly; loose shape for now
   /** How long raw clips are kept after their video is finished (lib/media/retention.ts). Absent = platform value. */
   rawClipRetention?: "after_post" | "1d" | "7d" | "30d" | "forever";
-  /** Chats (the conversational video editor) for this brand. Absent = on (lib/brands/chats.ts). */
+  /** Chats (the conversational video editor) for this brand. Absent = off; only Nekter Support changes it (lib/brands/chats.ts). */
   chatsEnabled?: boolean;
   /** Folder-import paths of assets deleted for good; the importer does not bring them back (lib/assets/import-skip.ts). Newest last, at most 20,000. */
   importSkipPaths?: string[];

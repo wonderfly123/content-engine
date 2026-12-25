@@ -68,9 +68,9 @@ export const routes: RouteAttack[] = [
   // For the victim this answers 409 (no website), so it never fetches anything in tests.
   { route: "app/api/brands/[id]/app-colors/route.ts", method: "POST", build: brandParam },
 
-  // ---- chats on or off (Settings > Chats) ------------------------------------
+  // ---- chats on or off (Support > Organizations) ------------------------------------
   { route: "app/api/brands/[id]/chats/route.ts", method: "GET", build: brandParam },
-  { route: "app/api/brands/[id]/chats/route.ts", method: "PATCH", name: "turn off", build: (victim) => ({ ...brandParam(victim), body: { enabled: false } }) },
+  { route: "app/api/brands/[id]/chats/route.ts", method: "PATCH", name: "turn off", build: (victim) => ({ ...brandParam(victim), body: { enabled: false } }), skipOwnerControl: "only Nekter Support may switch Chats; the brand's own people get 403 (lib/auth/__tests__/chats.test.ts)" },
 
   // ---- editor style (Settings > Editor style) ------------------------------
   { route: "app/api/brands/[id]/editor-style/route.ts", method: "GET", build: brandParam },

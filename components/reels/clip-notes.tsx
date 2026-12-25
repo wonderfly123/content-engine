@@ -126,11 +126,11 @@ export function ClipNotes({ cut, videoRef, notes, onChange, disabled }: ClipNote
           const count = notes.filter((n) => n.clip === i + 1).length;
           return (
             <button key={i} type="button" role="option" aria-selected={selected === i} aria-label={`Clip ${i + 1}${marked === i ? ", playing now" : ""}${count ? `, ${count} note${count > 1 ? "s" : ""}` : ""}`} disabled={disabled} onClick={() => select(i)}
-              className={`relative aspect-[9/16] w-11 shrink-0 overflow-hidden rounded-md border-2 bg-muted ${selected === i ? "border-orange-500 ring-2 ring-orange-500/50" : marked === i ? "border-orange-500/50 border-dashed" : "border-transparent opacity-80"}`}>
+              className={`relative aspect-[9/16] w-11 shrink-0 overflow-hidden rounded-md border-2 bg-muted ${selected === i ? "border-orange-500 ring-2 ring-orange-500/50 branded:border-primary branded:ring-primary/50" : marked === i ? "border-orange-500/50 border-dashed branded:border-primary/50" : "border-transparent opacity-80"}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={thumb(c)} alt="" loading="lazy" className="h-full w-full object-cover" />
               <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[10px] leading-4 text-white tabular-nums">{i + 1}</span>
-              {marked === i && <span className="absolute inset-x-0 top-0 bg-orange-500/80 text-center text-[9px] leading-3 text-white">now</span>}
+              {marked === i && <span className="absolute inset-x-0 top-0 bg-orange-500/80 text-center text-[9px] leading-3 text-white branded:bg-primary/80 branded:text-primary-foreground">now</span>}
               {count > 0 && <span className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground">{count}</span>}
             </button>
           );

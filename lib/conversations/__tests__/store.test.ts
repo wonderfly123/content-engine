@@ -72,7 +72,7 @@ describe("routing", () => {
 
   it("opens a thread and asks Reel or story?, then asks the brand once and remembers the answer", async () => {
     await db.update(schema.conversations).set({ status: "closed" });
-    await db.insert(schema.brands).values({ workspaceId: a.workspaceId, name: "Windansea Coconuts", slug: "windansea-coconuts", status: "active" });
+    await db.insert(schema.brands).values({ workspaceId: a.workspaceId, name: "Windansea Coconuts", slug: "windansea-coconuts", status: "active", settingsJson: { chatsEnabled: true } });
 
     const first = await sms(a, "hello there");
     expect(first.conversationId).not.toBe(a.conversationId);
@@ -91,7 +91,7 @@ describe("routing", () => {
   });
 
   it("asks which brand only once per thread", async () => {
-    await db.insert(schema.brands).values({ workspaceId: a.workspaceId, name: "Other", slug: "other", status: "active" });
+    await db.insert(schema.brands).values({ workspaceId: a.workspaceId, name: "Other", slug: "other", status: "active", settingsJson: { chatsEnabled: true } });
     const started = await sms(a, "new story");
     expect(started.reply).toContain("Which brand: Alpha brand or Other?");
     const next = await sms(a, "use the beach clip");
