@@ -85,7 +85,7 @@ export function PeriodFilter({ period, onChange }: { period: Period | null; onCh
   }
 
   return (
-    <div className="inline-flex shrink-0 rounded-md border p-0.5" role="group" aria-label="Period">
+    <div className="inline-flex max-w-full shrink-0 flex-wrap rounded-md border p-0.5" role="group" aria-label="Period">
       {PRESETS.map((p) => (
         <Button
           key={p.range}
