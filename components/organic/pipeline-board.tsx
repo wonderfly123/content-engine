@@ -78,7 +78,7 @@ function CardBody({ card }: { card: PipelineCard }) {
     <>
       {card.cut && <CardThumb cut={card.cut} />}
       <span className="min-w-0 flex-1">
-        <b className="mb-0.5 block truncate text-[12.5px]">{card.title}</b>
+        <b className="mb-0.5 block break-words text-[12.5px] md:truncate">{card.title}</b>
         <span className="block truncate text-muted-foreground">{card.detail}</span>
         {card.plannedDate && <span className="block truncate text-muted-foreground">Planned {plannedLabel(card.plannedDate)}</span>}
       </span>
@@ -119,7 +119,7 @@ function CardItem({ card, onOpen, onOpenPost }: { card: PipelineCard; onOpen: (r
 
 function Column({ col, onOpen, onOpenPost }: { col: PipelineColumn; onOpen: (ref: string) => void; onOpenPost: (id: string) => void }) {
   return (
-    <div className="flex min-w-[240px] flex-1 basis-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2 md:min-w-[240px] md:flex-1 md:basis-0">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
         <Link href={col.href} className="group flex min-w-0 flex-1 items-center justify-between hover:text-foreground">
           <span className="font-medium group-hover:underline">{col.label}</span>
@@ -139,7 +139,7 @@ function Column({ col, onOpen, onOpenPost }: { col: PipelineColumn; onOpen: (ref
       ) : col.cards.length === 0 ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{col.hint}: nothing here.</p>
       ) : (
-        <div className="flex h-[max(400px,calc(100vh-13rem))] flex-col gap-2 overflow-y-auto pr-1">
+        <div className="flex flex-col gap-2 md:h-[max(400px,calc(100vh-13rem))] md:overflow-y-auto md:pr-1">
           {col.cards.map((c) => <CardItem key={c.id} card={c} onOpen={onOpen} onOpenPost={onOpenPost} />)}
         </div>
       )}
@@ -200,9 +200,9 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
 
   if (cutsQ.isLoading || postsQ.isLoading) {
     return (
-      <div className="flex gap-3">
+      <div className="flex flex-col gap-3 md:flex-row">
         {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-[max(400px,calc(100vh-13rem))] min-w-[240px] flex-1 basis-0" />
+          <Skeleton key={i} className="h-24 md:h-[max(400px,calc(100vh-13rem))] md:min-w-[240px] md:flex-1 md:basis-0" />
         ))}
       </div>
     );
@@ -210,7 +210,7 @@ function Board({ brandId, brandSlug }: { brandId: string; brandSlug: string }) {
   const columns = buildPipeline(cuts, postsQ.data?.posts ?? null, postsQ.data?.totals);
   return (
     <>
-      <div className="flex gap-3 overflow-x-auto pb-1 pr-1">
+      <div className="flex flex-col gap-5 md:flex-row md:gap-3 md:overflow-x-auto md:pb-1 md:pr-1">
         {columns.map((col) => (
           <Column key={col.key} col={col} onOpen={setOpenKey} onOpenPost={setOpenPost} />
         ))}

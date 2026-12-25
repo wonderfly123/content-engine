@@ -1,6 +1,7 @@
 "use client";
 
 import { Textarea } from "@/components/ui/textarea";
+import { coverPhotoUrl } from "@/components/reels/picture-logic";
 import { ownHookText } from "@/lib/reels/cut-display";
 import type { ReelCutView } from "@/lib/reels/stores/types";
 
@@ -54,11 +55,14 @@ export function Split({ video, children, footer }: { video: React.ReactNode; chi
  * covers the video itself, under the children, and the video's own controls are then left off.
  */
 export function Player({ cut, file, videoRef, picture, children }: { cut: ReelCutView; file: string; videoRef?: React.RefObject<HTMLVideoElement | null>; picture?: React.ReactNode; children?: React.ReactNode }) {
+  // iPhone Safari loads no frame before play: show the cover photo, or without one ask for the frame just past the start.
+  const poster = coverPhotoUrl(cut);
   return (
     <div className="relative mx-auto w-full max-w-[calc(70dvh*9/16)]" style={{ containerType: "inline-size" }}>
       <video
         ref={videoRef}
-        src={mediaUrl(cut, file)}
+        src={poster ? mediaUrl(cut, file) : `${mediaUrl(cut, file)}#t=0.1`}
+        poster={poster ?? undefined}
         controls={!picture}
         playsInline
         preload="metadata"
