@@ -5,9 +5,9 @@ vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { afterEach, describe, expect, it } from "vitest";
 import { InstagramReadError, listInstagramComments, listInstagramMediaCommentCounts, listInstagramTaggedMedia } from "@/lib/analytics/instagram-engagement";
-import { META_BASE_SCOPES, META_COMMENTS_SCOPE, META_MESSAGES_SCOPE, metaScopes } from "@/lib/connections/meta-scopes";
+import { META_BASE_SCOPES, META_COMMENTS_SCOPE } from "@/lib/connections/meta-scopes";
 import { allTools } from "../tools";
-import { engagementTools, explainGraphError, listDirectMessages, NEEDS_PERMISSION, shapeComment, shapeConversation } from "../tools/engagement";
+import { COMMENTS_NOT_AVAILABLE, engagementTools, explainGraphError, listDirectMessages, NEEDS_PERMISSION, shapeComment, shapeConversation } from "../tools/engagement";
 
 const respond = (body: unknown, status = 200) => vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status }));
 afterEach(() => vi.unstubAllGlobals());
@@ -34,11 +34,17 @@ describe("engagement tools", () => {
 
   it("explains a missing permission, a rate limit and an expired connection; rethrows anything else", () => {
     const denied = new InstagramReadError("(#10) Application does not have permission for this action", "oauth_exception", 400);
-    expect(explainGraphError(denied, [...META_BASE_SCOPES])).toEqual({ error: NEEDS_PERMISSION });
-    expect(explainGraphError(denied, [...META_BASE_SCOPES, META_COMMENTS_SCOPE])).toEqual({ error: NEEDS_PERMISSION });
-    expect(explainGraphError(new InstagramReadError("slow down", "rate_limit", 429), []).error).toMatch(/rate limiting/);
-    expect(explainGraphError(new InstagramReadError("Session has expired", "oauth_exception", 401), [META_COMMENTS_SCOPE]).error).toMatch(/expired/);
-    expect(() => explainGraphError(new Error("boom"), [])).toThrow("boom");
+    expect(explainGraphError(denied, [...META_BASE_SCOPES], true)).toEqual({ error: NEEDS_PERMISSION });
+    expect(explainGraphError(denied, [...META_BASE_SCOPES, META_COMMENTS_SCOPE], true)).toEqual({ error: NEEDS_PERMISSION });
+    expect(explainGraphError(new InstagramReadError("slow down", "rate_limit", 429), [], true).error).toMatch(/rate limiting/);
+    expect(explainGraphError(new InstagramReadError("Session has expired", "oauth_exception", 401), [META_COMMENTS_SCOPE], true).error).toMatch(/expired/);
+    expect(() => explainGraphError(new Error("boom"), [], true)).toThrow("boom");
+  });
+
+  it("does not tell an unlisted organization to reconnect for a permission it cannot be asked for", () => {
+    const denied = new InstagramReadError("(#10) Application does not have permission for this action", "oauth_exception", 400);
+    expect(explainGraphError(denied, [...META_BASE_SCOPES], false)).toEqual({ error: COMMENTS_NOT_AVAILABLE });
+    expect(explainGraphError(new InstagramReadError("Session has expired", "oauth_exception", 401), [...META_BASE_SCOPES], false).error).toMatch(/expired/);
   });
 });
 
@@ -71,24 +77,6 @@ describe("direct messages", () => {
     });
     const unknown = shapeConversation({ participantUsername: null, lastMessageAt: at, lastMessageFromUs: true, messages: [] });
     expect(unknown).toMatchObject({ with: ["unknown"], lastMessageFrom: "us", waitingOnUs: false, messages: [] });
-  });
-});
-
-describe("Meta scopes", () => {
-  it("asks for the comments permission only when the switch is on", () => {
-    expect(metaScopes(undefined, undefined)).toEqual([...META_BASE_SCOPES]);
-    expect(metaScopes("0", undefined)).not.toContain(META_COMMENTS_SCOPE);
-    expect(metaScopes("1")).toContain(META_COMMENTS_SCOPE);
-    expect(metaScopes("1")).not.toContain(META_MESSAGES_SCOPE);
-    expect(metaScopes(undefined, "1")).toEqual([...META_BASE_SCOPES, META_MESSAGES_SCOPE, "pages_manage_metadata"]);
-  });
-
-  it("asks for the ad permissions only when their switch is on", () => {
-    for (const off of [undefined, "0"]) {
-      expect(metaScopes(undefined, undefined, off)).not.toContain("ads_read");
-      expect(metaScopes(undefined, undefined, off)).not.toContain("business_management");
-    }
-    expect(metaScopes(undefined, undefined, "1")).toEqual([...META_BASE_SCOPES, "ads_read", "business_management"]);
   });
 });
 

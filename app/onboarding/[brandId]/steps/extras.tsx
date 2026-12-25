@@ -12,6 +12,7 @@ interface ExtrasProps {
   justConnected: boolean;
   appId?: string;
   redirectUri?: string;
+  scopes: string[];
 }
 
 /**
@@ -19,7 +20,7 @@ interface ExtrasProps {
  * when it is not set up for this site the card says so and the step can still be skipped) and add a
  * phone for texting the editor.
  */
-export function Extras({ brandId, instagramConnected, epidemicConnected, justConnected, appId, redirectUri }: ExtrasProps) {
+export function Extras({ brandId, instagramConnected, epidemicConnected, justConnected, appId, redirectUri, scopes }: ExtrasProps) {
   return (
     <div className="space-y-4">
       <MusicChoice brandId={brandId} epidemicConnected={epidemicConnected} />
@@ -29,7 +30,7 @@ export function Extras({ brandId, instagramConnected, epidemicConnected, justCon
       </header>
       {justConnected && instagramConnected && <p className="text-sm text-green-700">Instagram is connected.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <ChannelConnectCard channel="instagram" brandId={brandId} connected={instagramConnected} appId={appId} redirectUri={redirectUri} />
+        <ChannelConnectCard channel="instagram" brandId={brandId} connected={instagramConnected} appId={appId} redirectUri={redirectUri} scopes={scopes} />
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

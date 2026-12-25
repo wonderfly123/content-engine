@@ -3,7 +3,6 @@
 import { Check, ExternalLink, Facebook, Instagram } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { metaScopes } from "@/lib/connections/meta-scopes";
 
 interface ChannelConnectCardProps {
   channel: "instagram" | "facebook";
@@ -13,12 +12,12 @@ interface ChannelConnectCardProps {
   appId?: string;
   /** Redirect URI registered with Meta. */
   redirectUri?: string;
+  /** The Meta permissions to ask for, worked out on the server for the brand's organization. */
+  scopes: string[];
 }
 
 /** Must match the name the callback reads (app/api/oauth/meta/callback/route.ts). */
 const OAUTH_NONCE_COOKIE = "ce_meta_oauth";
-
-const SCOPES = metaScopes();
 
 export function ChannelConnectCard({
   channel,
@@ -26,6 +25,7 @@ export function ChannelConnectCard({
   connected,
   appId,
   redirectUri,
+  scopes,
 }: ChannelConnectCardProps) {
   const Icon = channel === "instagram" ? Instagram : Facebook;
   const label = channel === "instagram" ? "Instagram" : "Facebook";
@@ -37,7 +37,7 @@ export function ChannelConnectCard({
     url.searchParams.set("client_id", appId);
     url.searchParams.set("redirect_uri", redirectUri);
     url.searchParams.set("state", state);
-    url.searchParams.set("scope", SCOPES.join(","));
+    url.searchParams.set("scope", scopes.join(","));
     url.searchParams.set("response_type", "code");
     return url.toString();
   };

@@ -9,7 +9,7 @@ import { db } from "@/lib/db";
 import { channelConnections } from "@/lib/db/schema";
 import { InstagramReadError, listInstagramComments, type InstagramComment } from "@/lib/analytics/instagram-engagement";
 import { META_COMMENTS_SCOPE } from "@/lib/connections/meta-scopes";
-import { explainGraphError, NEEDS_PERMISSION } from "@/lib/mcp/tools/engagement";
+import { asksForComments, explainGraphError, missingCommentsReason } from "@/lib/mcp/tools/engagement";
 
 /** The website polls once a minute; one post asks Instagram at most that often (per server instance). */
 export const COMMENTS_CACHE_MS = 60_000;
@@ -35,6 +35,8 @@ export interface PostComments {
 export interface CommentedPost {
   id: string;
   brandId: string;
+  /** The brand's organization: it decides whether the comments permission can be asked for. */
+  workspaceId: string;
   channel: string;
   externalPostId: string | null;
 }
@@ -58,7 +60,7 @@ const toRow = (c: InstagramComment): CommentRow => ({
   replies: c.replies.map((r) => ({ id: r.id, username: r.username, text: r.text, at: isoTime(r.timestamp) })),
 });
 
-async function fetchComments(brandId: string, mediaId: string): Promise<PostComments> {
+async function fetchComments(brandId: string, workspaceId: string, mediaId: string): Promise<PostComments> {
   const [conn] = await db
     .select()
     .from(channelConnections)
@@ -70,12 +72,12 @@ async function fetchComments(brandId: string, mediaId: string): Promise<PostComm
     const found = await listInstagramComments({ mediaId, accessToken: conn.accessToken, maxItems: MAX_COMMENTS });
     const comments = found.map(toRow).sort((a, b) => b.at.localeCompare(a.at));
     // Without the permission Instagram can answer with an empty list instead of an error.
-    if (!comments.length && !scopes.includes(META_COMMENTS_SCOPE)) return { comments, reason: NEEDS_PERMISSION };
+    if (!comments.length && !scopes.includes(META_COMMENTS_SCOPE)) return { comments, reason: missingCommentsReason(asksForComments(workspaceId)) };
     return { comments };
   } catch (err) {
     // The message only: a request URL carries the access token and must not reach the log.
     console.error(`[comments] media=${mediaId}: ${err instanceof Error ? err.message : "unknown error"}`);
-    const reason = err instanceof InstagramReadError ? explainGraphError(err, scopes).error : "Instagram could not be reached. Try again in a minute.";
+    const reason = err instanceof InstagramReadError ? explainGraphError(err, scopes, asksForComments(workspaceId)).error : "Instagram could not be reached. Try again in a minute.";
     return { comments: [], reason };
   }
 }
@@ -94,7 +96,7 @@ export async function getPostComments(post: CommentedPost): Promise<PostComments
     for (const [k, v] of cache) if (now - v.at >= COMMENTS_CACHE_MS) cache.delete(k);
     if (cache.size >= MAX_CACHED_POSTS) cache.clear();
   }
-  const result = fetchComments(post.brandId, post.externalPostId);
+  const result = fetchComments(post.brandId, post.workspaceId, post.externalPostId);
   cache.set(key, { at: now, result });
   result.catch(() => cache.delete(key));
   return result;

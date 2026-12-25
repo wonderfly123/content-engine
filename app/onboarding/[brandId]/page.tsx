@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { tryBrand } from "@/lib/auth/workspace";
 import { db } from "@/lib/db";
 import { brands } from "@/lib/db/schema";
+import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
 import { connectionsForCaller } from "@/lib/credentials/view";
 import { platformCovers } from "@/lib/credentials/platform";
 import { listCredentials } from "@/lib/credentials/store";
@@ -111,6 +112,7 @@ export default async function OnboardingStepPage({ params, searchParams }: PageP
           justConnected={connected === "1"}
           appId={process.env.NEXT_PUBLIC_META_APP_ID}
           redirectUri={process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI}
+          scopes={metaScopesForWorkspace(brand.workspaceId)}
         />
       )}
       {step === 7 && (

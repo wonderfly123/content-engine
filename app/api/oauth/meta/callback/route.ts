@@ -22,13 +22,12 @@ import { db } from "@/lib/db";
 import { channelConnections, events } from "@/lib/db/schema";
 import type { ConnectedAdAccount } from "@/lib/db/types";
 import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
-import { META_ADS_SCOPE, metaScopes } from "@/lib/connections/meta-scopes";
+import { META_ADS_SCOPE } from "@/lib/connections/meta-scopes";
+import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
 
 export const runtime = "nodejs";
 
 const META_API = "https://graph.facebook.com/v21.0";
-
-const META_SCOPES = metaScopes();
 
 const stateSchema = z
   .string()
@@ -106,7 +105,7 @@ export const GET = guard(async (req: NextRequest) => {
   }
   // The brand named in `state` must be the signed-in caller's, before any token exchange or write.
   // Connecting a social account is a brand admin's (403 for editors).
-  const { brandId } = await requireBrandAdmin(stateParsed.data.brandId);
+  const { brandId, workspaceId } = await requireBrandAdmin(stateParsed.data.brandId);
 
   // The return must carry the one-time value this browser set when it started the sign-in
   // (components/onboarding/channel-connect-card.tsx). Without that, a link built by someone else
@@ -131,6 +130,9 @@ export const GET = guard(async (req: NextRequest) => {
       { status: 500 },
     );
   }
+
+  // The same permissions the Connect button asked for: they depend on the brand's organization.
+  const scopes = metaScopesForWorkspace(workspaceId);
 
   try {
     // 1) short-lived token
@@ -220,7 +222,7 @@ export const GET = guard(async (req: NextRequest) => {
     //     If >1 and no ?ad_account_id= override → surface picker.
     const adAccountIdOverride = sp.get("ad_account_id");
     const noAdAccounts = { data: [] as MetaAdAccount[] };
-    const adAccountsRes = META_SCOPES.includes(META_ADS_SCOPE)
+    const adAccountsRes = scopes.includes(META_ADS_SCOPE)
       ? await graphGet<{ data: MetaAdAccount[] }>("/me/adaccounts", {
           access_token: userToken,
           fields: "id,account_id,name,currency,account_status,business",
@@ -263,7 +265,7 @@ export const GET = guard(async (req: NextRequest) => {
     // 5) upsert connections
     const baseMeta: Record<string, unknown> = {
       fbPageId,
-      scopes: META_SCOPES,
+      scopes,
       adAccounts: adAccountsForMeta,
     };
     if (selectedAdAccount) {
