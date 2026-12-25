@@ -1,7 +1,7 @@
 import { SITE } from "@/lib/site";
 import { SiteFooter, SiteHeader } from "./site-chrome";
 
-/** Header and footer for the public pages (landing, privacy, terms, texting terms). Always light, like the marketing site. */
+/** Header and footer for the public pages (landing, privacy, terms, texting terms, data deletion). Always light, like the marketing site. */
 export function PublicShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-[#fafafa] text-slate-900 [color-scheme:light]">

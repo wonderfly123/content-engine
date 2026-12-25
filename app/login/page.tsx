@@ -60,6 +60,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <Link href="/terms" className={FOOTER_LINK}>
             Terms
           </Link>
+          <Link href="/data-deletion" className={FOOTER_LINK}>
+            Data deletion
+          </Link>
         </footer>
       </section>
     </main>

@@ -165,7 +165,7 @@ describe("initialAccess", () => {
 
 describe("public website", () => {
   it("lets anyone read the landing and policy pages", () => {
-    for (const p of ["/", "/privacy", "/terms", "/texting"]) expect(decideAccess(p, null)).toEqual({ kind: "allow" });
+    for (const p of ["/", "/privacy", "/terms", "/texting", "/data-deletion"]) expect(decideAccess(p, null)).toEqual({ kind: "allow" });
     expect(decideAccess("/privacyx", null)).toEqual({ kind: "redirect", to: "/login" });
   });
 });
@@ -175,6 +175,7 @@ describe("hostRedirect", () => {
   it("keeps the public pages on the bare domain and sends everything else to the app", () => {
     expect(go("nekter.io", "/")).toBeNull();
     expect(go("nekter.io", "/privacy")).toBeNull();
+    expect(go("nekter.io", "/data-deletion")).toBeNull();
     expect(go("www.nekter.io", "/texting")).toBeNull();
     expect(go("nekter.io", "/api/salesmsg/sms")).toBeNull();
     expect(go("nekter.io", "/login")).toBe("https://app.nekter.io/login");
@@ -183,6 +184,7 @@ describe("hostRedirect", () => {
   it("starts the app at the dashboard and sends the public pages to the website", () => {
     expect(go("app.nekter.io", "/")).toBe("/dashboard");
     expect(go("app.nekter.io", "/terms")).toBe("https://nekter.io/terms");
+    expect(go("app.nekter.io", "/data-deletion")).toBe("https://nekter.io/data-deletion");
     expect(go("app.nekter.io", "/login")).toBeNull();
   });
   it("leaves other hosts alone", () => {
