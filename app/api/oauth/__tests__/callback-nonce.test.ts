@@ -21,7 +21,7 @@ const call = (nonce: string | null, cookie?: string) => {
   const headers = cookie ? { cookie: `ce_meta_oauth=${cookie}` } : undefined;
   return GET(new NextRequest(`http://localhost/api/oauth/meta/callback?code=abc&state=${encodeURIComponent(state)}`, { headers }));
 };
-const refusedForNonce = async (res: Response) => res.status === 400 && /not started from this browser/.test(JSON.stringify(await res.json()));
+const refusedForNonce = async (res: Response) => res.status === 303 && new URL(res.headers.get("location")!).searchParams.get("metaError") === "expired";
 
 describe("Meta sign-in return", () => {
   it("is refused when this browser never started a sign-in", async () => {

@@ -3,6 +3,7 @@
 import { Check, ExternalLink, Facebook, Instagram } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { startMetaSignIn } from "@/lib/connections/meta-connect";
 
 interface ChannelConnectCardProps {
   channel: "instagram" | "facebook";
@@ -16,9 +17,6 @@ interface ChannelConnectCardProps {
   scopes: string[];
 }
 
-/** Must match the name the callback reads (app/api/oauth/meta/callback/route.ts). */
-const OAUTH_NONCE_COOKIE = "ce_meta_oauth";
-
 export function ChannelConnectCard({
   channel,
   brandId,
@@ -30,32 +28,10 @@ export function ChannelConnectCard({
   const Icon = channel === "instagram" ? Instagram : Facebook;
   const label = channel === "instagram" ? "Instagram" : "Facebook";
 
-  const buildAuthUrl = (nonce: string): string | null => {
-    if (!appId || !redirectUri) return null;
-    const state = `${brandId}|${nonce}`;
-    const url = new URL("https://www.facebook.com/v21.0/dialog/oauth");
-    url.searchParams.set("client_id", appId);
-    url.searchParams.set("redirect_uri", redirectUri);
-    url.searchParams.set("state", state);
-    url.searchParams.set("scope", scopes.join(","));
-    url.searchParams.set("response_type", "code");
-    return url.toString();
-  };
-
   const canConnect = Boolean(appId && redirectUri);
 
-  /**
-   * Start the Meta sign-in. A one-time value goes into both the link and a short-lived cookie;
-   * the callback only accepts a return that carries the same value, so a link crafted by someone
-   * else cannot attach their account to this brand.
-   */
   const connect = () => {
-    const nonce = crypto.randomUUID();
-    const url = buildAuthUrl(nonce);
-    if (!url) return;
-    const secure = window.location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `${OAUTH_NONCE_COOKIE}=${nonce}; Path=/api/oauth/meta; Max-Age=900; SameSite=Lax${secure}`;
-    window.location.assign(url);
+    if (appId && redirectUri) startMetaSignIn({ brandId, appId, redirectUri, scopes });
   };
 
   return (
