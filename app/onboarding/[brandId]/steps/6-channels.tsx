@@ -9,9 +9,11 @@ import type { Brand } from "../page";
 
 interface Step6Props {
   brand: Brand;
+  /** Why the last Meta connection did not finish. */
+  notice?: string | null;
 }
 
-export async function Step6Channels({ brand }: Step6Props) {
+export async function Step6Channels({ brand, notice }: Step6Props) {
   const rows = await db
     .select({
       channel: channelConnections.channel,
@@ -36,6 +38,12 @@ export async function Step6Channels({ brand }: Step6Props) {
           you&apos;d rather connect from Settings later.
         </p>
       </header>
+
+      {notice && (
+        <p className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive" role="alert">
+          {notice}
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <ChannelConnectCard

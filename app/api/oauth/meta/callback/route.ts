@@ -1,47 +1,35 @@
 /**
- * Meta OAuth callback. Used by onboarding Step 6.
+ * Meta OAuth callback. Used by onboarding and Settings > Social accounts.
  *
  * Flow:
  *   1. Exchange `code` for a short-lived user access token
  *   2. Exchange short→long-lived (60-day) user token
  *   3. Fetch user's FB Pages list (need at least one)
- *      - If multi-page and no ?page_id= → return 200 JSON with the list so
- *        the client can prompt selection (a future UI Task 9 will own the
- *        selection screen — for v1 we redirect to a simple page).
+ *      - Several Pages and none named in `state`: redirect to the chooser
+ *        (app/connect/meta/choose), which starts the sign-in again with the Page in `state`.
  *   4. Fetch the IG Business Account linked to the selected FB Page
  *   5. Upsert `channel_connections` rows for facebook + instagram
  *
- * `state` carries `brandId|nonce` so we know which brand to wire connections
- * onto. Tokens are stored via the `encryptedText` column transformer.
+ * `state` is `brandId|nonce` or `brandId|nonce|pageId` (lib/connections/meta-connect.ts). Tokens are
+ * stored via the `encryptedText` column transformer and never leave the server. A failure sends the
+ * person to Settings with a reason (lib/connections/meta-messages.ts).
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { z } from "zod";
 import { db } from "@/lib/db";
-import { channelConnections, events } from "@/lib/db/schema";
+import { events } from "@/lib/db/schema";
 import type { ConnectedAdAccount } from "@/lib/db/types";
 import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
+import { META_NONCE_COOKIE, parseMetaState } from "@/lib/connections/meta-connect";
+import { socialAccountsPath, type MetaConnectError } from "@/lib/connections/meta-messages";
+import { encodePageChoices, META_CHOICES_COOKIE, META_CHOOSER_PATH } from "@/lib/connections/meta-page-choices";
+import { savedAdAccountId, upsertMetaConnection } from "@/lib/connections/meta-save";
 import { META_ADS_SCOPE } from "@/lib/connections/meta-scopes";
 import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
 
 export const runtime = "nodejs";
 
 const META_API = "https://graph.facebook.com/v21.0";
-
-const stateSchema = z
-  .string()
-  .min(1)
-  .transform((s) => {
-    const [brandId, nonce] = s.split("|");
-    return { brandId, nonce };
-  })
-  .pipe(
-    z.object({
-      brandId: z.string().uuid("state must encode a uuid brand id"),
-      nonce: z.string().optional(),
-    }),
-  );
 
 interface MetaTokenResponse {
   access_token: string;
@@ -79,44 +67,22 @@ async function graphGet<T>(path: string, params: Record<string, string>): Promis
 export const GET = guard(async (req: NextRequest) => {
   const sp = req.nextUrl.searchParams;
   const code = sp.get("code");
-  const stateRaw = sp.get("state");
-  const errorParam = sp.get("error");
-  const pageIdOverride = sp.get("page_id");
+  const state = parseMetaState(sp.get("state"));
+  const backToSettings = (error: MetaConnectError, brandId: string | undefined = state?.brandId) =>
+    NextResponse.redirect(new URL(socialAccountsPath(brandId, error), req.nextUrl.origin), 303);
 
-  if (errorParam) {
-    return NextResponse.json(
-      { error: "Meta OAuth denied", detail: errorParam },
-      { status: 400 },
-    );
-  }
-  if (!code || !stateRaw) {
-    return NextResponse.json(
-      { error: "Missing code or state" },
-      { status: 400 },
-    );
-  }
+  if (sp.get("error")) return backToSettings("denied");
+  if (!code || !state) return backToSettings("invalid");
 
-  const stateParsed = stateSchema.safeParse(stateRaw);
-  if (!stateParsed.success) {
-    return NextResponse.json(
-      { error: "Invalid state", issues: stateParsed.error.flatten() },
-      { status: 400 },
-    );
-  }
   // The brand named in `state` must be the signed-in caller's, before any token exchange or write.
   // Connecting a social account is a brand admin's (403 for editors).
-  const { brandId, workspaceId } = await requireBrandAdmin(stateParsed.data.brandId);
+  const { brandId, workspaceId } = await requireBrandAdmin(state.brandId);
 
   // The return must carry the one-time value this browser set when it started the sign-in
-  // (components/onboarding/channel-connect-card.tsx). Without that, a link built by someone else
-  // could attach their Meta account to this brand.
-  const started = req.cookies.get("ce_meta_oauth")?.value;
-  if (!started || !stateParsed.data.nonce || started !== stateParsed.data.nonce) {
-    return NextResponse.json(
-      { error: "This connection was not started from this browser, or it expired. Go back to Channels and press Connect again." },
-      { status: 400 },
-    );
-  }
+  // (lib/connections/meta-connect.ts). Without that, a link built by someone else could attach
+  // their Meta account to this brand.
+  const started = req.cookies.get(META_NONCE_COOKIE)?.value;
+  if (!started || !state.nonce || started !== state.nonce) return backToSettings("expired", brandId);
 
   const appId = process.env.META_APP_ID;
   const appSecret = process.env.META_APP_SECRET;
@@ -124,12 +90,7 @@ export const GET = guard(async (req: NextRequest) => {
     process.env.META_OAUTH_REDIRECT_URI ??
     `${req.nextUrl.origin}/api/oauth/meta/callback`;
 
-  if (!appId || !appSecret) {
-    return NextResponse.json(
-      { error: "Meta OAuth not configured (META_APP_ID/SECRET missing)" },
-      { status: 500 },
-    );
-  }
+  if (!appId || !appSecret) return backToSettings("not_configured", brandId);
 
   // The same permissions the Connect button asked for: they depend on the brand's organization.
   const scopes = metaScopesForWorkspace(workspaceId);
@@ -162,37 +123,15 @@ export const GET = guard(async (req: NextRequest) => {
     });
     const pages = pagesRes.data ?? [];
 
-    if (pages.length === 0) {
-      return NextResponse.json(
-        { error: "No Facebook Pages found on this account" },
-        { status: 400 },
-      );
-    }
+    if (pages.length === 0) return backToSettings("no_pages", brandId);
 
-    // If multi-page and no override, surface the list to the client.
     let page = pages[0];
-    if (pages.length > 1) {
-      if (pageIdOverride) {
-        const match = pages.find((p) => p.id === pageIdOverride);
-        if (!match) {
-          return NextResponse.json(
-            { error: "page_id not in user's page list" },
-            { status: 400 },
-          );
-        }
-        page = match;
-      } else {
-        return NextResponse.json({
-          needsPageSelection: true,
-          pages: pages.map((p) => ({ id: p.id, name: p.name })),
-        });
-      }
-    }
-    if (!page) {
-      return NextResponse.json(
-        { error: "Failed to select a Page" },
-        { status: 400 },
-      );
+    if (state.pageId) {
+      const match = pages.find((p) => p.id === state.pageId);
+      if (!match) return backToSettings("page_missing", brandId);
+      page = match;
+    } else if (pages.length > 1) {
+      return toChooser(req, brandId, pages);
     }
 
     const fbPageId = page.id;
@@ -219,8 +158,7 @@ export const GET = guard(async (req: NextRequest) => {
     //     ads permissions were not asked for; a refused or failed lookup also means none.
     //     If 0, the brand is organic-only — that's fine.
     //     If 1, auto-select.
-    //     If >1 and no ?ad_account_id= override → surface picker.
-    const adAccountIdOverride = sp.get("ad_account_id");
+    //     If >1, keep the one this brand already uses; otherwise leave ads unconnected.
     const noAdAccounts = { data: [] as MetaAdAccount[] };
     const adAccountsRes = scopes.includes(META_ADS_SCOPE)
       ? await graphGet<{ data: MetaAdAccount[] }>("/me/adaccounts", {
@@ -243,23 +181,8 @@ export const GET = guard(async (req: NextRequest) => {
     if (adAccounts.length === 1) {
       selectedAdAccount = adAccounts[0];
     } else if (adAccounts.length > 1) {
-      if (adAccountIdOverride) {
-        selectedAdAccount = adAccounts.find(
-          (a) => a.id === adAccountIdOverride,
-        );
-        if (!selectedAdAccount) {
-          return NextResponse.json(
-            { error: "ad_account_id not in user's ad account list" },
-            { status: 400 },
-          );
-        }
-      } else {
-        return NextResponse.json({
-          needsAdAccountSelection: true,
-          pageId: fbPageId,
-          adAccounts: adAccountsForMeta,
-        });
-      }
+      const saved = await savedAdAccountId(brandId);
+      selectedAdAccount = adAccounts.find((a) => a.id === saved);
     }
 
     // 5) upsert connections
@@ -275,7 +198,7 @@ export const GET = guard(async (req: NextRequest) => {
       baseMeta.adAccountBusinessId = selectedAdAccount.business?.id;
     }
 
-    await upsertConnection(brandId, "facebook", {
+    await upsertMetaConnection(brandId, "facebook", {
       externalAccountId: fbPageId,
       token: pageToken,
       expiresAt,
@@ -283,7 +206,7 @@ export const GET = guard(async (req: NextRequest) => {
     });
 
     if (igBusinessId) {
-      await upsertConnection(brandId, "instagram", {
+      await upsertMetaConnection(brandId, "instagram", {
         externalAccountId: igBusinessId,
         token: pageToken, // IG Graph operates with the Page token
         expiresAt,
@@ -302,9 +225,11 @@ export const GET = guard(async (req: NextRequest) => {
         `ads=${selectedAdAccount?.id ?? (adAccounts.length === 0 ? "none" : "unset")})`,
     });
 
-    return NextResponse.redirect(
-      new URL(`/onboarding/${brandId}?step=6&connected=1`, req.nextUrl.origin),
-    );
+    const done = igBusinessId
+      ? NextResponse.redirect(new URL(`/onboarding/${brandId}?step=6&connected=1`, req.nextUrl.origin))
+      : backToSettings("no_instagram", brandId);
+    done.cookies.delete({ name: META_CHOICES_COOKIE, path: "/connect/meta" });
+    return done;
   } catch (err) {
     const detail = (err as Error).message;
     await db.insert(events).values({
@@ -314,57 +239,22 @@ export const GET = guard(async (req: NextRequest) => {
       actor: "system",
       note: `Meta OAuth failed: ${detail}`,
     });
-    return NextResponse.json(
-      { error: "Meta OAuth failed", detail },
-      { status: 500 },
-    );
+    return backToSettings("failed", brandId);
   }
 });
 
-interface UpsertArgs {
-  externalAccountId: string;
-  token: string;
-  expiresAt: Date | null;
-  meta: Record<string, unknown>;
+/** Several Pages: hand their names and ids (no tokens) to the chooser. */
+function toChooser(req: NextRequest, brandId: string, pages: MetaPage[]): NextResponse {
+  const url = new URL(META_CHOOSER_PATH, req.nextUrl.origin);
+  url.searchParams.set("brandId", brandId);
+  const res = NextResponse.redirect(url, 303);
+  const choices = pages.map((p) => ({ id: p.id, name: p.name || `Page ${p.id}` }));
+  res.cookies.set(META_CHOICES_COOKIE, encodePageChoices({ brandId, pages: choices }), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: req.nextUrl.protocol === "https:",
+    path: "/connect/meta",
+    maxAge: 900,
+  });
+  return res;
 }
-
-async function upsertConnection(
-  brandId: string,
-  channel: "facebook" | "instagram",
-  args: UpsertArgs,
-): Promise<void> {
-  const [existing] = await db
-    .select({ id: channelConnections.id })
-    .from(channelConnections)
-    .where(
-      and(
-        eq(channelConnections.brandId, brandId),
-        eq(channelConnections.channel, channel),
-      ),
-    );
-
-  if (existing) {
-    await db
-      .update(channelConnections)
-      .set({
-        externalAccountId: args.externalAccountId,
-        accessToken: args.token,
-        tokenExpiresAt: args.expiresAt,
-        status: "connected",
-        connectedAt: new Date(),
-        metaJson: args.meta,
-      })
-      .where(eq(channelConnections.id, existing.id));
-  } else {
-    await db.insert(channelConnections).values({
-      brandId,
-      channel,
-      externalAccountId: args.externalAccountId,
-      accessToken: args.token,
-      tokenExpiresAt: args.expiresAt,
-      status: "connected",
-      metaJson: args.meta,
-    });
-  }
-}
-

@@ -28,6 +28,7 @@ import { MusicLibrary } from "./music/music-library";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
 import { chatsEnabled } from "@/lib/brands/chats";
+import { metaConnectMessage } from "@/lib/connections/meta-messages";
 import { resolveSettingsTab } from "./tabs";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +39,7 @@ const triggerClass =
 export const dynamic = "force-dynamic";
 
 interface SettingsPageProps {
-  searchParams?: Promise<{ brandId?: string; tab?: string }>;
+  searchParams?: Promise<{ brandId?: string; tab?: string; metaError?: string }>;
 }
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
@@ -198,7 +199,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             )}
 
             <TabsContent value="social-accounts" className="space-y-4 pt-4">
-              {brandAdmin ? <Step6Channels brand={activeBrand} /> : brandAdminOnly}
+              {brandAdmin ? <Step6Channels brand={activeBrand} notice={metaConnectMessage(sp.metaError)} /> : brandAdminOnly}
               <Card>
                 <CardHeader>
                   <CardTitle>Google Drive / Dropbox</CardTitle>
