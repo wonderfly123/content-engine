@@ -10,7 +10,7 @@ recording per permission, and check the icon, privacy policy, terms and data del
 
 ## Ask only for what the recording can show
 
-The Meta app lists 20 permissions. Nekter's Connect button asks for the seven below, plus up to five
+The Meta app lists 20 permissions. Nekter's Connect button asks for the five below, plus up to five
 more behind switches in `lib/connections/meta-scopes.ts`, for chosen organizations only. On the App Review page, press "remove" on
 everything that is not in the first table; that removes it from this request only, not from the app.
 
@@ -19,12 +19,14 @@ everything that is not in the first table; that removes it from this request onl
 | Permission | What Nekter does with it | What the recording shows |
 |---|---|---|
 | `pages_show_list` | Lists the Facebook Pages the person manages so Nekter can find the Page their Instagram account is linked to. | Settings > Social accounts > Connect, the Facebook dialog, then the connected account's name in Nekter. |
-| `pages_read_engagement` | Reads the Page's name and its linked Instagram account, and the Page's post results for Analytics. | The same connection, then Analytics > Organic for the brand. |
+| `pages_read_engagement` | Reads the Page's name, follower count and linked Instagram account. | The same connection, then Analytics > Organic for the brand. |
 | `instagram_basic` | Reads the Instagram account's name, picture and its posts so past posts appear in Assets and the Calendar. | The connected account in Settings, then its posts in Assets. |
 | `instagram_content_publish` | Publishes the reels, carousels and stories the person approved and scheduled in Nekter. | Approve a cut, schedule it, and show the post live on Instagram. |
 | `instagram_manage_insights` | Reads reach, views, likes, saves and shares for the account and each post, shown in Analytics. | Analytics > Organic and one post's results. |
-| `pages_manage_posts` | Publishes the same approved post to the linked Facebook Page when the person chooses Facebook too. | Schedule a post to Facebook and show it on the Page. |
-| `read_insights` | Reads the Facebook Page's reach and engagement for Analytics. | Analytics > Organic with Facebook numbers. |
+
+That is five: `pages_show_list`, `pages_read_engagement`, `instagram_basic`, `instagram_content_publish` and
+`instagram_manage_insights`. `pages_manage_posts` and `read_insights` were dropped because Nekter does not publish to
+Facebook Pages or read Page insights, so there is nothing to record for them.
 
 ### Leave out of the first submission
 
@@ -39,10 +41,10 @@ everything that is not in the first table; that removes it from this request onl
 
 1. Answered. The three switches now apply only to the organizations listed in
    `META_EXTRA_SCOPE_WORKSPACE_IDS` (comma-separated organization ids, server only). Every other
-   organization is asked for the seven permissions in the first table, and an empty or unset list means
+   organization is asked for the five permissions in the first table, and an empty or unset list means
    every organization is. Before this is deployed, set the variable in production to the owner's
-   organization id so it keeps all twelve. A listed brand keeps them on reconnect; a brand of an
-   unlisted organization that reconnects is recorded with the seven.
+   organization id so it keeps all ten. A listed brand keeps them on reconnect; a brand of an
+   unlisted organization that reconnects is recorded with the five.
 2. Without `business_management`, Pages owned through a Meta business portfolio may not be listed and
    the connection would fail with "No Facebook Pages found on this account". Test a connection with the
    ads switch off before relying on it.

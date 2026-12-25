@@ -21,7 +21,7 @@ describe("metaScopes", () => {
 
   it("asks an organization that is not listed for the base permissions only", () => {
     expect(metaScopes(false, ALL_ON)).toEqual([...META_BASE_SCOPES]);
-    expect(META_BASE_SCOPES).toHaveLength(7);
+    expect(META_BASE_SCOPES).toHaveLength(5);
   });
 });
 

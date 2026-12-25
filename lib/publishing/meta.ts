@@ -113,7 +113,7 @@ export class MetaPublisher implements Publisher {
    * Planned Graph endpoints:
    *   - GET https://www.facebook.com/{version}/dialog/oauth
    *       ?client_id={appId}&redirect_uri={redirectUri}
-   *       &scope=instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,pages_manage_posts
+   *       &scope=instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,instagram_manage_insights
    *   - POST /oauth/access_token (exchange code → short-lived token)
    *   - GET  /oauth/access_token?grant_type=fb_exchange_token (→ long-lived ~60d)
    *   - GET  /me/accounts (list FB pages + IG accounts)

@@ -28,7 +28,7 @@ export default function DataDeletionPage() {
         {SITE.productName} account and ask us to delete your data. We delete it, including the saved access key, within
         30 days and send you a confirmation.
       </p>
-      <p>Posts already published stay on Instagram and Facebook. You can delete those there.</p>
+      <p>Posts already published stay on Instagram. You can delete those there.</p>
 
       <h2>What we may keep</h2>
       <p>We may keep records that the law requires us to keep.</p>
