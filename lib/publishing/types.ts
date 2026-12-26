@@ -146,6 +146,8 @@ export class PublisherError extends Error {
       | 'missing_config'
       | 'token_expired'
       | 'api_error'
+      /** The platform may have the post although no id for it was kept: trying again could post it twice. */
+      | 'unconfirmed'
       | 'unsupported_channel'
       | 'unknown',
     public readonly cause?: unknown,

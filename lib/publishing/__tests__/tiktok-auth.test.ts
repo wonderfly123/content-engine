@@ -106,9 +106,11 @@ describe("the brand's TikTok account", () => {
     await connect(60 * MIN);
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     const http = answer({ error: "invalid_request" }, 400);
-    expect(await disconnectTikTok(a.brandId, http)).toBeNull();
+    expect(await disconnectTikTok(a.brandId, http)).toEqual({ ok: true, removed: true });
     expect(String(http.mock.calls[0][0])).toMatch(/oauth\/revoke\/$/);
     expect(await row()).toBeUndefined();
     quiet.mockRestore();
+    expect(await disconnectTikTok(a.brandId, http)).toEqual({ ok: true, removed: false });
+    expect(http).toHaveBeenCalledTimes(1);
   });
 });

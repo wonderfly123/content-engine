@@ -13,11 +13,12 @@ import {
   chunkPlan, fetchCreatorInfo, fetchPostStatus, initVideoPost, isTokenError, TikTokApiError, TIKTOK_MAX_VIDEO_BYTES, uploadVideo, videoSizeAt,
   type FetchLike, type TikTokPostInfo, type TikTokSource,
 } from "./tiktok-api";
-import { freshTikTokConnection, tiktokEnabled } from "./tiktok-auth";
+import { freshTikTokConnection, tiktokEnabled, tiktokVerifiedPrefix } from "./tiktok-auth";
 import { tiktokLengthProblem, type TikTokCreator } from "./tiktok-options";
 import { PublisherError, type AnalyticsSnapshot, type Asset, type ChannelConnection, type Post, type PublishCheck, type Publisher, type PublishHooks, type PublishResult } from "./types";
 
 export const RECONNECT_TIKTOK = "The TikTok connection has ended. Reconnect TikTok in Settings > Social accounts.";
+export const TIKTOK_START_UNCONFIRMED = "TikTok may have received this post, but its answer was lost. Look on the TikTok account before scheduling it again: it may be there.";
 const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
 
 /** Why TikTok could not post the video, in plain words (get-video-status, `fail_reason`). */
@@ -55,7 +56,7 @@ export class TikTokPublisher implements Publisher {
     if (!tiktokEnabled()) throw new PublisherError("TikTok Publisher requires TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET to be set in the environment.", "missing_config");
     this.http = opts.httpClient ?? ((input, init) => fetch(input, init));
     this.load = opts.loadConnection ?? ((brandId, o) => freshTikTokConnection(brandId, o));
-    this.verifiedPrefix = opts.verifiedUrlPrefix ?? process.env.TIKTOK_VERIFIED_URL_PREFIX?.trim() ?? "";
+    this.verifiedPrefix = opts.verifiedUrlPrefix ?? tiktokVerifiedPrefix();
   }
 
   async connect(): Promise<ChannelConnection> {
@@ -70,7 +71,8 @@ export class TikTokPublisher implements Publisher {
     if (!options) throw new PublisherError("This post has no TikTok choices saved (who can see it). Unschedule it and schedule it again.", "missing_config");
 
     try {
-      const { token, creator } = await this.creatorFor(post.brand_id);
+      const { conn, value: creator } = await this.withToken(post.brand_id, (t) => fetchCreatorInfo(this.http, t));
+      const token = conn.access_token;
       if (!creator.privacyOptions.includes(options.privacy)) throw new TikTokApiError("privacy_level_option_mismatch", "This TikTok account no longer allows the chosen visibility. Unschedule the post and choose again.");
       const tooLong = tiktokLengthProblem(video.duration_sec, creator.maxSeconds);
       if (tooLong) throw new PublisherError(tooLong, "missing_config");
@@ -87,8 +89,7 @@ export class TikTokPublisher implements Publisher {
       };
 
       if (this.verifiedPrefix && video.storage_url.startsWith(this.verifiedPrefix)) {
-        const { publishId } = await initVideoPost(this.http, token, info, { source: "PULL_FROM_URL", video_url: video.storage_url });
-        await hooks.onContainer?.(publishId);
+        const publishId = await this.startPull(token, info, video.storage_url, hooks);
         return { externalId: "", url: "", pending: true, containerId: publishId };
       }
 
@@ -108,8 +109,7 @@ export class TikTokPublisher implements Publisher {
 
   async checkPublish(brandId: string, publishId: string): Promise<PublishCheck> {
     try {
-      const conn = await this.connection(brandId);
-      const s = await fetchPostStatus(this.http, conn.access_token, publishId);
+      const { conn, value: s } = await this.withToken(brandId, (token) => fetchPostStatus(this.http, token, publishId));
       if (s.status === "PUBLISH_COMPLETE") {
         const username = conn.meta_json?.username;
         const profile = typeof username === "string" && username ? `https://www.tiktok.com/@${username}` : "";
@@ -129,7 +129,7 @@ export class TikTokPublisher implements Publisher {
   /** What the brand's account may post right now (the schedule form shows it, as TikTok requires). */
   async creatorInfo(brandId: string): Promise<TikTokCreator> {
     try {
-      return (await this.creatorFor(brandId)).creator;
+      return (await this.withToken(brandId, (token) => fetchCreatorInfo(this.http, token))).value;
     } catch (err) {
       throw asPublisherError(err);
     }
@@ -150,15 +150,30 @@ export class TikTokPublisher implements Publisher {
     return conn;
   }
 
-  /** Creator info; a token TikTok refuses is renewed once (which also marks a dead connection expired). */
-  private async creatorFor(brandId: string): Promise<{ token: string; creator: TikTokCreator }> {
+  /** One call with the brand's token; a token TikTok refuses is renewed once (which also marks a dead connection expired). */
+  private async withToken<T>(brandId: string, ask: (token: string) => Promise<T>): Promise<{ conn: ChannelConnection; value: T }> {
     const conn = await this.connection(brandId);
     try {
-      return { token: conn.access_token, creator: await fetchCreatorInfo(this.http, conn.access_token) };
+      return { conn, value: await ask(conn.access_token) };
     } catch (err) {
       if (!(err instanceof TikTokApiError) || err.code !== "access_token_invalid") throw err;
       const renewed = await this.connection(brandId, { force: true });
-      return { token: renewed.access_token, creator: await fetchCreatorInfo(this.http, renewed.access_token) };
+      return { conn: renewed, value: await ask(renewed.access_token) };
+    }
+  }
+
+  /**
+   * Has TikTok pull the video. It starts on its own as soon as it accepts the request, so when the answer or the id is
+   * lost nobody can tell whether the video is going up: that ends the post (`unconfirmed`) instead of trying again.
+   */
+  private async startPull(token: string, info: TikTokPostInfo, url: string, hooks: PublishHooks): Promise<string> {
+    try {
+      const { publishId } = await initVideoPost(this.http, token, info, { source: "PULL_FROM_URL", video_url: url });
+      await hooks.onContainer?.(publishId);
+      return publishId;
+    } catch (err) {
+      const refused = err instanceof TikTokApiError && !/^(http_|internal_error$|no_publish_id$)/.test(err.code);
+      throw refused ? err : new PublisherError(TIKTOK_START_UNCONFIRMED, "unconfirmed", err);
     }
   }
 }

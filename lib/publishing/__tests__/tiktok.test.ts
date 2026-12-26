@@ -105,6 +105,25 @@ describe('TikTokPublisher', () => {
   });
 
   it.each([
+    ['the answer is lost', new Error('socket hang up'), 'unconfirmed'],
+    ['TikTok has a server error', new Response('oops', { status: 502 }), 'unconfirmed'],
+    ['TikTok refuses it', refused('url_ownership_unverified', 403), 'api_error'],
+  ])('a pull when %s ends as %s', async (_name, answer, code) => {
+    vi.stubEnv('TIKTOK_VERIFIED_URL_PREFIX', 'https://media.example.com/');
+    const w = world(1000, (c) => (c.url.endsWith('/video/init/') ? answer : undefined));
+    await expect(w.pub.publish(post, [video])).rejects.toMatchObject({ code });
+  });
+
+  it('a pull whose id could not be saved is unconfirmed; an upload is not, as nothing was sent', async () => {
+    const onContainer = async () => { throw new Error('db down'); };
+    const upload = world(1000);
+    await expect(upload.pub.publish(post, [video], { onContainer })).rejects.toThrow('db down');
+    expect(upload.to('upload.example.com')).toHaveLength(0);
+    vi.stubEnv('TIKTOK_VERIFIED_URL_PREFIX', 'https://media.example.com/');
+    await expect(world(1000).pub.publish(post, [video], { onContainer })).rejects.toMatchObject({ code: 'unconfirmed' });
+  });
+
+  it.each([
     ['a visibility the account does not have', { ...post, tiktok: { ...options, privacy: 'FOLLOWER_OF_CREATOR' as const } }, video, /no longer allows/],
     ['a video longer than the account may post', post, { ...video, duration_sec: 700 }, /up to 600 seconds/],
     ['a post with no TikTok choices', { ...post, tiktok: null }, video, /no TikTok choices/],
@@ -161,6 +180,17 @@ describe('TikTokPublisher.checkPublish', () => {
     expect(await check(data('{"status":"PUBLISH_COMPLETE","publicaly_available_post_id":[7512345678901234567]}'))).toEqual({
       state: 'published', externalId: '7512345678901234567', url: 'https://www.tiktok.com/@coco/video/7512345678901234567',
     });
+  });
+  it('renews a token TikTok refuses, once', async () => {
+    let first = true;
+    const w = world(1, (c) => {
+      if (!c.url.endsWith('/status/fetch/')) return undefined;
+      if (!first) return ok({ status: 'PROCESSING_DOWNLOAD' });
+      first = false;
+      return refused('access_token_invalid', 401);
+    });
+    expect(await w.pub.checkPublish('b', 'v_pub.1')).toEqual({ state: 'processing' });
+    expect(w.loadConnection).toHaveBeenLastCalledWith('b', { force: true });
   });
   it('is published with the profile link when TikTok gives no public id', async () => {
     expect(await check(data('{"status":"PUBLISH_COMPLETE"}'))).toEqual({ state: 'published', externalId: '', url: 'https://www.tiktok.com/@coco' });

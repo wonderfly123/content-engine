@@ -15,8 +15,8 @@ export const GET = guard(async (req: NextRequest) => {
 
 export const DELETE = guard(async (req: NextRequest) => {
   const { brandId } = await requireBrandAdmin(req.nextUrl.searchParams.get("brandId"));
-  const problem = await disconnectTikTok(brandId);
-  if (problem) return NextResponse.json({ error: problem }, { status: 409 });
-  await db.insert(events).values({ entityType: "brand", entityId: brandId, brandId, actor: "user", note: "Disconnected TikTok" });
+  const done = await disconnectTikTok(brandId);
+  if (!done.ok) return NextResponse.json({ error: done.problem }, { status: 409 });
+  if (done.removed) await db.insert(events).values({ entityType: "brand", entityId: brandId, brandId, actor: "user", note: "Disconnected TikTok" });
   return NextResponse.json({ ok: true });
 });

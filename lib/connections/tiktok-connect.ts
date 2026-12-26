@@ -47,6 +47,7 @@ export const TIKTOK_CONNECT_MESSAGES = {
   invalid: "TikTok sent back an incomplete sign-in. Press Connect again.",
   not_configured: "TikTok connections are not set up yet. Contact Nekter Support.",
   no_posting: "TikTok was not connected: posting was not allowed. Press Connect again and leave the posting permission on.",
+  other_account: "The TikTok account was not changed: posts are still scheduled for the connected one. Unschedule them first, or sign in to TikTok with that account.",
   failed: "TikTok could not finish the connection. Press Connect to try again.",
 } as const;
 export type TikTokConnectError = keyof typeof TIKTOK_CONNECT_MESSAGES;

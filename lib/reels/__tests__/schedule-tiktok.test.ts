@@ -18,7 +18,7 @@ vi.mock("@/lib/db", async () => {
 });
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 
-import { disconnectTikTok, saveTikTokConnection } from "@/lib/connections/tiktok-account";
+import { disconnectTikTok, movesWaitingPosts, saveTikTokConnection } from "@/lib/connections/tiktok-account";
 import { postMark } from "@/lib/calendar/post-view";
 import type { TikTokPostOptions } from "@/lib/publishing/tiktok-options";
 import { placementLabel } from "../placement";
@@ -112,6 +112,26 @@ describe("scheduling to TikTok", () => {
 
   it("holds the connection while a post waits for it", async () => {
     await schedule();
-    expect(await disconnectTikTok(a.brandId, vi.fn())).toMatch(/A TikTok post is still scheduled/);
+    expect(await disconnectTikTok(a.brandId, vi.fn())).toMatchObject({ ok: false, problem: expect.stringMatching(/A TikTok post is still scheduled/) });
+  });
+
+  it("holds the account while a post waits for it, a failed one about to be tried again too", async () => {
+    expect(await movesWaitingPosts(a.brandId, "another")).toBe(false);
+    const { postId } = await schedule();
+    expect(await movesWaitingPosts(a.brandId, "another")).toBe(true);
+    expect(await movesWaitingPosts(a.brandId, "o")).toBe(false);
+    await db.update(schema.posts).set({ status: "failed", publishAttempts: 1 }).where(eq(schema.posts.id, postId!));
+    expect(await movesWaitingPosts(a.brandId, "another")).toBe(true);
+    await db.update(schema.posts).set({ publishAttempts: 3 }).where(eq(schema.posts.id, postId!));
+    expect(await movesWaitingPosts(a.brandId, "another")).toBe(false);
+  });
+
+  it("can be unscheduled after it finally failed, not while it is going out", async () => {
+    const { postId } = await schedule();
+    await db.update(schema.posts).set({ status: "publishing", externalContainerId: "v1" }).where(eq(schema.posts.id, postId!));
+    await expect(unscheduleUploadedCut(scope(), ref)).rejects.toThrow(/already posting/);
+    await db.update(schema.posts).set({ status: "failed", publishAttempts: 3 }).where(eq(schema.posts.id, postId!));
+    expect(await unscheduleUploadedCut(scope(), ref)).toMatchObject({ stage: "final_review" });
+    expect(await db.select().from(schema.posts).where(eq(schema.posts.id, postId!))).toEqual([]);
   });
 });

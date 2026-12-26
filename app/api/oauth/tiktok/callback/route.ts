@@ -5,7 +5,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { guard, requireBrandAdmin } from "@/lib/auth/workspace";
-import { saveTikTokConnection } from "@/lib/connections/tiktok-account";
+import { movesWaitingPosts, saveTikTokConnection } from "@/lib/connections/tiktok-account";
 import { parseTikTokState, TIKTOK_COOKIE_PATH, TIKTOK_NONCE_COOKIE, TIKTOK_POST_SCOPE, tiktokRedirectUri, tiktokSettingsPath, type TikTokConnectError } from "@/lib/connections/tiktok-connect";
 import { db } from "@/lib/db";
 import { events } from "@/lib/db/schema";
@@ -40,6 +40,8 @@ export const GET = guard(async (req: NextRequest) => {
     const tokens = await exchangeTikTokCode(app, code, tiktokRedirectUri(req.nextUrl.origin));
     // A person can switch single permissions off on TikTok's page.
     if (!tokens.scopes.includes(TIKTOK_POST_SCOPE)) return back("no_posting", brandId);
+    // The token is left alone: another brand may have that account connected.
+    if (await movesWaitingPosts(brandId, tokens.openId)) return back("other_account", brandId);
     // The names are only for show: the connection is good without them.
     const [creator, displayName] = await Promise.all([
       fetchCreatorInfo(fetch, tokens.accessToken).catch(() => null),

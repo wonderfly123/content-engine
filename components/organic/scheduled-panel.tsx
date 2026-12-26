@@ -54,6 +54,8 @@ export function ScheduledPanel({
   const status = statusMark(post.status);
   const queued = post.status === "queued";
   const canMove = canApprove && queued;
+  // A TikTok post that failed can go back to Final review too.
+  const canUnschedule = canApprove && (queued || (post.status === "failed" && mark === "tiktok"));
   const story = mark === "story";
   const tiktok = mark === "tiktok";
   const id = (n: string) => `post-${n}-${post.id}`;
@@ -166,13 +168,13 @@ export function ScheduledPanel({
               <Link href={`/drafts/${post.draftId}`}><FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Open draft</Link>
             </Button>
           )}
-          {cut && canApprove && queued && (
+          {cut && canUnschedule && (
             <Button variant="outline" size="sm" className="min-h-9" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
               <Undo2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />{unschedule.isPending ? "Unscheduling…" : "Unschedule"}
             </Button>
           )}
         </div>
-        {cut && canApprove && queued && <p className="text-xs text-muted-foreground">Unschedule takes it off the calendar and back to Final review.</p>}
+        {cut && canUnschedule && <p className="text-xs text-muted-foreground">Unschedule takes it off the calendar and back to Final review.</p>}
       </div>
     </section>
   );

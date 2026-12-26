@@ -28,6 +28,8 @@ export function tiktokApp(): TikTokApp | null {
   const clientSecret = process.env.TIKTOK_CLIENT_SECRET?.trim();
   return clientKey && clientSecret ? { clientKey, clientSecret } : null;
 }
+/** A URL prefix verified for the TikTok app: TikTok pulls the videos under it. "" (the default) uploads every video. */
+export const tiktokVerifiedPrefix = (): string => process.env.TIKTOK_VERIFIED_URL_PREFIX?.trim() ?? "";
 export const tiktokEnabled = (): boolean => tiktokApp() !== null;
 
 export interface TikTokTokens {

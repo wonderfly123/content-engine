@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
   process.env.TOKEN_ENCRYPTION_KEY ??= "0000000000000000000000000000000000000000000000000000000000000000";
-  return { save: vi.fn(), notes: [] as string[] };
+  return { save: vi.fn(), moves: vi.fn(async () => false), notes: [] as string[] };
 });
 vi.mock("@/lib/auth/workspace", () => ({
   guard: <A extends unknown[]>(handler: (...args: A) => unknown) => handler,
   requireBrandAdmin: async (brandId: string) => ({ brandId, role: "brand_admin" }),
 }));
-vi.mock("@/lib/connections/tiktok-account", () => ({ saveTikTokConnection: h.save }));
+vi.mock("@/lib/connections/tiktok-account", () => ({ saveTikTokConnection: h.save, movesWaitingPosts: h.moves }));
 vi.mock("@/lib/db", () => ({ db: { insert: () => ({ values: async (v: { note: string }) => { h.notes.push(v.note); } }) }, schema: { channelConnections: {} } }));
 
 const { GET: start } = await import("../tiktok/start/route");
@@ -83,6 +83,11 @@ describe("TikTok sign-in return", () => {
   it("does not connect an account that did not allow posting", async () => {
     http.mockImplementation(async () => Response.json({ ...tokens, scope: "user.info.basic" }));
     expect(errorOf(await comeBack({ code: "c", state: `${BRAND}|mine` }, "mine"))).toBe("no_posting");
+    expect(h.save).not.toHaveBeenCalled();
+  });
+  it("does not swap the account while posts are scheduled for the connected one", async () => {
+    h.moves.mockResolvedValueOnce(true);
+    expect(errorOf(await comeBack({ code: "c", state: `${BRAND}|mine` }, "mine"))).toBe("other_account");
     expect(h.save).not.toHaveBeenCalled();
   });
   it("reports a failed exchange without writing a token anywhere", async () => {
