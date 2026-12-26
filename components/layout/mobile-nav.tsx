@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calendar, FolderOpen, LayoutDashboard, Lightbulb, Megaphone, MessageCircle, MoreHorizontal, Share2, TrendingUp, type LucideIcon } from "lucide-react";
+import { Calendar, FolderOpen, LayoutDashboard, Lightbulb, Megaphone, MessageCircle, MessagesSquare, MoreHorizontal, Share2, TrendingUp, type LucideIcon } from "lucide-react";
 import { useCommentsNav } from "@/app/(brand)/comments/use-comment-replies";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useChatsEnabled } from "@/lib/stores/brand-store";
 import { cn } from "@/lib/utils";
 import { BrandSwitcher } from "./brand-switcher";
 import { NavCount } from "./nav-link";
@@ -51,8 +52,13 @@ export function MobileNav() {
   const modalOpen = useModalOpen();
   const user = useCurrentUser();
   const comments = useCommentsNav();
-  // Comments is there only while the active brand has comment replies on.
-  const more = comments.shown ? [{ href: "/comments", icon: MessageCircle, label: "Comments" }, ...moreLinks] : moreLinks;
+  const chatsOn = useChatsEnabled();
+  // Chats is there only while the active brand has Chats on, Comments only while it has comment replies on.
+  const more = [
+    ...(chatsOn ? [{ href: "/chats", icon: MessagesSquare, label: "Chats" }] : []),
+    ...(comments.shown ? [{ href: "/comments", icon: MessageCircle, label: "Comments" }] : []),
+    ...moreLinks,
+  ];
   const moreActive = more.some((l) => isActive(pathname, l.href));
 
   // Choosing a destination closes the sheet.
@@ -85,7 +91,7 @@ export function MobileNav() {
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent side="bottom" className="gap-3 rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden">
           <SheetTitle>More</SheetTitle>
-          <SheetDescription className="sr-only">{comments.shown ? "Comments, inspiration" : "Inspiration"}, paid, organic analytics, switch brand and your account.</SheetDescription>
+          <SheetDescription className="sr-only">{[chatsOn && "chats", comments.shown && "comments", "inspiration"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}, paid, organic analytics, switch brand and your account.</SheetDescription>
           <div className="flex flex-col gap-1">
             {more.map(({ href, icon: Icon, label }) => (
               <Link key={href} href={href} className={cn("flex items-center gap-3 rounded-md px-3 py-2.5 text-sm", isActive(pathname, href) ? "bg-brand-tint font-medium text-brand-ink" : "text-muted-foreground hover:bg-accent")}>

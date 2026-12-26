@@ -9,6 +9,7 @@ import {
   Lightbulb,
   Megaphone,
   MessageCircle,
+  MessagesSquare,
   Share2,
   TrendingUp,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import Link from "next/link";
 import { Fragment, useRef, useState } from "react";
 import { useCommentsNav } from "@/app/(brand)/comments/use-comment-replies";
 import { NekterLogo } from "@/components/brand/nekter-logo";
+import { useChatsEnabled } from "@/lib/stores/brand-store";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -64,6 +66,8 @@ export function Sidebar() {
   // Null while loading or when sign-in is not configured; the Admin link then stays visible and the server decides.
   const user = useCurrentUser();
   const comments = useCommentsNav();
+  // Chats is there only while Nekter Support has it on for the active brand.
+  const chatsOn = useChatsEnabled();
 
   const onEnter = () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -102,6 +106,7 @@ export function Sidebar() {
             {mainLinks.map((l) => (
               <Fragment key={l.href}>
                 <NavLink {...l} collapsed={collapsed} />
+                {l.href === "/organic" && chatsOn && <NavLink href="/chats" icon={MessagesSquare} label="Chats" collapsed={collapsed} />}
                 {l.href === "/organic" && comments.shown && (
                   <NavLink href="/comments" icon={MessageCircle} label="Comments" count={comments.waiting} collapsed={collapsed} />
                 )}

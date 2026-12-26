@@ -10,7 +10,7 @@ export interface Brand {
   id: string;
   name: string;
   slug: string;
-  /** Chats on for this brand. Missing (an older saved brand) counts as on; the server enforces it either way. */
+  /** Chats on for this brand. Missing counts as off; the server enforces it either way. */
   chatsEnabled?: boolean;
   /** Comment replies on for this brand: the Comments section exists only then. */
   commentRepliesEnabled?: boolean;
@@ -20,13 +20,13 @@ export interface Brand {
   role?: OrganizationRole;
 }
 
-/** Whether Chats is on for a brand (null while none is chosen: on, so nothing flickers away). */
+/** Whether Chats is on for a brand: only an explicit true (none chosen counts as off). */
 export const brandHasChats = (brand: Brand | null | undefined): boolean => brand?.chatsEnabled === true;
 
 /** Chats on or off for the active brand, for hiding every way in. */
 export const useChatsEnabled = (): boolean => useBrandStore((s) => brandHasChats(s.active));
 
-/** Chats on or off for one brand by id (a brand not in the list counts as on; the server enforces it either way). */
+/** Chats on or off for one brand by id (a brand not in the list counts as off; the server enforces it either way). */
 export const useChatsEnabledFor = (brandId: string | null | undefined): boolean =>
   useBrandStore((s) => brandHasChats(s.brands.find((b) => b.id === brandId) ?? (s.active?.id === brandId ? s.active : null)));
 
