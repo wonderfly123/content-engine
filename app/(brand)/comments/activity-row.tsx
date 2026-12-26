@@ -1,0 +1,112 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { formatDistanceStrict } from "date-fns";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { MAX_REPLY, type CommentRepliesResponse, type CommentReplyAction, type CommentReplyActivity, type ReplyStatus } from "@/lib/comment-replies/types";
+import { cn } from "@/lib/utils";
+import { replyRequest } from "./api";
+import { STATUS_LABELS } from "./status";
+
+const BADGES: Record<ReplyStatus, "default" | "secondary" | "destructive" | "outline"> = {
+  pending: "outline",
+  drafted: "default",
+  held: "default",
+  queued: "secondary",
+  sent: "secondary",
+  skipped: "outline",
+  failed: "destructive",
+};
+
+/** One comment, its reply, and what a brand admin can do with it. */
+export function ActivityRow({ brandId, item, canEdit, now }: { brandId: string; item: CommentReplyActivity; canEdit: boolean; now: number }) {
+  const qc = useQueryClient();
+  const key = ["comment-replies", brandId];
+  // The text being written; null while the editor is closed.
+  const [text, setText] = useState<string | null>(null);
+
+  const act = useMutation({
+    mutationFn: (action: CommentReplyAction) => replyRequest(brandId, item.id, action),
+    onSuccess: async (next) => {
+      await qc.cancelQueries({ queryKey: key });
+      qc.setQueryData<CommentRepliesResponse>(key, (old) => old && { ...old, activity: old.activity.map((a) => (a.id === next.id ? next : a)) });
+      setText(null);
+      qc.invalidateQueries({ queryKey: key });
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const busy = act.isPending;
+  const sending = busy && act.variables?.action === "send";
+
+  const actionable = canEdit && (item.status === "drafted" || item.status === "held" || item.status === "failed");
+  const sendAsIs = item.status !== "held" && Boolean(item.reply);
+  const editing = actionable && text !== null;
+  const explained = item.status === "held" || item.status === "skipped" || item.status === "failed";
+
+  const dismiss = (
+    <Button size="sm" variant="ghost" disabled={busy} onClick={() => act.mutate({ action: "dismiss" })}>
+      {busy && !sending ? "Dismissing…" : "Dismiss"}
+    </Button>
+  );
+
+  return (
+    <li className={cn("flex flex-col gap-2 py-3", item.status === "skipped" && "opacity-60")} aria-busy={busy}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-medium">@{item.username}</span>
+        <span className="text-xs text-muted-foreground">{formatDistanceStrict(new Date(item.at), Math.max(now, Date.parse(item.at)), { addSuffix: true })}</span>
+        {item.postUrl && (
+          <a href={item.postUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline-offset-4 hover:underline">
+            View post
+          </a>
+        )}
+        <Badge variant={BADGES[item.status]} className="ml-auto">{STATUS_LABELS[item.status]}</Badge>
+      </div>
+      <p className="whitespace-pre-wrap break-words text-sm">{item.comment}</p>
+      {item.reply && !editing && (
+        <p className="ml-3 whitespace-pre-wrap break-words border-l-2 pl-3 text-sm text-muted-foreground">{item.reply}</p>
+      )}
+      {explained && item.reason && <p className="text-xs text-muted-foreground">{item.reason}</p>}
+
+      {editing ? (
+        <div className="flex flex-col gap-2">
+          <Textarea
+            aria-label={`Reply to @${item.username}`}
+            autoFocus
+            rows={3}
+            value={text}
+            maxLength={MAX_REPLY}
+            disabled={busy}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <div className="flex items-center gap-2">
+            <Button size="sm" disabled={busy || !text.trim()} onClick={() => act.mutate({ action: "send", text: text.trim() })}>
+              {sending ? "Sending…" : "Send"}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setText(null)}>
+              Cancel
+            </Button>
+            <span className="ml-auto text-xs tabular-nums text-muted-foreground">{text.length} / {MAX_REPLY}</span>
+          </div>
+        </div>
+      ) : (
+        actionable && (
+          <div className="flex flex-wrap gap-2">
+            {sendAsIs && (
+              <Button size="sm" disabled={busy} onClick={() => act.mutate({ action: "send" })}>
+                {sending ? "Sending…" : "Send"}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setText((item.reply ?? "").slice(0, MAX_REPLY))}>
+              {sendAsIs ? "Edit" : "Write a reply"}
+            </Button>
+            {dismiss}
+          </div>
+        )
+      )}
+    </li>
+  );
+}

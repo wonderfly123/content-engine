@@ -3,15 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Calendar, FolderOpen, LayoutDashboard, Lightbulb, Megaphone, MoreHorizontal, Share2, TrendingUp, type LucideIcon } from "lucide-react";
+import { Calendar, FolderOpen, LayoutDashboard, Lightbulb, Megaphone, MessageCircle, MoreHorizontal, Share2, TrendingUp, type LucideIcon } from "lucide-react";
+import { useCommentsNav } from "@/app/(brand)/comments/use-comment-replies";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { BrandSwitcher } from "./brand-switcher";
+import { NavCount } from "./nav-link";
 import { UserMenu, useCurrentUser } from "./user-menu";
 
 interface Tab { href: string; icon: LucideIcon; label: string }
 
-// The same icons as the desktop sidebar. Inspiration, Paid and Organic analytics live behind More.
+// The same icons as the desktop sidebar. Comments, Inspiration, Paid and Organic analytics live behind More.
 const tabs: Tab[] = [
   { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { href: "/organic", icon: Share2, label: "Organic" },
@@ -48,7 +50,10 @@ export function MobileNav() {
   const [moreOpen, setMoreOpen] = useState(false);
   const modalOpen = useModalOpen();
   const user = useCurrentUser();
-  const moreActive = moreLinks.some((l) => isActive(pathname, l.href));
+  const comments = useCommentsNav();
+  // Comments is there only while the active brand has comment replies on.
+  const more = comments.shown ? [{ href: "/comments", icon: MessageCircle, label: "Comments" }, ...moreLinks] : moreLinks;
+  const moreActive = more.some((l) => isActive(pathname, l.href));
 
   // Choosing a destination closes the sheet.
   useEffect(() => setMoreOpen(false), [pathname]);
@@ -69,8 +74,9 @@ export function MobileNav() {
             );
           })}
           <button type="button" onClick={() => setMoreOpen(true)} aria-haspopup="dialog" className={tabClass(moreActive)}>
-            <span className={cn("flex h-7 w-12 items-center justify-center rounded-full", moreActive && "bg-brand-tint")}>
+            <span className={cn("relative flex h-7 w-12 items-center justify-center rounded-full", moreActive && "bg-brand-tint")}>
               <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              <NavCount count={comments.waiting} className="absolute right-0.5 top-0" />
             </span>
             <span>More</span>
           </button>
@@ -79,11 +85,12 @@ export function MobileNav() {
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent side="bottom" className="gap-3 rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden">
           <SheetTitle>More</SheetTitle>
-          <SheetDescription className="sr-only">Inspiration, paid, organic analytics, switch brand and your account.</SheetDescription>
+          <SheetDescription className="sr-only">{comments.shown ? "Comments, inspiration" : "Inspiration"}, paid, organic analytics, switch brand and your account.</SheetDescription>
           <div className="flex flex-col gap-1">
-            {moreLinks.map(({ href, icon: Icon, label }) => (
+            {more.map(({ href, icon: Icon, label }) => (
               <Link key={href} href={href} className={cn("flex items-center gap-3 rounded-md px-3 py-2.5 text-sm", isActive(pathname, href) ? "bg-brand-tint font-medium text-brand-ink" : "text-muted-foreground hover:bg-accent")}>
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{label}
+                {href === "/comments" && <NavCount count={comments.waiting} className="ml-auto" />}
               </Link>
             ))}
           </div>

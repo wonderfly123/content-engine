@@ -51,6 +51,25 @@ export interface VoiceExample {
   notes?: string;
 }
 
+/** One plain completion, for features that build their own prompt. */
+export interface CompletionRequest {
+  model: string;
+  system: Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }>;
+  user: string;
+  maxTokens: number;
+}
+
+export interface Completion {
+  text: string;
+  /** Every input token, cached ones included. */
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface TextCompleter {
+  complete(request: CompletionRequest): Promise<Completion>;
+}
+
 /** Local Brand shape — replace with DB type when Task 2 lands. */
 export interface Brand {
   id?: string;

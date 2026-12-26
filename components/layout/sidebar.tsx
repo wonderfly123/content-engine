@@ -8,11 +8,13 @@ import {
   LayoutDashboard,
   Lightbulb,
   Megaphone,
+  MessageCircle,
   Share2,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
+import { useCommentsNav } from "@/app/(brand)/comments/use-comment-replies";
 import { NekterLogo } from "@/components/brand/nekter-logo";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { cn } from "@/lib/utils";
@@ -61,6 +63,7 @@ export function Sidebar() {
   const collapsed = pinnedClosed && !hovered;
   // Null while loading or when sign-in is not configured; the Admin link then stays visible and the server decides.
   const user = useCurrentUser();
+  const comments = useCommentsNav();
 
   const onEnter = () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -97,7 +100,12 @@ export function Sidebar() {
         <ScrollArea className="flex-1">
           <nav className={cn("flex flex-col gap-1 p-2", collapsed && "p-1")}>
             {mainLinks.map((l) => (
-              <NavLink key={l.href} {...l} collapsed={collapsed} />
+              <Fragment key={l.href}>
+                <NavLink {...l} collapsed={collapsed} />
+                {l.href === "/organic" && comments.shown && (
+                  <NavLink href="/comments" icon={MessageCircle} label="Comments" count={comments.waiting} collapsed={collapsed} />
+                )}
+              </Fragment>
             ))}
 
             <SectionLabel collapsed={collapsed}>Analytics</SectionLabel>

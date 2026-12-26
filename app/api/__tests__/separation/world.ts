@@ -60,6 +60,8 @@ export interface Seeded {
   styleSuggestionId: string;
   /** Set by `seedStyleVersion`: a saved version of the brand's "never" editor-style section. */
   styleVersionId?: string;
+  /** Set by `seedCommentReply`: a drafted comment reply waiting on Settings > Comment replies. */
+  commentReplyId?: string;
   /** A track in the brand's music library (Settings > Music), titled "<label> track". */
   musicTrackId: string;
   /** Set by `seedReelCut`: a cut uploaded through the connector, waiting on Review and edit (reel_cuts). */
@@ -249,6 +251,16 @@ export async function seedStyleVersion(db: TestDb, s: Seeded, label: string): Pr
     .values({ workspaceId: s.workspaceId, brandId: s.brandId, section: "never", value: { picks: { rules: [`${label} never say this`] }, notes: "" }, note: `${label} saved note`, createdBy: s.user.userId })
     .returning();
   s.styleVersionId = row.id;
+  return row.id;
+}
+
+/** A drafted reply to a comment (Settings > Comment replies). Sets `commentReplyId`. */
+export async function seedCommentReply(db: TestDb, s: Seeded, label: string): Promise<string> {
+  const [row] = await db
+    .insert(schema.instagramCommentReplies)
+    .values({ brandId: s.brandId, igAccountId: `${s.slug}-ig`, commentId: `${s.slug}-comment`, commentText: `${label} comment`, replyText: `${label} reply`, commentAt: new Date("2026-01-01T00:00:00Z"), status: "drafted" })
+    .returning();
+  s.commentReplyId = row.id;
   return row.id;
 }
 

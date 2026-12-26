@@ -1,5 +1,5 @@
 /** Settings tabs in two groups: the active brand's, and the organization's (every brand in it). */
-export const BRAND_TABS = ["persona", "icps", "editor-style", "music", "storage", "chats", "social-accounts"] as const;
+export const BRAND_TABS = ["persona", "icps", "editor-style", "comment-replies", "music", "storage", "chats", "social-accounts"] as const;
 export const ORGANIZATION_TABS = ["team", "ai-keys"] as const;
 
 export type SettingsTab = (typeof BRAND_TABS)[number] | (typeof ORGANIZATION_TABS)[number];

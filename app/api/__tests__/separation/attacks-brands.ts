@@ -68,6 +68,18 @@ export const routes: RouteAttack[] = [
   // For the victim this answers 409 (no website), so it never fetches anything in tests.
   { route: "app/api/brands/[id]/app-colors/route.ts", method: "POST", build: brandParam },
 
+  // ---- comment replies (Settings > Comment replies) ------------------------
+  { route: "app/api/brands/[id]/comment-replies/route.ts", method: "GET", build: brandParam },
+  { route: "app/api/brands/[id]/comment-replies/route.ts", method: "PUT", name: "turn on", build: (victim) => ({ ...brandParam(victim), body: { enabled: true, mode: "auto", guidance: "taken over" } }) },
+  { route: "app/api/brands/[id]/comment-replies/[replyId]/route.ts", method: "POST", name: "dismiss their reply", build: (victim) => ({ params: { id: victim.brandId, replyId: victim.commentReplyId! }, body: { action: "dismiss" } }) },
+  {
+    route: "app/api/brands/[id]/comment-replies/[replyId]/route.ts",
+    method: "POST",
+    name: "own brand, their reply",
+    build: (victim, attacker) => ({ params: { id: attacker.brandId, replyId: victim.commentReplyId! }, body: { action: "send", text: "taken over" } }),
+    skipOwnerControl: MIXED,
+  },
+
   // ---- chats on or off (Support > Organizations) ------------------------------------
   { route: "app/api/brands/[id]/chats/route.ts", method: "GET", build: brandParam },
   { route: "app/api/brands/[id]/chats/route.ts", method: "PATCH", name: "turn off", build: (victim) => ({ ...brandParam(victim), body: { enabled: false } }), skipOwnerControl: "only Nekter Support may switch Chats; the brand's own people get 403 (lib/auth/__tests__/chats.test.ts)" },
