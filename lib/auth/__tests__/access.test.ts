@@ -44,12 +44,11 @@ describe("decideAccess", () => {
     expect(decideAccess("/login", null)).toEqual({ kind: "allow" });
     expect(decideAccess("/auth/callback", null)).toEqual({ kind: "allow" });
   });
-  it("lets Salesmsg's webhook through without a session (it checks its token itself)", () => {
-    expect(decideAccess("/api/salesmsg/sms", null)).toEqual({ kind: "allow" });
+  it("lets Meta's webhook through without a session (it checks the signature itself)", () => {
     expect(decideAccess("/api/webhooks/instagram", null)).toEqual({ kind: "allow" });
     // Only that prefix: the app's conversation routes still need a session.
     expect(decideAccess("/api/conversations", null)).toMatchObject({ kind: "deny", status: 401 });
-    expect(decideAccess("/api/salesmsg-other", null)).toMatchObject({ kind: "deny", status: 401 });
+    expect(decideAccess("/api/webhooks/instagram-other", null)).toMatchObject({ kind: "deny", status: 401 });
   });
   it("lets the optimizer's callback through without a session (it checks the worker's signature itself)", () => {
     expect(decideAccess("/api/media/optimized", null)).toEqual({ kind: "allow" });
@@ -177,7 +176,7 @@ describe("the reviewer sign-in page", () => {
 
 describe("public website", () => {
   it("lets anyone read the landing and policy pages", () => {
-    for (const p of ["/", "/privacy", "/terms", "/texting", "/data-deletion"]) expect(decideAccess(p, null)).toEqual({ kind: "allow" });
+    for (const p of ["/", "/privacy", "/terms", "/data-deletion"]) expect(decideAccess(p, null)).toEqual({ kind: "allow" });
     expect(decideAccess("/privacyx", null)).toEqual({ kind: "redirect", to: "/login" });
   });
 });
@@ -188,8 +187,7 @@ describe("hostRedirect", () => {
     expect(go("nekter.io", "/")).toBeNull();
     expect(go("nekter.io", "/privacy")).toBeNull();
     expect(go("nekter.io", "/data-deletion")).toBeNull();
-    expect(go("www.nekter.io", "/texting")).toBeNull();
-    expect(go("nekter.io", "/api/salesmsg/sms")).toBeNull();
+    expect(go("www.nekter.io", "/terms")).toBeNull();
     expect(go("nekter.io", "/login")).toBe("https://app.nekter.io/login");
     expect(go("nekter.io", "/calendar")).toBe("https://app.nekter.io/calendar");
   });

@@ -1,7 +1,6 @@
 /**
- * The clip-upload steps, shared by the signed-in routes (app/api/conversations/[id]/uploads/...,
- * access from requireConversation) and the upload-link routes (app/api/u/[token]/uploads/..., access
- * from the link: lib/conversations/upload-link.ts). The caller has already proved access to the thread.
+ * The clip-upload steps behind app/api/conversations/[id]/uploads/... The caller has already proved
+ * access to the thread (requireConversation).
  *
  *   start    { filename, size, contentType } -> opens a multipart upload on R2 (`incoming/`), records the clip as `uploading`
  *   parts    { partNumbers }                 -> presigned PUT URLs (one hour), up to 50 at a time
@@ -17,7 +16,6 @@ import type { ConversationAccess } from "@/lib/conversations/access";
 import { handOffToEditor } from "@/lib/conversations/editor";
 import { nameThread } from "@/lib/conversations/naming";
 import { addMessage, updateThread } from "@/lib/conversations/store";
-import type { MessageChannel } from "@/lib/db/enums";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { postEditorMessage } from "@/lib/editor/notify";
@@ -191,11 +189,10 @@ const doneSchema = z.object({
  * After a batch: one message from the person in the thread ("Added 3 clips (1.2 GB)", then what
  * they said it's about and the length they want), handed to the editor. The first time, the video
  * is named from that description and the reply says so ("Got your 3 clips. Making a 15s reel:
- * \"Cider stand opening\" …"); the reply is texted when the thread runs by text. Every id must be a
+ * \"Cider stand opening\" …"). Every id must be a
  * clip of this thread (else 404); only finished ones count, at their uploaded size.
- * `channel`: "sms" from an upload link (it came from a text), "app" from the app.
  */
-export async function uploadsDone(req: NextRequest, access: ConversationAccess, channel: MessageChannel = "app"): Promise<Response> {
+export async function uploadsDone(req: NextRequest, access: ConversationAccess): Promise<Response> {
   if (access.conversation.status !== "open") return threadClosed();
   const parsed = doneSchema.safeParse(await jsonBody(req));
   if (!parsed.success) return fail(400, "invalid", "Send the ids of the clips that finished.");
@@ -208,12 +205,12 @@ export async function uploadsDone(req: NextRequest, access: ConversationAccess, 
   const total = clips.reduce((sum, c) => sum + (c.originalSizeBytes ?? c.sizeBytes), 0);
   const { description, seconds } = parsed.data;
   const body = [clipsAddedMessage(clips.length, total), description, seconds ? `Length: ${seconds} seconds` : null].filter(Boolean).join("\n\n");
-  const message = await addMessage({ conversationId: access.conversation.id, direction: "in", channel, body, authorUserId: access.user.userId });
+  const message = await addMessage({ conversationId: access.conversation.id, direction: "in", body, authorUserId: access.user.userId });
 
   // A campaign chat's uploads join the brand's library (once ready) for the plan; nothing is edited until "go".
   if (access.conversation.kind === "campaign") {
     const n = clips.length;
-    await postEditorMessage(access.conversation, `Got your ${n} ${n === 1 ? "clip" : "clips"}. They're going into your library, so I can use them in the plan.`, { channel: "app" });
+    await postEditorMessage(access.conversation, `Got your ${n} ${n === 1 ? "clip" : "clips"}. They're going into your library, so I can use them in the plan.`);
     return NextResponse.json({ messageId: message.id, count: n, totalBytes: total, editor: { queued: false } });
   }
 
@@ -226,8 +223,7 @@ export async function uploadsDone(req: NextRequest, access: ConversationAccess, 
     thread = await updateThread(thread.id, { title: name.title, description });
     const what = `${seconds ? `${seconds}s ` : ""}${thread.kind ?? "video"}`;
     namedReply =
-      `Got your ${clips.length} ${clips.length === 1 ? "clip" : "clips"}. Making a ${what}: "${name.title}". ${name.summary}` +
-      (channel === "sms" ? " I'll text you when the first cut is ready." : " The first cut will show up here.");
+      `Got your ${clips.length} ${clips.length === 1 ? "clip" : "clips"}. Making a ${what}: "${name.title}". ${name.summary} The first cut will show up here.`;
   }
   const { queued, reply } = await handOffToEditor(access.conversation.id, message.id, req.nextUrl.origin);
   // The naming reply already says what's next; any other answer (a problem, a question) still goes out.

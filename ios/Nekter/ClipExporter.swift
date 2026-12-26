@@ -12,7 +12,7 @@ enum ClipExporter {
         let contentType: String
     }
 
-    /// Full picture for the editor to cut from: used when the phone cannot rebuild the cut itself (an upload link).
+    /// Full picture for the editor to cut from: used when the phone cannot rebuild the cut itself (a copied file).
     static let fullPreset = AVAssetExportPresetHEVC1920x1080
     /// A small copy, about a tenth of the size: enough for the editor to watch and listen. The finished
     /// video is then rebuilt on the phone from the camera original (LocalCut).

@@ -7,7 +7,7 @@ const config: NextConfig = {
   // ffprobe-installer ships a `require(path)` for its platform binary that
   // Webpack must not try to bundle. `sharp` is a native libvips binding and
   // must stay external on the server runtime.
-  // Chats used to live at /conversations; old links (texts, bookmarks) keep working.
+  // Chats used to live at /conversations; old links (bookmarks) keep working.
   async redirects() {
     return [
       { source: "/conversations", destination: "/chats", permanent: true },

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, isToday } from "date-fns";
-import { ArrowLeft, ArrowUp, Film, MessageSquare, Paperclip, Upload } from "lucide-react";
+import { ArrowLeft, ArrowUp, Film, Paperclip, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { EditingBubble, EditorAvatar, EditorCuts, type EditorJobView } from "./e
 import { CampaignPlan, campaignKey } from "./campaign-plan";
 import { ChatsOffNotice } from "./chats-off";
 import { SchedulePanel } from "./schedule-panel";
-import { kindLabel, type Channel, type Kind } from "./shared";
+import { kindLabel, type Kind } from "./shared";
 import { useClipUploads } from "./use-clip-uploads";
 import { ConversationListToggle, useConversationListHidden } from "./conversations-shell";
 import { HoverTip } from "@/components/ui/hover-tip";
@@ -28,7 +28,6 @@ import { HoverTip } from "@/components/ui/hover-tip";
 interface Message {
   id: string;
   direction: "in" | "out";
-  channel: Channel;
   body: string;
   createdAt: string;
   /** An editor reply's cuts. */
@@ -42,7 +41,6 @@ interface ThreadData {
     title: string | null;
     description: string | null;
     status: "open" | "closed";
-    startedVia: Channel;
     closedReason: string | null;
     createdAt: string;
     mine: boolean;
@@ -177,7 +175,7 @@ export function ThreadView({
     const key = ["conversation", id];
     const before = qc.getQueryData<ThreadData>(key);
     if (before) {
-      const pending: Message = { id: `pending-${Date.now()}`, direction: "in", channel: "app", body, createdAt: new Date().toISOString() };
+      const pending: Message = { id: `pending-${Date.now()}`, direction: "in", body, createdAt: new Date().toISOString() };
       qc.setQueryData<ThreadData>(key, { ...before, messages: [...before.messages, pending] });
     }
     try {
@@ -301,7 +299,6 @@ export function ThreadView({
         <div ref={content} className={cn(column, "space-y-8 pb-16 pt-8")}>
           <p className="text-center text-xs text-muted-foreground">
             Started {format(new Date(c.createdAt), "MMM d, h:mm a")}
-            {c.startedVia === "sms" ? " by text" : ""}
           </p>
           {data.messages.map((m) => (
             <Turn key={m.id} message={m} clips={byMessage.get(m.id)} mine={c.mine} compact={compact} story={c.kind === "story"} onApprove={approve} approving={approving} />
@@ -314,7 +311,7 @@ export function ThreadView({
           {running && <EditingBubble steps={data.editor?.steps} startedAt={data.editor?.startedAt} />}
           {/* A campaign's editor thinks before it answers (a Claude call, up to a minute or so). */}
           {campaign && sending && !running && <EditingBubble steps={[{ label: "Thinking it through", at: new Date().toISOString() }]} />}
-          {/* After approval: when it posts (the same step as the watch page and texts). A campaign schedules each video at its plan date. */}
+          {/* After approval: when it posts (the same step as typing a time in the chat). A campaign schedules each video at its plan date. */}
           {!closed && !campaign && <SchedulePanel conversationId={id} onChange={() => void qc.invalidateQueries({ queryKey: ["conversation", id] })} />}
           {data.messages.length === 0 && <p className="text-center text-sm text-muted-foreground">No messages yet.</p>}
         </div>
@@ -434,12 +431,6 @@ function Meta({ m, teammate }: { m: Message; teammate: boolean }) {
   return (
     <span className="flex items-center gap-1 text-[11px] text-muted-foreground transition-opacity md:opacity-0 md:group-hover:opacity-100">
       {teammate && "Teammate · "}
-      {m.channel === "sms" && (
-        <>
-          <MessageSquare className="h-3 w-3" aria-hidden="true" />
-          Text ·
-        </>
-      )}
       <time dateTime={m.createdAt}>{when(m.createdAt)}</time>
     </span>
   );

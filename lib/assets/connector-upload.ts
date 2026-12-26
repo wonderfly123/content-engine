@@ -14,7 +14,7 @@ import { getAssetRow } from "@/lib/assets/list";
 import { checkHashes } from "@/lib/assets/content-hash";
 import { normaliseMd5 } from "@/lib/assets/md5";
 import { completeLibraryUpload, libraryPartUrls, readUploadToken, startLibraryUpload, taggingState, type BrandAccessLike } from "@/lib/assets/library-upload";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { assetKindValues } from "@/lib/db/enums";
 import { MAX_PART_URLS_PER_CALL, planParts } from "@/lib/media/rules";
 import { buildLibraryKey } from "@/lib/storage/keys";

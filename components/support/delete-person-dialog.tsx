@@ -27,7 +27,6 @@ export function DeletePersonDialog({ person, busy, onClose, onDelete }: Props) {
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>Their sign-in is deleted. They can no longer sign in, and Claude&apos;s connector stops working for them.</li>
           <li>They are removed from every organization, and the invitations they sent that are still waiting are cancelled.</li>
-          <li>Their texting phone number is removed.</li>
           <li>An organization only they administer is deleted too, but only if it has no brands. If it has brands, nothing is deleted and you will be told.</li>
           <li>Everything they made in other organizations (uploads, drafts, cuts, notes) stays. It will show a short ID instead of their name.</li>
         </ul>

@@ -1,6 +1,5 @@
 "use client";
 
-import { Monitor, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clapperboard, Film, Megaphone } from "lucide-react";
@@ -10,20 +9,7 @@ import { cn } from "@/lib/utils";
 import { useCan } from "@/lib/stores/brand-store";
 
 export type Kind = "reel" | "story" | "campaign" | null;
-export type Channel = "sms" | "app";
-
 export const kindLabel = (kind: Kind) => (kind === "reel" ? "Reel" : kind === "story" ? "Story" : kind === "campaign" ? "Campaign" : "Reel or story?");
-
-/** "Text" or "App", with an icon: where a message was written or sent. */
-export function ChannelMarker({ channel, className }: { channel: Channel; className?: string }) {
-  const Icon = channel === "sms" ? Smartphone : Monitor;
-  return (
-    <span className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", className)}>
-      <Icon className="h-3 w-3" aria-hidden="true" />
-      {channel === "sms" ? "Text" : "App"}
-    </span>
-  );
-}
 
 /** New reel / New story / New campaign: opens a new chat for this brand (a campaign plans and makes many videos). */
 export function NewThreadButtons({

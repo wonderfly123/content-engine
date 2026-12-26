@@ -4,7 +4,7 @@
  *
  * A brand with Chats off answers 403 `{ error: "chats_disabled" }` on every route that reads or
  * changes its threads, starts an edit job or uploads clips for one (`requireChats`, called from
- * `requireConversation`, `requireUploadLink` and the routes that name a brand). Texts are told it is
+ * `requireConversation` and the routes that name a brand). A message handled without that check is told it is
  * off (lib/conversations/handle.ts). Threads and drafts already made are left untouched.
  */
 import { eq, inArray } from "drizzle-orm";

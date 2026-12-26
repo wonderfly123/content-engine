@@ -1,11 +1,10 @@
 /**
  * What an incoming message means, and what to say back. Pure: no database, no network.
  *
- * The same rules apply to a text and to a message typed in the app. Control messages (new reel /
- * new story, answers to "Reel or story?" and "Which brand?", "yes", carrier keywords) are handled
- * here; everything else is an ordinary message for the editor (lib/conversations/editor.ts).
+ * Control messages (new reel / new story, answers to "Reel or story?" and "Which brand?", "yes")
+ * are handled here; everything else is an ordinary message for the editor (lib/conversations/editor.ts).
  */
-import type { ConversationKind, MessageChannel } from "@/lib/db/enums";
+import type { ConversationKind } from "@/lib/db/enums";
 
 export interface BrandRef {
   id: string;
@@ -20,9 +19,7 @@ export interface ThreadState {
 }
 
 export type Decision =
-  /** STOP / START / HELP and friends, texts only. Salesmsg answers these itself, so we stay silent. */
-  | { type: "keyword"; keyword: "stop" | "start" | "help" }
-  /** "new reel" / "new story": close the open thread and open a new one. */
+  /** "new reel" / "new story": open a new thread. */
   | { type: "new_thread"; kind: ConversationKind; brandId: string | null }
   /** "yes": approve this thread's pending preview. */
   | { type: "approve" }
@@ -33,15 +30,11 @@ export type Decision =
 
 export interface DecideInput {
   body: string;
-  channel: MessageChannel;
   thread: ThreadState;
   /** The workspace's active brands. */
   brands: BrandRef[];
 }
 
-const STOP_WORDS = new Set(["stop", "stopall", "unsubscribe", "cancel", "end", "quit", "revoke", "optout"]);
-const START_WORDS = new Set(["start", "unstop"]);
-const HELP_WORDS = new Set(["help", "info"]);
 const YES = new Set([
   "yes", "y", "yeah", "yea", "yep", "yup", "ya", "yes please", "yess", "yesss", "approve", "approved", "ok", "okay",
   "sure", "looks good", "look good", "lgtm", "sounds good", "do it", "ship it", "perfect", "go ahead", "post it",
@@ -129,24 +122,12 @@ function mentionedBrand(normalized: string, brands: BrandRef[]): BrandRef | null
 
 const isYes = (raw: string, normalized: string) => YES.has(normalized) || /^\s*(👍|✅|👌)+\s*$/u.test(raw);
 
-/** A text that approves ("yes", "looks good", 👍). */
+/** A message that approves ("yes", "looks good", 👍). */
 export const isApproval = (raw: string) => isYes(raw, normalize(raw));
 
-/** STOP / START / HELP (and their variants), which carriers require and Salesmsg answers itself. */
-export function carrierKeyword(body: string): "stop" | "start" | "help" | null {
-  const text = normalize(body);
-  if (STOP_WORDS.has(text)) return "stop";
-  if (START_WORDS.has(text)) return "start";
-  if (HELP_WORDS.has(text)) return "help";
-  return null;
-}
-
-export function decide({ body, channel, thread, brands }: DecideInput): Decision {
+export function decide({ body, thread, brands }: DecideInput): Decision {
   const text = normalize(body);
   const single = brands.length === 1 ? brands[0] : null;
-
-  const keyword = channel === "sms" ? carrierKeyword(body) : null;
-  if (keyword) return { type: "keyword", keyword };
 
   const fresh = /^new (reels?|stor(?:y|ies))(?: (.*))?$/.exec(text);
   if (fresh) {
@@ -190,14 +171,11 @@ export function listBrands(names: string[]): string {
 }
 
 export interface ReplyContext {
-  channel: MessageChannel;
   /** The thread after the message was applied. */
   thread: ThreadState;
   brands: BrandRef[];
   /** Whether this thread has already asked which brand (it asks once). */
   askedBrand: boolean;
-  /** Where to add clips: for a text, the thread's upload link (no sign-in); in the app, the thread. */
-  link: string;
 }
 
 /** The question still open on a thread, if any: kind first, then brand (once). */
@@ -209,13 +187,7 @@ export function nextQuestion(ctx: ReplyContext): string | null {
   return null;
 }
 
-/** A phone that keeps videos in iCloud downloads them before the upload page gets anything; said up front so the wait is not blamed on the app. */
-export const ICLOUD_TIP = "Clips saved in iCloud load to your phone first. If picking stalls, add them one at a time.";
-
-/** Clips cannot come by text (carriers shrink video): texts get the thread's upload link instead. */
-export function footageLine(channel: MessageChannel, link: string): string {
-  return channel === "sms" ? `Tap to add your clips: ${link}\n\n${ICLOUD_TIP}` : "Add your clips with the paperclip below, or drop them in.";
-}
+export const FOOTAGE_LINE = "Add your clips with the paperclip below, or drop them in.";
 
 function subject(ctx: ReplyContext): string {
   const brand = ctx.brands.find((b) => b.id === ctx.thread.brandId);
@@ -233,15 +205,12 @@ export const NOTHING_TO_APPROVE = "There's nothing waiting for your approval yet
 export function replyFor(decision: Decision, ctx: ReplyContext, editor?: { queued: boolean; reply?: string | null }): string | null {
   const question = nextQuestion(ctx);
   switch (decision.type) {
-    case "keyword":
-      return null;
     case "approve":
       return NOTHING_TO_APPROVE;
     case "new_thread":
-      // By text, the first reply opens with a salute so it reads as "heard you" at a glance.
-      return `${ctx.channel === "sms" ? "🫡 Message received. " : ""}New ${subject(ctx)} started. ${question ?? footageLine(ctx.channel, ctx.link)}`;
+      return `New ${subject(ctx)} started. ${question ?? FOOTAGE_LINE}`;
     case "answer":
-      return question ? `Got it. ${question}` : `Got it: a ${subject(ctx)}. ${footageLine(ctx.channel, ctx.link)}`;
+      return question ? `Got it. ${question}` : `Got it: a ${subject(ctx)}. ${FOOTAGE_LINE}`;
     case "message": {
       // A question still open means the editor did not run: ask it.
       if (question) return editor ? `Got it. ${question}` : `${EDITOR_NOT_CONNECTED} ${question}`;
@@ -250,10 +219,3 @@ export function replyFor(decision: Decision, ctx: ReplyContext, editor?: { queue
     }
   }
 }
-
-export const UNKNOWN_NUMBER_REPLY =
-  "This number isn't linked to an account. Add and confirm it under Settings in the app to text the editor.";
-
-/** A confirmed number that is not turned on for any brand. */
-export const NO_BRAND_REPLY =
-  "Texting isn't on for any of your brands. Turn it on under Settings in the app.";

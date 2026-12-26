@@ -1,45 +1,20 @@
 import Foundation
 
-/// An upload link: the texted `https://app.nekter.io/u/<token>`. The token is the key to one thread.
-struct UploadLink: Equatable {
-    let base: URL
-    let token: String
-
-    /// Accepts the full link, `nekter://u/<token>`, or the bare 43-character token.
-    init?(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let match = trimmed.range(of: "[A-Za-z0-9_-]{43}", options: .regularExpression) else { return nil }
-        token = String(trimmed[match])
-        if let url = URL(string: trimmed), url.scheme == "https", let host = url.host {
-            base = URL(string: "https://\(host)")!
-        } else {
-            base = URL(string: "https://app.nekter.io")!
-        }
-    }
-
-    var uploads: URL { base.appendingPathComponent("api/u/\(token)/uploads") }
-}
-
 struct UploadError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
 }
 
-/// Where clips go: an upload link's routes (the link is the key), or a chat's routes for someone signed in.
+/// Where clips go: a chat's routes, or the library's.
 struct UploadTarget: Sendable {
     let uploads: URL
-    /// The signed-in person's access token; nil for an upload link.
-    let token: (@Sendable () async -> String?)?
+    /// The signed-in person's access token.
+    let token: @Sendable () async -> String?
 
     /// The library's own routes, signed in. The brand travels in the start call.
     init(library token: @escaping @Sendable () async -> String?) {
         uploads = Config.appBase.appendingPathComponent("api/assets/uploads")
         self.token = token
-    }
-
-    init(link: UploadLink) {
-        uploads = link.uploads
-        token = nil
     }
 
     init(conversationID: String, token: @escaping @Sendable () async -> String?) {
@@ -89,11 +64,8 @@ struct UploadAPI: Sendable {
         let _: Ignored? = try? await post(target.uploads.appendingPathComponent("\(mediaId)/abort"), [:])
     }
 
-    func done(mediaIds: [String], description: String?, seconds: Int?) async throws {
-        var body: [String: Any] = ["mediaIds": mediaIds]
-        if let description, !description.isEmpty { body["description"] = description }
-        if let seconds { body["seconds"] = seconds }
-        let _: Ignored = try await post(target.uploads.appendingPathComponent("done"), body)
+    func done(mediaIds: [String]) async throws {
+        let _: Ignored = try await post(target.uploads.appendingPathComponent("done"), ["mediaIds": mediaIds])
     }
 
     private struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
@@ -104,7 +76,7 @@ struct UploadAPI: Sendable {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        if let token = await target.token?() { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let token = await target.token() { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         var attempt = 0
         while true {
             do {

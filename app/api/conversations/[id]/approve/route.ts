@@ -31,12 +31,12 @@ export const POST = guard(async (req: NextRequest, ctx: { params: Promise<{ id: 
     if (!parsed.success) return NextResponse.json({ error: "Name the video to approve." }, { status: 400 });
     const result = await approveItem(access, parsed.data?.jobId ?? null);
     if (!result.ok) return NextResponse.json({ error: result.reply }, { status: 409 });
-    await addMessage({ conversationId: conversation.id, direction: "out", channel: "app", body: result.reply });
+    await addMessage({ conversationId: conversation.id, direction: "out", body: result.reply });
     return NextResponse.json({ approved: true, reply: result.reply });
   }
 
   const result = await approvePendingPreview(conversation.id);
   if (!result.approved) return NextResponse.json({ error: NOTHING_TO_APPROVE }, { status: 409 });
-  await postEditorMessage(conversation, "Approved. Pick when it posts below.", { channel: "app" });
+  await postEditorMessage(conversation, "Approved. Pick when it posts below.");
   return NextResponse.json({ approved: true });
 });

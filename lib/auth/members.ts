@@ -7,16 +7,15 @@
  * Rules, enforced here so no route can skip them:
  *  - a brand list only names brands of this workspace (anything else answers 404, like a stranger's);
  *  - an organization admin always reaches every brand (their list is null);
- *  - an organization always keeps at least one organization admin (old "owner" rows count);
- *  - when someone loses a brand (or leaves), their phone stops texting for it.
+ *  - an organization always keeps at least one organization admin (old "owner" rows count).
  */
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { WorkspaceRole } from "@/lib/db/enums";
 import { normalizeRole, type OrganizationRole } from "./roles";
 import { AccessError } from "./workspace";
 
-const { brands, memberPhoneBrands, workspaceMembers } = schema;
+const { brands, workspaceMembers } = schema;
 
 /** A refused change: `status` is the HTTP answer, `message` is shown as it is. */
 export class MemberError extends Error {
@@ -84,14 +83,6 @@ export async function checkBrandIds(workspaceId: string, brandIds: string[] | nu
     .where(and(eq(brands.workspaceId, workspaceId), inArray(brands.id, ids)));
   if (found.length !== ids.length) throw new AccessError(404, "Not found.");
   return ids;
-}
-
-/** Phone links for brands of this workspace that the person no longer reaches (all of them when `keep` is null). */
-async function dropPhoneLinks(tx: Tx, workspaceId: string, userId: string, keep: string[] | null): Promise<void> {
-  const inWorkspace = tx.select({ id: brands.id }).from(brands).where(eq(brands.workspaceId, workspaceId));
-  await tx
-    .delete(memberPhoneBrands)
-    .where(and(eq(memberPhoneBrands.userId, userId), inArray(memberPhoneBrands.brandId, inWorkspace), ...(keep && keep.length ? [notInArray(memberPhoneBrands.brandId, keep)] : [])));
 }
 
 async function memberOf(tx: Tx, workspaceId: string, userId: string): Promise<MemberRow> {
@@ -163,7 +154,6 @@ export async function updateMember(workspaceId: string, userId: string, change: 
       .set({ role, ...(brandIds === undefined ? {} : { brandIds }) })
       .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
       .returning({ userId: workspaceMembers.userId, role: workspaceMembers.role, brandIds: workspaceMembers.brandIds, createdAt: workspaceMembers.createdAt });
-    if (brandIds !== undefined && brandIds !== null) await dropPhoneLinks(tx, workspaceId, userId, brandIds);
     return { ...row, role: normalizeRole(row.role) };
   });
 }
@@ -174,7 +164,6 @@ export async function removeMember(workspaceId: string, userId: string): Promise
     await lockWorkspace(tx, workspaceId);
     const member = await memberOf(tx, workspaceId, userId);
     if (member.role === "organization_admin") await assertAnotherAdmin(tx, workspaceId);
-    await dropPhoneLinks(tx, workspaceId, userId, null);
     await tx.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
   });
 }

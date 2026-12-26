@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, BarChart3, ChevronDown, Layers, MessageSquare, Mic, Scissors, ShieldCheck, Sparkles } from "lucide-react";
 import { getAccess } from "@/lib/auth/session";
@@ -8,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const metadata = {
   title: `${SITE.productName}: quality content at scale`,
   description:
-    "Upload raw phone footage and get finished vertical reels and stories back to review. Ask for changes by text or in the app. Nothing posts until you approve it.",
+    "Upload raw phone footage and get finished vertical reels and stories back to review. Ask for changes in the app. Nothing posts until you approve it.",
 };
 
 const APP = `https://${SITE.appHost}`;
@@ -19,12 +18,12 @@ const CTA =
 const STEPS = [
   { n: "01", title: "Drop in your clips", body: "Upload raw footage from your phone, straight from the camera roll. No trimming first." },
   { n: "02", title: "The editor cuts it", body: "Vertical reels and stories, clean cuts, opening text and a caption in your brand's voice." },
-  { n: "03", title: "Ask for changes", body: "“Shorter.” “Open on the pour.” Say it by text or in the app, or trim it yourself." },
+  { n: "03", title: "Ask for changes", body: "“Shorter.” “Open on the pour.” Say it in the app, or trim it yourself." },
   { n: "04", title: "Approve and schedule", body: "Pick a time and it posts to Instagram. Nothing goes out until you say yes." },
 ];
 
 const FEATURES = [
-  { icon: MessageSquare, title: "One thread per video", body: "Every request, preview and approval in one conversation, whether it started by text or in the app." },
+  { icon: MessageSquare, title: "One thread per video", body: "Every request, preview and approval in one conversation." },
   { icon: Scissors, title: "Cut from your footage", body: "1080x1920 vertical edits with clean cuts, built from the strongest moments in what you shot." },
   { icon: Layers, title: "Hand edits when you want them", body: "Trim, reorder, split or drop any shot, and pick the cover frame, right in the browser." },
   { icon: Mic, title: "Voice-over and captions", body: "Record a voice-over over the cut in your browser. Captions are timed and burned in for you." },
@@ -35,10 +34,9 @@ const FEATURES = [
 const FAQS = [
   { q: "What is Nekter?", a: "An AI video editor for people who post. You upload raw clips from your phone; Nekter cuts them into vertical reels and stories with opening text and captions, then schedules them to Instagram once you approve." },
   { q: "Do I need editing skills?", a: "No. You review a finished cut and say what to change. If you like doing it yourself, the clip editor lets you trim and reorder every shot." },
-  { q: "How do I send my footage?", a: "Upload it in the app from your phone or computer. Text messages can't carry full-quality video, so texts link you to the upload page for that video." },
+  { q: "How do I send my footage?", a: "Upload it in the app from your phone or computer." },
   { q: "Will anything post without me?", a: "Never. A video is only scheduled after you approve the final cut, the caption and the time." },
   { q: "Can I run more than one brand?", a: "Yes. Each brand keeps its own voice, connected Instagram account and calendar, all under one sign-in." },
-  { q: "Can I text it?", a: "Yes, if you turn texting on in Settings. Text “new reel” or “new story” to start, reply with changes, and reply “yes” to approve. Message frequency varies and message and data rates may apply; reply STOP to cancel or HELP for help." },
 ];
 
 /** The hero visual: the product demo video inside a browser frame. */
@@ -87,7 +85,7 @@ export default async function LandingPage() {
           <div className="mx-auto max-w-4xl text-center">
             <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-2 shadow-sm">
               <Sparkles className="h-4 w-4 text-amber-500" aria-hidden="true" />
-              <span className="text-sm font-medium text-gray-600">Text your editor. Get a finished reel.</span>
+              <span className="text-sm font-medium text-gray-600">Send your clips. Get a finished reel.</span>
             </div>
             <h1 className="mb-6 text-5xl font-bold leading-tight text-gray-900 md:text-6xl lg:text-7xl">
               Quality content
@@ -148,38 +146,6 @@ export default async function LandingPage() {
                 <p className="leading-relaxed text-gray-600">{f.body}</p>
               </div>
             ))}
-          </div>
-        </div>
-      </section>
-
-      <section id="texting" className="scroll-mt-20 px-4 pb-24 sm:px-6">
-        <div className="mx-auto max-w-4xl rounded-3xl border border-gray-100 bg-white p-8 shadow-sm md:p-12">
-          <h2 className="mb-4 text-3xl font-bold text-gray-900">
-            Text the <span className={GRADIENT_TEXT}>editor</span>
-          </h2>
-          <div className="space-y-4 text-gray-600">
-            <p>
-              Account holders can turn on text messages from {SITE.textingProgram}: text &ldquo;new reel&rdquo; or &ldquo;new
-              story&rdquo; to start a video, reply with changes, and get links to previews and a confirmation when a post goes out.
-              Every message is saved to your account, so you can pick the conversation up in the app.
-            </p>
-            <p>
-              <span className="font-semibold text-gray-900">How to sign up:</span> sign in, open Settings, enter your mobile number,
-              tick the box agreeing to receive texts, and enter the code we text you. Texting is optional and not required to use{" "}
-              {SITE.productName}.
-            </p>
-            <p className="text-sm">
-              Message frequency varies with your activity. Message and data rates may apply. Reply STOP to cancel, HELP for help. See
-              the{" "}
-              <Link href="/texting" className="text-orange-600 underline underline-offset-4">
-                texting terms
-              </Link>{" "}
-              and{" "}
-              <Link href="/privacy" className="text-orange-600 underline underline-offset-4">
-                privacy policy
-              </Link>
-              .
-            </p>
           </div>
         </div>
       </section>

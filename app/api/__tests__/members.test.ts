@@ -326,14 +326,11 @@ describe("changing and removing", () => {
     expect((await membership(PARTNER))?.brandIds).toHaveLength(1);
   });
 
-  it("changes a member's brands, and their phone stops texting for a brand they lose", async () => {
-    const [allowed] = (await membership(PARTNER))!.brandIds!;
-    await db.insert(schema.memberPhoneBrands).values({ userId: PARTNER, brandId: allowed });
+  it("changes a member's brands", async () => {
     as(owner.user);
     const res = await call(MEMBER, "PATCH", { params: { userId: PARTNER }, body: { brandIds: [secondBrandId] } });
     expect(res.status).toBe(200);
     expect((await membership(PARTNER))?.brandIds).toEqual([secondBrandId]);
-    expect(await db.select().from(schema.memberPhoneBrands).where(eq(schema.memberPhoneBrands.userId, PARTNER))).toEqual([]);
 
     expect((await call(MEMBER, "PATCH", { params: { userId: PARTNER }, body: { brandIds: null } })).status).toBe(200);
     expect((await membership(PARTNER))?.brandIds).toBeNull();

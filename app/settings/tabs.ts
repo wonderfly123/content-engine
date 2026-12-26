@@ -1,5 +1,5 @@
 /** Settings tabs in two groups: the active brand's, and the organization's (every brand in it). */
-export const BRAND_TABS = ["persona", "icps", "editor-style", "comment-replies", "music", "storage", "chats", "social-accounts"] as const;
+export const BRAND_TABS = ["persona", "icps", "editor-style", "comment-replies", "music", "storage", "social-accounts"] as const;
 export const ORGANIZATION_TABS = ["team", "ai-keys"] as const;
 
 export type SettingsTab = (typeof BRAND_TABS)[number] | (typeof ORGANIZATION_TABS)[number];
@@ -10,8 +10,6 @@ export interface SettingsTabContext {
   brandAdmin: boolean;
   /** Organization admin in the caller's own organization: the whole Organization group (Team and AI keys) is theirs. */
   organizationAdmin: boolean;
-  /** The Chats tab has something to show: Chats is on for the active brand. */
-  chats?: boolean;
 }
 
 /**
@@ -30,7 +28,6 @@ function available(tab: string, ctx: SettingsTabContext): tab is SettingsTab {
   if (!(BRAND_TABS as readonly string[]).includes(tab)) return false;
   if (!ctx.hasBrand) return false;
   if (tab === "music" || tab === "storage") return ctx.brandAdmin;
-  if (tab === "chats") return ctx.chats === true;
   return true;
 }
 

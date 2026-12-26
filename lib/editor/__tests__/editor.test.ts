@@ -231,16 +231,6 @@ describe("handOffToEditor", () => {
     expect(await say("try again")).toMatchObject({ queued: false, reply: EDITOR_NOT_CONNECTED });
     expect((await jobs()).map((j) => j.status)).toEqual(["failed", "failed"]);
   });
-
-  it("by text: the reply goes back on the text channel", async () => {
-    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "make it punchy", providerMessageId: "SMedit1" });
-    expect(result.reply).toBe(REPLIES.firstCut);
-    const [last] = await db
-      .select()
-      .from(schema.conversationMessages)
-      .where(and(eq(schema.conversationMessages.conversationId, a.conversationId), eq(schema.conversationMessages.body, REPLIES.firstCut)));
-    expect(last.channel).toBe("sms");
-  });
 });
 
 describe("POST /api/editor/uploads", () => {
@@ -303,19 +293,20 @@ describe("approving", () => {
     expect((await jobs())[0].status).toBe("done");
   });
 
-  it('"yes" by text approves it too', async () => {
+  it('"yes" typed in the chat approves it too', async () => {
     await seedEditorJob(db, a, "Alpha");
-    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "yes", providerMessageId: "SMyes1" });
-    expect(result.reply).toBe('Approved. When should it post? Reply NOW, TONIGHT, or a time like "tomorrow 9am".');
+    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, body: "yes", threadId: a.conversationId });
+    expect(result.reply).toBe("Approved. Pick when it posts below the cut.");
     expect((await jobs())[0].status).toBe("approved");
   });
 
-  it("a time by text schedules an approved cut, and the same words are just a message before approval", async () => {
+  it("a typed time schedules an approved cut, and the same words are just a message before approval", async () => {
     await seedEditorJob(db, a, "Alpha");
-    const before = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "tonight", providerMessageId: "SMt0" });
+    const typed = (body: string) => handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, body, threadId: a.conversationId });
+    const before = await typed("tonight");
     expect(before.reply ?? "").not.toMatch(/^(Scheduled|Couldn't schedule)/);
-    await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "yes", providerMessageId: "SMt1" });
-    const after = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "tonight", providerMessageId: "SMt2" });
+    await typed("yes");
+    const after = await typed("tonight");
     // Instagram isn't connected in tests, so scheduling is refused, but the time was understood as one.
     expect(after.reply).toMatch(/^(Scheduled for .+\. Reply UNDO to unschedule\.|Couldn't schedule it: .+)$/);
   });

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  carrierKeyword,
   decide,
-  footageLine,
   listBrands,
   matchBrand,
   nextQuestion,
@@ -19,98 +17,82 @@ const several = [wind, personal, gym];
 const fresh: ThreadState = { kind: null, brandId: null };
 const set: ThreadState = { kind: "reel", brandId: wind.id };
 
-const sms = (body: string, thread: ThreadState = set, brands: BrandRef[] = several) => decide({ body, channel: "sms", thread, brands });
-const app = (body: string, thread: ThreadState = set, brands: BrandRef[] = several) => decide({ body, channel: "app", thread, brands });
+const say = (body: string, thread: ThreadState = set, brands: BrandRef[] = several) => decide({ body, thread, brands });
 
 describe("new reel / new story", () => {
   it("starts a new thread, whatever the case and punctuation", () => {
-    expect(sms("new reel")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
-    expect(sms("New Reel!")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
-    expect(sms("  NEW   story.  ")).toEqual({ type: "new_thread", kind: "story", brandId: null });
-    expect(app("new reels")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
+    expect(say("new reel")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
+    expect(say("New Reel!")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
+    expect(say("  NEW   story.  ")).toEqual({ type: "new_thread", kind: "story", brandId: null });
+    expect(say("new reels")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
   });
 
   it("takes a brand named after it, forgivingly", () => {
-    expect(sms("new reel windandsea")).toEqual({ type: "new_thread", kind: "reel", brandId: wind.id });
-    expect(sms("New story for Personal")).toEqual({ type: "new_thread", kind: "story", brandId: personal.id });
-    expect(sms("new reel iron-works")).toEqual({ type: "new_thread", kind: "reel", brandId: gym.id });
-    expect(sms("new reel Iron Works Gym")).toEqual({ type: "new_thread", kind: "reel", brandId: gym.id });
+    expect(say("new reel windandsea")).toEqual({ type: "new_thread", kind: "reel", brandId: wind.id });
+    expect(say("New story for Personal")).toEqual({ type: "new_thread", kind: "story", brandId: personal.id });
+    expect(say("new reel iron-works")).toEqual({ type: "new_thread", kind: "reel", brandId: gym.id });
+    expect(say("new reel Iron Works Gym")).toEqual({ type: "new_thread", kind: "reel", brandId: gym.id });
   });
 
   it("uses the only brand when there is one, and leaves it open when nothing matches", () => {
-    expect(sms("new reel", fresh, [wind])).toEqual({ type: "new_thread", kind: "reel", brandId: wind.id });
-    expect(sms("new reel zzzz")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
+    expect(say("new reel", fresh, [wind])).toEqual({ type: "new_thread", kind: "reel", brandId: wind.id });
+    expect(say("new reel zzzz")).toEqual({ type: "new_thread", kind: "reel", brandId: null });
   });
 
   it("is not triggered by the words in the middle of a sentence", () => {
-    expect(sms("can you make a new reel version")).toEqual({ type: "message" });
+    expect(say("can you make a new reel version")).toEqual({ type: "message" });
   });
 });
 
 describe("questions and answers", () => {
   it("answers Reel or story?", () => {
-    expect(sms("reel", fresh)).toEqual({ type: "answer", kind: "reel" });
-    expect(sms("A story please", fresh)).toEqual({ type: "answer", kind: "story" });
+    expect(say("reel", fresh)).toEqual({ type: "answer", kind: "reel" });
+    expect(say("A story please", fresh)).toEqual({ type: "answer", kind: "story" });
   });
 
   it("answers Which brand?, by name or slug, forgivingly", () => {
     const needsBrand = { kind: "reel", brandId: null } as const;
-    expect(sms("windansea", needsBrand)).toEqual({ type: "answer", brandId: wind.id });
-    expect(sms("Windandsea!", needsBrand)).toEqual({ type: "answer", brandId: wind.id });
-    expect(sms("iron works", needsBrand)).toEqual({ type: "answer", brandId: gym.id });
-    expect(sms("pers", needsBrand)).toEqual({ type: "answer", brandId: personal.id });
-    expect(sms("for the personal brand", needsBrand)).toEqual({ type: "answer", brandId: personal.id });
+    expect(say("windansea", needsBrand)).toEqual({ type: "answer", brandId: wind.id });
+    expect(say("Windandsea!", needsBrand)).toEqual({ type: "answer", brandId: wind.id });
+    expect(say("iron works", needsBrand)).toEqual({ type: "answer", brandId: gym.id });
+    expect(say("pers", needsBrand)).toEqual({ type: "answer", brandId: personal.id });
+    expect(say("for the personal brand", needsBrand)).toEqual({ type: "answer", brandId: personal.id });
   });
 
   it("takes both answers at once", () => {
-    expect(sms("story for windansea", fresh)).toEqual({ type: "answer", kind: "story", brandId: wind.id });
+    expect(say("story for windansea", fresh)).toEqual({ type: "answer", kind: "story", brandId: wind.id });
   });
 
   it("does not treat a brand as an answer when the thread already has one, or with a single brand", () => {
-    expect(sms("windansea")).toEqual({ type: "message" });
-    expect(sms("windansea", { kind: "reel", brandId: null }, [wind])).toEqual({ type: "message" });
+    expect(say("windansea")).toEqual({ type: "message" });
+    expect(say("windansea", { kind: "reel", brandId: null }, [wind])).toEqual({ type: "message" });
   });
 
   it("remembers a brand named exactly inside an ordinary message", () => {
-    expect(sms("make the windansea-coconuts one punchier", { kind: "reel", brandId: null })).toEqual({ type: "message", brandId: wind.id });
+    expect(say("make the windansea-coconuts one punchier", { kind: "reel", brandId: null })).toEqual({ type: "message", brandId: wind.id });
   });
 
   it("treats a mixed message as ordinary", () => {
-    expect(sms("reel with the sunset shot first", fresh)).toEqual({ type: "message" });
-    expect(sms("reel or story, not sure", fresh)).toEqual({ type: "message" });
+    expect(say("reel with the sunset shot first", fresh)).toEqual({ type: "message" });
+    expect(say("reel or story, not sure", fresh)).toEqual({ type: "message" });
   });
 });
 
 describe("yes", () => {
   it.each(["yes", "YES!", "Yep", "yeah", "looks good", "ok", "👍", "Approve"])("%s is an approval", (body) => {
-    expect(sms(body)).toEqual({ type: "approve" });
+    expect(say(body)).toEqual({ type: "approve" });
   });
 
   it("is not an approval inside a longer message", () => {
-    expect(sms("yes but make the intro shorter")).toEqual({ type: "message" });
-  });
-});
-
-describe("carrier keywords", () => {
-  it("recognises STOP, START and HELP in texts and stays silent", () => {
-    expect(sms("STOP")).toEqual({ type: "keyword", keyword: "stop" });
-    expect(sms("unsubscribe")).toEqual({ type: "keyword", keyword: "stop" });
-    expect(sms("Start")).toEqual({ type: "keyword", keyword: "start" });
-    expect(sms("help")).toEqual({ type: "keyword", keyword: "help" });
-    expect(replyFor({ type: "keyword", keyword: "stop" }, ctx())).toBeNull();
-    expect(carrierKeyword("stop.")).toBe("stop");
-    expect(carrierKeyword("stop the music")).toBeNull();
-  });
-
-  it("are ordinary words in the app", () => {
-    expect(app("help")).toEqual({ type: "message" });
+    expect(say("yes but make the intro shorter")).toEqual({ type: "message" });
   });
 });
 
 describe("ordinary messages", () => {
   it("go to the editor", () => {
-    expect(sms("make it 15 seconds")).toEqual({ type: "message" });
-    expect(app("swap the music")).toEqual({ type: "message" });
+    expect(say("make it 15 seconds")).toEqual({ type: "message" });
+    expect(say("swap the music")).toEqual({ type: "message" });
+    expect(say("help")).toEqual({ type: "message" });
   });
 });
 
@@ -128,7 +110,7 @@ describe("matchBrand", () => {
 });
 
 function ctx(over: Partial<ReplyContext> = {}): ReplyContext {
-  return { channel: "sms", thread: set, brands: several, askedBrand: false, link: "https://app.test/conversations/t1", ...over };
+  return { thread: set, brands: several, askedBrand: false, ...over };
 }
 
 describe("replies", () => {
@@ -139,14 +121,13 @@ describe("replies", () => {
     expect(nextQuestion(ctx({ thread: { kind: "reel", brandId: null }, brands: [wind] }))).toBeNull();
   });
 
-  it("links to the thread in texts that need footage, and says upload is coming in the app", () => {
+  it("says where to add clips", () => {
     expect(replyFor({ type: "new_thread", kind: "reel", brandId: wind.id }, ctx())).toBe(
-      "🫡 Message received. New reel for Windansea Coconuts started. Tap to add your clips: https://app.test/conversations/t1\n\nClips saved in iCloud load to your phone first. If picking stalls, add them one at a time.",
+      "New reel for Windansea Coconuts started. Add your clips with the paperclip below, or drop them in.",
     );
-    expect(replyFor({ type: "answer", brandId: wind.id }, ctx({ channel: "app" }))).toBe(
+    expect(replyFor({ type: "answer", brandId: wind.id }, ctx())).toBe(
       "Got it: a reel for Windansea Coconuts. Add your clips with the paperclip below, or drop them in.",
     );
-    expect(footageLine("sms", "L")).toContain("L");
   });
 
   it("says the editor is not connected, and still asks an open question", () => {

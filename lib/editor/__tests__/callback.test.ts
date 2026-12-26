@@ -96,7 +96,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  for (const k of ["MODAL_EDITOR_SECRET", "APP_URL", "SALESMSG_API_TOKEN", "SALESMSG_TEAM_ID"]) delete process.env[k];
+  for (const k of ["MODAL_EDITOR_SECRET", "APP_URL"]) delete process.env[k];
 });
 
 describe("POST /api/editor/callback", () => {
@@ -148,22 +148,7 @@ describe("POST /api/editor/callback", () => {
 
     const out = await outMessages();
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ editorJobId: id, channel: "sms", body: "Here's a 15-second cut.\n\nWant a 30-second one too?" });
-  });
-
-  it("texts the cut with its watch link and what to do next, when the thread's last message came by text", async () => {
-    process.env.SALESMSG_API_TOKEN = "t";
-    process.env.SALESMSG_TEAM_ID = "4242";
-    const id = await runningJob();
-    await send(result(id));
-    const salesmsg = fetchMock.mock.calls.find(([url]) => String(url).includes("api.salesmessage.com"));
-    expect(salesmsg).toBeDefined();
-    const body = new URL(String(salesmsg![0])).searchParams;
-    expect(body.get("number")).toBe(a.phone);
-    expect(body.get("team_id")).toBe("4242");
-    expect(body.get("message")).toMatch(
-      /^Here's a 15-second cut\.\n\nWatch, download or approve it: https:\/\/app\.test\/w\/[A-Za-z0-9_-]{43}\nOr reply YES to approve, or tell me what to change\.$/,
-    );
+    expect(out[0]).toMatchObject({ editorJobId: id, channel: "app", body: "Here's a 15-second cut.\n\nWant a 30-second one too?" });
   });
 
   it("applies a job once: a repeated callback is acknowledged and ignored", async () => {

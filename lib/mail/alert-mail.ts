@@ -11,7 +11,7 @@
  * brand, event, the recorded error and links into the app; anything that looks like a signed storage link is removed.
  */
 import nodemailer from "nodemailer";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 
 export interface AlertEmail {
   subject: string;

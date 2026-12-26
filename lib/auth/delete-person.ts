@@ -6,8 +6,7 @@
  *     deleted with its keys and invitations. One with a brand, or content, REFUSES the whole delete,
  *     and so does one where they are the only owner but other people work in it. Nothing else
  *     (brands, assets, drafts, cuts) is ever deleted by this.
- *  2. Their place in every other workspace, the invitations they sent that are still open (revoked),
- *     and their texting phone number and its brand links.
+ *  2. Their place in every other workspace, and the invitations they sent that are still open (revoked).
  *  3. The Supabase account, last.
  * Steps 1 and 2 are one database transaction: a refusal anywhere changes nothing. Everything is safe
  * to repeat: if the account delete fails the admin presses Delete again and only the account is left
@@ -24,7 +23,7 @@ import { lockWorkspace, MemberError } from "./members";
 import { normalizeRole } from "./roles";
 import type { SignedInUser } from "./provision";
 
-const { brands, conversations, editorJobs, campaigns, mediaObjects, memberPhoneBrands, memberPhones, workspaceInvites, workspaceMembers, workspaces } = schema;
+const { brands, conversations, editorJobs, campaigns, mediaObjects, workspaceInvites, workspaceMembers, workspaces } = schema;
 
 export const deleteSchema = z.object({ id: z.string().uuid(), action: z.literal("delete") });
 export type DeleteRequest = z.infer<typeof deleteSchema>;
@@ -101,8 +100,6 @@ async function removeFromDatabase(userId: string, name: string, now: Date): Prom
     if (toDelete.length > 0) await tx.delete(workspaces).where(inArray(workspaces.id, toDelete));
     // Step 2: everywhere else, and what only they could have set up.
     await tx.delete(workspaceMembers).where(eq(workspaceMembers.userId, userId));
-    await tx.delete(memberPhoneBrands).where(eq(memberPhoneBrands.userId, userId));
-    await tx.delete(memberPhones).where(eq(memberPhones.userId, userId));
     await tx
       .update(workspaceInvites)
       .set({ revokedAt: now })

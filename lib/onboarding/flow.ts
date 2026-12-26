@@ -7,7 +7,7 @@
  *  3 About            website, Instagram handle, one sentence, optional captions
  *  4 Research         Claude reads the site and searches for the brand, in the background
  *  5 Review           edit the drafted profile and brand facts
- *  6 Extras           music, Instagram and texting, all optional
+ *  6 Extras           music and Instagram, both optional
  *  7 Done
  */
 import type { BrandFact } from "@/lib/db/types";

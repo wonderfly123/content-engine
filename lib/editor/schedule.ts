@@ -32,7 +32,7 @@ export class ScheduleError extends Error {
 }
 
 export interface ScheduleEditorCutInput {
-  /** The thread the job belongs to (from requireConversation or an upload/watch link). */
+  /** The thread the job belongs to (from requireConversation). */
   access: ConversationAccess;
   jobId: string;
   cutId: string;

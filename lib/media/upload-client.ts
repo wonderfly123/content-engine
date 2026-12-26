@@ -134,7 +134,7 @@ const sleep = (ms: number, signal: AbortSignal) =>
 /** The server refused (gone, not uploading, closed, not set up): retrying a part will not help. */
 const isFinal = (err: unknown) => err instanceof UploadError && [400, 404, 409, 413, 415, 422, 503].includes(err.status ?? 0);
 
-/** The signed-in upload routes for a thread; an upload link uses /api/u/<token>/uploads instead. */
+/** The upload routes for a thread. */
 export const uploadsBase = (conversationId: string) => `/api/conversations/${conversationId}/uploads`;
 
 export interface UploadOptions {
@@ -272,11 +272,6 @@ export async function abortClip(conversationId: string, mediaId: string, base = 
 }
 
 /** After a batch: one message in the thread, and the hand-off to the editor. */
-export async function reportBatchDone(
-  conversationId: string,
-  mediaIds: string[],
-  base = uploadsBase(conversationId),
-  extra: { description?: string; seconds?: 15 | 30 | 60 } = {},
-): Promise<void> {
-  await api(`${base}/done`, { mediaIds, ...extra });
+export async function reportBatchDone(conversationId: string, mediaIds: string[]): Promise<void> {
+  await api(`${uploadsBase(conversationId)}/done`, { mediaIds });
 }

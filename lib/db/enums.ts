@@ -181,6 +181,7 @@ export const conversationStatusValues = ["open", "closed"] as const;
 export const conversationStatusEnum = pgEnum("conversation_status", conversationStatusValues);
 export type ConversationStatus = (typeof conversationStatusValues)[number];
 
+// "sms" is kept only for old rows; nothing writes it now.
 export const messageChannelValues = ["sms", "app"] as const;
 export const messageChannelEnum = pgEnum("message_channel", messageChannelValues);
 export type MessageChannel = (typeof messageChannelValues)[number];

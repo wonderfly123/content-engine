@@ -27,7 +27,7 @@ import { sourceForMake } from "@/lib/assets/capture-source";
 import { sendTaggingDigest } from "@/lib/assets/tagging-alerts";
 import { viewable } from "@/lib/assets/viewable";
 import { browserMakesVideoSheet, cloudflareFramesTarget, decideVideoFrames, modalFramesTarget, NO_FRAMES, useModalForTagging } from "@/lib/assets/frames-plan";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { ffmpegAvailable } from "@/lib/assets/local-media";
 import { cleanFacts, hasStillPictures, makesBrowserPictures, isTaggedKind, labelFromFilename, maxBytesFor, resolveKind, UNREADABLE_PICTURE } from "@/lib/assets/upload-rules";
 import { orientationOf } from "@/lib/assets/vocab";

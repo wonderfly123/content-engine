@@ -52,8 +52,6 @@ export interface Seeded {
   previewMediaId?: string;
   /** Set by `seedEditorJob`: the editor's reply that carries the cut. */
   editorMessageId?: string;
-  /** The member's confirmed mobile number (texts from it land in this workspace). */
-  phone: string;
   /** Set by `seedInvite`: an open invitation of the workspace (Settings > People), sent long ago. */
   inviteId?: string;
   /** A pending editor-style suggestion for the brand (section "opener"). */
@@ -156,11 +154,11 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   await db.insert(schema.adInsights).values({ brandId, adAccountId: `act_${slug}`, adId, adsetId: adSetId, campaignId, day: "2026-01-01", spend: "5" });
   const [conversation] = await db
     .insert(schema.conversations)
-    .values({ workspaceId: ws.id, brandId, kind: "reel", status: "open", startedVia: "sms", startedBy: userId })
+    .values({ workspaceId: ws.id, brandId, kind: "reel", status: "open", startedVia: "app", startedBy: userId })
     .returning();
   const [message] = await db
     .insert(schema.conversationMessages)
-    .values({ conversationId: conversation.id, direction: "in", channel: "sms", body: `${label} message`, authorUserId: userId, providerMessageId: `SM${slug}` })
+    .values({ conversationId: conversation.id, direction: "in", channel: "app", body: `${label} message`, authorUserId: userId })
     .returning();
   const clip = (id: string, status: "ready" | "uploading") => ({
     id,
@@ -178,10 +176,6 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
   });
   const [media] = await db.insert(schema.mediaObjects).values(clip(crypto.randomUUID(), "ready")).returning();
   const [uploading] = await db.insert(schema.mediaObjects).values(clip(crypto.randomUUID(), "uploading")).returning();
-  // A distinct, deterministic number per user (…000a -> +15550000010).
-  const phone = `+1555${String(parseInt(userId.slice(-4), 16)).padStart(7, "0")}`;
-  await db.insert(schema.memberPhones).values({ userId, phoneE164: phone, verifiedAt: new Date("2026-01-01T00:00:00Z") });
-  await db.insert(schema.memberPhoneBrands).values({ userId, brandId });
   // A pending editor-style suggestion (Settings > Editor style). No saved style, so jobs run on the defaults.
   const [styleSuggestion] = await db
     .insert(schema.editorStyleSuggestions)
@@ -220,7 +214,6 @@ export async function seedWorkspace(db: TestDb, label: string, userId: string): 
     messageId: message.id,
     mediaId: media.id,
     uploadingMediaId: uploading.id,
-    phone,
   };
 }
 
@@ -316,7 +309,7 @@ export async function seedEditorJob(db: TestDb, s: Seeded, label: string): Promi
   });
   const [editorMessage] = await db
     .insert(schema.conversationMessages)
-    .values({ conversationId: s.conversationId, direction: "out", channel: "sms", body: `${label} here is your cut`, editorJobId })
+    .values({ conversationId: s.conversationId, direction: "out", channel: "app", body: `${label} here is your cut`, editorJobId })
     .returning();
   const ids = { editorJobId, previewMediaId: preview.id, editorMessageId: editorMessage.id };
   Object.assign(s, ids);

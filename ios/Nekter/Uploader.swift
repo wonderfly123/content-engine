@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The clips being sent for one upload link: each is prepared (downloaded from iCloud if needed,
+/// The clips being sent into one chat: each is prepared (downloaded from iCloud if needed,
 /// shrunk to 1080p), uploaded in parts, then the batch is sent to the editor in one go.
 @MainActor
 final class Uploader: ObservableObject {
@@ -28,61 +28,26 @@ final class Uploader: ObservableObject {
         var mediaId: String?
     }
 
-    @Published var link: UploadLink?
-    /// Where this uploader sends clips: the link's thread, or a chat the person is signed in to.
-    private var target: UploadTarget?
+    /// The chat this uploader sends clips to.
+    private let target: UploadTarget
     @Published var clips: [Clip] = []
     @Published var sending = false
     @Published var sentCount = 0
     @Published var sendError: String?
 
-    private static let linkKey = "uploadLink"
     private static let maxAtOnce = 2
     private nonisolated static let partsAtOnce = 4
     private var running = 0
-    private var proxies = false
 
-    /// For an upload link (remembered between launches).
-    init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.linkKey), let parsed = UploadLink(saved) {
-            link = parsed
-            target = UploadTarget(link: parsed)
-        }
-    }
-
-    /// For a chat, signed in. Sends small copies and remembers which library clip each came from,
+    /// Sends small copies and remembers which library clip each came from,
     /// so the phone can rebuild the editor's cut from the originals.
     init(target: UploadTarget) {
         self.target = target
-        proxies = true
     }
 
     var finished: [Clip] { clips.filter { $0.stage == .done } }
     var busy: Bool { clips.contains { if case .failed = $0.stage { return false }; return $0.stage != .done } }
     var unsent: Int { finished.count - sentCount }
-
-    @discardableResult
-    func useLink(_ text: String) -> Bool {
-        guard let parsed = UploadLink(text) else { return false }
-        if parsed != link {
-            clips = []
-            sentCount = 0
-            sendError = nil
-        }
-        link = parsed
-        target = UploadTarget(link: parsed)
-        UserDefaults.standard.set("\(parsed.base.absoluteString)/u/\(parsed.token)", forKey: Self.linkKey)
-        return true
-    }
-
-    func forgetLink() {
-        link = nil
-        target = nil
-        clips = []
-        sentCount = 0
-        sendError = nil
-        UserDefaults.standard.removeObject(forKey: Self.linkKey)
-    }
 
     func add(_ sources: [(Source, String)]) {
         clips.append(contentsOf: sources.map { Clip(source: $0.0, name: $0.1) })
@@ -98,15 +63,15 @@ final class Uploader: ObservableObject {
         clips.removeAll { $0.id == id && $0.stage != .uploading }
     }
 
-    /// Tells the thread about every finished clip, with what the video is about. One message, one edit.
-    func send(description: String, seconds: Int?) async {
-        guard let target, unsent > 0 else { return }
+    /// Tells the thread about every finished clip. One message, one edit.
+    func send() async {
+        guard unsent > 0 else { return }
         sending = true
         sendError = nil
         defer { sending = false }
         let ids = finished.compactMap(\.mediaId)
         do {
-            try await UploadAPI(target: target).done(mediaIds: ids, description: description.trimmingCharacters(in: .whitespacesAndNewlines), seconds: seconds)
+            try await UploadAPI(target: target).done(mediaIds: ids)
             sentCount = finished.count
         } catch {
             sendError = error.localizedDescription
@@ -135,7 +100,6 @@ final class Uploader: ObservableObject {
     }
 
     private func process(_ id: UUID, _ source: Source) async {
-        guard let target else { return }
         let api = UploadAPI(target: target)
         // Keeps going for a while if the app is put in the background mid-step; the part uploads themselves carry on regardless.
         let background = UIApplication.shared.beginBackgroundTask(withName: "clip-\(id)")
@@ -150,7 +114,7 @@ final class Uploader: ObservableObject {
         do {
             switch source {
             case .asset(let assetID):
-                output = try await ClipExporter.export(assetID: assetID, preset: proxies ? ClipExporter.proxyPreset : ClipExporter.fullPreset, onProgress: progress)
+                output = try await ClipExporter.export(assetID: assetID, preset: ClipExporter.proxyPreset, onProgress: progress)
             case .file(let url, let name):
                 // No way back to the original from a copied file: send the full picture.
                 output = try await ClipExporter.export(file: url, named: name, preset: ClipExporter.fullPreset, onProgress: progress)
@@ -160,7 +124,7 @@ final class Uploader: ObservableObject {
 
             let started = try await api.start(filename: output.filename, size: output.size, contentType: output.contentType)
             mediaId = started.mediaId
-            if proxies, case .asset(let assetID) = source { LocalClips.remember(mediaID: started.mediaId, assetID: assetID) }
+            if case .asset(let assetID) = source { LocalClips.remember(mediaID: started.mediaId, assetID: assetID) }
             update(id) { $0.mediaId = started.mediaId }
             let etags = try await Self.uploadParts(of: output, started: started, api: api) { [weak self] sent in
                 Task { @MainActor in self?.update(id) { if $0.stage == .uploading { $0.fraction = Double(sent) / Double(max(1, output.size)) } } }

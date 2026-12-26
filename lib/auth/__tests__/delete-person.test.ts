@@ -139,16 +139,12 @@ describe("their own workspace", () => {
 });
 
 describe("everywhere else", () => {
-  it("removes memberships, phone links and the texting number, and keeps the content they made", async () => {
+  it("removes memberships and keeps the content they made", async () => {
     const host = await seedWorkspace(db, "Host", HOST);
     await db.insert(schema.workspaceMembers).values({ workspaceId: host.workspaceId, userId: GONE, role: "staff", brandIds: null });
-    await db.insert(schema.memberPhones).values({ userId: GONE, phoneE164: "+15555550100" });
-    await db.insert(schema.memberPhoneBrands).values({ userId: GONE, brandId: host.brandId });
     await db.insert(schema.mediaObjects).values({ workspaceId: host.workspaceId, kind: "raw", r2Key: "k2", filename: "a.mp4", contentType: "video/mp4", sizeBytes: 1, uploadedBy: GONE });
     await deletePerson(req(), ADMIN, admin);
     expect(await rows(sql`select 1 from workspace_members where user_id = ${GONE}`)).toHaveLength(0);
-    expect(await rows(sql`select 1 from member_phones where user_id = ${GONE}`)).toHaveLength(0);
-    expect(await rows(sql`select 1 from member_phone_brands where user_id = ${GONE}`)).toHaveLength(0);
     expect(await rows(sql`select uploaded_by from media_objects where r2_key = 'k2'`)).toEqual([{ uploaded_by: GONE }]);
     expect(await rows(sql`select 1 from workspace_members where user_id = ${HOST}`)).toHaveLength(1);
     expect(accounts.has(GONE)).toBe(false);
