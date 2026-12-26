@@ -1,8 +1,11 @@
 import type {
   CommentRepliesChange,
+  CommentRepliesPage,
   CommentRepliesResponse,
   CommentReplyAction,
   CommentReplyActivity,
+  CommentReplyBulkAction,
+  CommentReplyBulkResponse,
 } from "@/lib/comment-replies/types";
 
 const base = (brandId: string) => `/api/brands/${encodeURIComponent(brandId)}/comment-replies`;
@@ -23,6 +26,18 @@ async function read<T>(res: Response, key: keyof T): Promise<T> {
 export async function commentRepliesRequest(brandId: string, change?: CommentRepliesChange): Promise<CommentRepliesResponse> {
   const res = await fetch(base(brandId), change ? json("PUT", change) : { cache: "no-store" });
   return read<CommentRepliesResponse>(res, "settings");
+}
+
+/** The older comments after a page's nextCursor. */
+export async function commentRepliesPage(brandId: string, cursor: string): Promise<CommentRepliesPage> {
+  const res = await fetch(`${base(brandId)}?cursor=${encodeURIComponent(cursor)}`, { cache: "no-store" });
+  return read<CommentRepliesPage>(res, "activity");
+}
+
+/** Posts several drafted replies. */
+export async function bulkReplyRequest(brandId: string, action: CommentReplyBulkAction): Promise<CommentReplyBulkResponse> {
+  const res = await fetch(`${base(brandId)}/bulk`, json("POST", action));
+  return read<CommentReplyBulkResponse>(res, "results");
 }
 
 /** Sends or dismisses one reply. */

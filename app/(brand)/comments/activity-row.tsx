@@ -7,9 +7,10 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { MAX_REPLY, type CommentRepliesResponse, type CommentReplyAction, type CommentReplyActivity, type ReplyStatus } from "@/lib/comment-replies/types";
+import { MAX_REPLY, type CommentReplyAction, type CommentReplyActivity, type ReplyStatus } from "@/lib/comment-replies/types";
 import { cn } from "@/lib/utils";
 import { replyRequest } from "./api";
+import { withRow, type CommentPages } from "./cache";
 import { STATUS_LABELS } from "./status";
 
 const BADGES: Record<ReplyStatus, "default" | "secondary" | "destructive" | "outline"> = {
@@ -22,8 +23,19 @@ const BADGES: Record<ReplyStatus, "default" | "secondary" | "destructive" | "out
   failed: "destructive",
 };
 
+interface Props {
+  brandId: string;
+  item: CommentReplyActivity;
+  canEdit: boolean;
+  now: number;
+  /** Set when the reply can be picked for bulk send. */
+  select?: { checked: boolean; onChange: (checked: boolean) => void };
+  /** A bulk send is running. */
+  locked: boolean;
+}
+
 /** One comment, its reply, and what a brand admin can do with it. */
-export function ActivityRow({ brandId, item, canEdit, now }: { brandId: string; item: CommentReplyActivity; canEdit: boolean; now: number }) {
+export function ActivityRow({ brandId, item, canEdit, now, select, locked }: Props) {
   const qc = useQueryClient();
   const key = ["comment-replies", brandId];
   // The text being written; null while the editor is closed.
@@ -33,14 +45,14 @@ export function ActivityRow({ brandId, item, canEdit, now }: { brandId: string; 
     mutationFn: (action: CommentReplyAction) => replyRequest(brandId, item.id, action),
     onSuccess: async (next) => {
       await qc.cancelQueries({ queryKey: key });
-      qc.setQueryData<CommentRepliesResponse>(key, (old) => old && { ...old, activity: old.activity.map((a) => (a.id === next.id ? next : a)) });
+      qc.setQueryData<CommentPages>(key, (old) => old && withRow(old, next));
       setText(null);
       qc.invalidateQueries({ queryKey: key });
     },
     onError: (e) => toast.error((e as Error).message),
   });
-  const busy = act.isPending;
-  const sending = busy && act.variables?.action === "send";
+  const busy = act.isPending || (locked && Boolean(select));
+  const sending = act.isPending && act.variables?.action === "send";
 
   const actionable = canEdit && (item.status === "drafted" || item.status === "held" || item.status === "failed");
   const sendAsIs = item.status !== "held" && Boolean(item.reply);
@@ -49,13 +61,23 @@ export function ActivityRow({ brandId, item, canEdit, now }: { brandId: string; 
 
   const dismiss = (
     <Button size="sm" variant="ghost" disabled={busy} onClick={() => act.mutate({ action: "dismiss" })}>
-      {busy && !sending ? "Dismissing…" : "Dismiss"}
+      {act.isPending && !sending ? "Dismissing…" : "Dismiss"}
     </Button>
   );
 
   return (
     <li className={cn("flex flex-col gap-2 py-3", item.status === "skipped" && "opacity-60")} aria-busy={busy}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {select && (
+          <input
+            type="checkbox"
+            className="h-3.5 w-3.5 accent-primary"
+            aria-label={`Select the reply to @${item.username}`}
+            checked={select.checked}
+            disabled={busy}
+            onChange={(e) => select.onChange(e.target.checked)}
+          />
+        )}
         <span className="text-sm font-medium">@{item.username}</span>
         <span className="text-xs text-muted-foreground">{formatDistanceStrict(new Date(item.at), Math.max(now, Date.parse(item.at)), { addSuffix: true })}</span>
         {item.postUrl && (

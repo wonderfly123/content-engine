@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_GUIDANCE } from "@/lib/comment-replies/types";
 import { commentRepliesRequest } from "@/app/(brand)/comments/api";
+import { withSaved, type CommentPages } from "@/app/(brand)/comments/cache";
 
 const PLACEHOLDER = [
   "Keep it to one line. Thank people by first name when it shows.",
@@ -28,7 +29,7 @@ export function GuidanceCard({ brandId, brandName, saved, canEdit }: { brandId: 
     mutationFn: (guidance: string) => commentRepliesRequest(brandId, { guidance }),
     onMutate: () => qc.cancelQueries({ queryKey: key }),
     onSuccess: (next, sent) => {
-      qc.setQueryData(key, next);
+      qc.setQueryData<CommentPages>(key, (old) => old && withSaved(old, next));
       setDraft((current) => (current === sent ? null : current));
       toast.success("Saved");
     },
