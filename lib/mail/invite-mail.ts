@@ -1,12 +1,13 @@
 /**
- * The invitation email: tells someone they were invited to an organization, in which role, and how to join. Plain text,
- * no tracking, and no token in the link: the person signs in with Google using the invited address
- * and that verified email is the key (lib/auth/invites.ts).
+ * The invitation email: tells someone they were invited to an organization, in which role, and how to join. In the Nekter
+ * design with a plain-text copy, no tracking, and no token in the link: the person signs in with Google, or with an email
+ * and password, using the invited address, and that verified email is the key (lib/auth/invites.ts).
  *
  * `sendInviteEmail` never throws. When mail is not configured it says so (`{ sent: false, reason }`),
  * and the caller still has the invite saved and `signInLink` to pass on by hand.
  */
 import { sendAlertEmail, type AlertEmail, type AlertResult } from "@/lib/mail/alert-mail";
+import { brandedMail } from "@/lib/mail/branded-mail";
 import { ROLE_DESCRIPTION, ROLE_LABEL, type OrganizationRole } from "@/lib/auth/roles";
 import { SITE } from "@/lib/site";
 
@@ -39,19 +40,14 @@ export function inviteEmail(input: InviteMailInput): AlertEmail {
   const label = ROLE_LABEL[input.role];
   const article = /^[aeiou]/i.test(label) ? "an" : "a";
   const email = oneLine(input.email, 320);
-  return {
-    to: [email],
+  const mail = brandedMail({
     subject: `${inviter} invited you to ${organization} on ${SITE.productName}`,
-    lines: [
-      `${inviter} invited you to join ${organization} on ${SITE.productName} as ${article} ${label}.`,
-      `${label}: ${ROLE_DESCRIPTION[input.role]}`,
-      "",
-      `Sign in with Google using this address (${email}):`,
-      SIGN_IN_LINK,
-      "",
-      "This invitation only works for that Google account.",
-    ],
-  };
+    title: `You're invited to ${organization}`,
+    paragraphs: [`${inviter} invited you to join ${organization} on ${SITE.productName} as ${article} ${label}.`, `${label}: ${ROLE_DESCRIPTION[input.role]}`],
+    button: { label: "Accept invitation", href: SIGN_IN_LINK },
+    note: `Sign in with Google or with an email and password, using this address (${email}). The invitation only works for that address.`,
+  });
+  return { to: [email], subject: mail.subject, lines: mail.text.split("\n"), text: mail.text, html: mail.html };
 }
 
 /** Sends one invitation. Returns whether it went, and if not, why (the invite is saved either way). */

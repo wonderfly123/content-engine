@@ -13,6 +13,7 @@ import {
 import { MemberError } from "@/lib/auth/members";
 import { requireSupport } from "@/lib/auth/session";
 import { guard } from "@/lib/auth/workspace";
+import { sendApprovedEmail } from "@/lib/mail/access-mail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ export interface SupportRequestsView {
   page: number;
   pageSize: number;
   total: number;
+  /** Only after an approval that changed the request: whether the "you're in" email went. */
+  emailSent?: boolean;
 }
 
 async function view(status: RequestStatus, page: number): Promise<SupportRequestsView> {
@@ -89,11 +92,19 @@ export const PATCH = guard(async (req: NextRequest): Promise<NextResponse> => {
   }
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
+  let newlyApproved: string | null;
   try {
-    await decideRequest(parsed.data.id, parsed.data.action, me.userId);
+    ({ newlyApproved } = await decideRequest(parsed.data.id, parsed.data.action, me.userId));
   } catch (err) {
     if (err instanceof MemberError) return NextResponse.json({ error: err.message }, { status: err.status });
     throw err; // AccessError becomes its status in guard.
   }
-  return NextResponse.json(await view(parsed.data.status, parsed.data.page));
+  // The approval is saved by now: a mail failure only shows as `emailSent: false`.
+  let emailSent: boolean | undefined;
+  if (newlyApproved) {
+    const result = await sendApprovedEmail({ email: newlyApproved }).catch((err) => ({ sent: false as const, reason: (err as Error).message }));
+    if (!result.sent) console.warn(`[access-requests] "you're in" email not sent: ${result.reason}`);
+    emailSent = result.sent;
+  }
+  return NextResponse.json({ ...(await view(parsed.data.status, parsed.data.page)), ...(emailSent === undefined ? {} : { emailSent }) });
 });
