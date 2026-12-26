@@ -1,6 +1,6 @@
 /**
- * The rules of the reviewer sign-in form (app/login/review): email and password for an account that
- * already exists. Pure, so it is tested without a browser or Supabase.
+ * The rules of the email and password sign-in form (app/login and app/login/review), for an account
+ * that already exists. Pure, so it is tested without a browser or Supabase.
  */
 import { z } from "zod";
 
