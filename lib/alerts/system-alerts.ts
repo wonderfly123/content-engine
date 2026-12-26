@@ -125,7 +125,7 @@ export async function listSystemAlerts(
 
     for (const r of rows) {
       const ch = String(r.channel);
-      const label = ch.charAt(0).toUpperCase() + ch.slice(1);
+      const label = ch === "tiktok" ? "TikTok" : ch.charAt(0).toUpperCase() + ch.slice(1);
       out.push({
         id: `channel_disconnected:${r.id}`,
         kind: "channel_disconnected",

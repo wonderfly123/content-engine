@@ -173,6 +173,7 @@ export function toView(row: ReelCutRow, slug: string, stage?: ReelStage, cap: Ca
   if (view.stage === "final_review" && row.cut.stage === "scheduled") {
     delete view.scheduledFor;
     delete view.postId;
+    delete view.platform;
   }
   return view;
 }
@@ -197,6 +198,7 @@ export async function settleSchedule(tx: Tx, brandId: string, cut: UploadedCut):
   cut.stage = "final_review";
   delete cut.postId;
   delete cut.scheduledFor;
+  delete cut.platform;
 }
 
 export async function listUploadedCuts(scope: CutScope, admin = false): Promise<ReelCutView[]> {

@@ -11,6 +11,8 @@
  *   unscheduleUploadedCut -> takes the post off the calendar if it has not started publishing; the cut goes
  *                            back to Final review.
  *
+ * With `tiktok` choices the same steps make a TikTok post (./schedule-tiktok.ts, lib/publishing/tiktok.ts).
+ *
  * The publish cron presigns the r2:// video when it hands it to Instagram (lib/storage/r2.ts
  * resolveStorageUrl), and the cover is `metaJson.coverAtMs` (Instagram `thumb_offset`,
  * lib/pipelines/publish.ts), or, when the cut has a cover photo from the library (lib/reels/cover-photo.ts), that photo
@@ -21,6 +23,8 @@
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { cancelScheduledPost } from "@/lib/editor/schedule";
+import { tiktokEnabled } from "@/lib/publishing/tiktok-auth";
+import type { TikTokPostOptions } from "@/lib/publishing/tiktok-options";
 import { STORY_MAX_PICTURE_BYTES, STORY_PICTURE_TOO_BIG } from "@/lib/publishing/story-limits";
 import { checkUserTags, userTagsMeta } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, setCutUserTags, type ReelMode } from "@/lib/reels/placement";
@@ -31,6 +35,7 @@ import { burnedIsStale } from "@/lib/reels/picture-render-rules";
 import { fillsFrame, GRID_PICTURE_NOT_STORY, isPictureStory, isStoryFrame, postFrameOf, STORY_ONE_PICTURE, STORY_ONLY } from "@/lib/reels/slide-frame";
 import { attachCover, coverForPost, COVER_CHANGED, COVER_PHOTO_GONE, COVER_PHOTO_NO_COPY, type CoverForPost } from "./cover-photo";
 import { getUploadedRow, inScope, postStates, settleSchedule, toView, type ReelCutRow } from "./stores/cloud";
+import { tiktokChoiceProblem, TIKTOK_VIDEO_ONLY } from "./schedule-tiktok";
 import { NEEDS_LOCAL } from "./stores/review";
 import { isPictureKind, MAX_SLIDES, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
 
@@ -104,11 +109,16 @@ export interface ScheduleUploadedInput {
   collaborators?: string[];
   /** Instagram usernames tagged in the post (up to 20); on a Story they are mentioned. */
   userTags?: string[];
+  /** Post to TikTok instead of Instagram, with these choices (./schedule-tiktok.ts). A video only; no mode, cover photo or people. */
+  tiktok?: TikTokPostOptions;
 }
 
 export async function scheduleUploadedCut(scope: CutScope, ref: string, input: ScheduleUploadedInput): Promise<ReelCutView> {
   const caption = input.caption.trim();
-  const { when, mode, coverAt } = input;
+  const { when, coverAt, tiktok } = input;
+  // On TikTok a video is just a video, which is what "normal" records.
+  const mode = tiktok ? input.mode ?? "normal" : input.mode;
+  const channel = tiktok ? ("tiktok" as const) : ("instagram" as const);
   const before = await getUploadedRow(scope, ref);
   // A photo Story's shape says where it goes, with or without a mode. A Story has no caption on Instagram.
   const story = mode === "story" || Boolean(before && isPictureStory(before.cut));
@@ -121,6 +131,12 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   const tags = checkUserTags(input.userTags);
   if (!tags.ok) throw new CloudScheduleError(tags.problem);
 
+  if (tiktok) {
+    if (!tiktokEnabled()) throw new CloudScheduleError("TikTok is not set up yet.");
+    const problem = before && isPictureKind(before.cut.kind) ? TIKTOK_VIDEO_ONLY : tiktokChoiceProblem(input);
+    if (problem) throw new CloudScheduleError(problem);
+  }
+
   const [brand] = await db
     .select({ id: schema.brands.id, name: schema.brands.name })
     .from(schema.brands)
@@ -130,12 +146,12 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
   const [conn] = await db
     .select({ status: channelConnections.status })
     .from(channelConnections)
-    .where(and(eq(channelConnections.brandId, brand.id), eq(channelConnections.channel, "instagram")))
+    .where(and(eq(channelConnections.brandId, brand.id), eq(channelConnections.channel, channel)))
     .limit(1);
-  if (!conn || conn.status !== "connected") throw new CloudScheduleError(`${brand.name} has no connected Instagram account.`);
+  if (!conn || conn.status !== "connected") throw new CloudScheduleError(`${brand.name} has no connected ${tiktok ? "TikTok" : "Instagram"} account.`);
   // A library photo as the cover (lib/reels/cover-photo.ts): worked out before the transaction (it may read R2), and
   // checked again on the locked row. A Story has no cover, and a picture piece's cover is its first picture.
-  const photoId = before && !isPictureKind(before.cut.kind) && mode !== "story" ? before.cut.coverAssetId ?? null : null;
+  const photoId = before && !tiktok && !isPictureKind(before.cut.kind) && mode !== "story" ? before.cut.coverAssetId ?? null : null;
   const cover = photoId ? await photoCover(scope, photoId) : null;
 
   return db.transaction(async (tx) => {
@@ -144,13 +160,13 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     const cut: UploadedCut = structuredClone(row.cut);
     await settleSchedule(tx, scope.brandId, cut);
     if (isPictureKind(cut.kind)) return schedulePictures(tx, scope, brand.id, row, cut, caption, when, mode, collabs.names, tags.names);
-    if (mode !== "story" && (cut.coverAssetId ?? null) !== (cover?.photo.id ?? null)) throw new CloudScheduleError(COVER_CHANGED);
-    if (mode === undefined || (coverAt === undefined && mode !== "story" && !cover)) throw new CloudScheduleError("a video needs a mode and a cover frame");
+    if (!tiktok && mode !== "story" && (cut.coverAssetId ?? null) !== (cover?.photo.id ?? null)) throw new CloudScheduleError(COVER_CHANGED);
+    if (mode === undefined || (coverAt === undefined && mode !== "story" && !cover && !tiktok)) throw new CloudScheduleError("a video needs a mode and a cover frame");
     if (cut.stage !== "final_review" || !cut.final) throw new CloudScheduleError("this cut is not ready for final approval");
     if ((input.hook ?? "").trim() !== (cut.hookBurned ?? "")) throw new CloudScheduleError(NEEDS_LOCAL.hook);
     if (cut.cloudStale?.final) throw new CloudScheduleError(STALE_FINAL);
     // With a cover photo the frame is optional (kept as the cut's fallback cover); when sent it must still be inside the video.
-    const badFrame = mode !== "story" && (!cover || coverAt !== undefined) ? coverFrameProblem(coverAt, cut.seconds) : null;
+    const badFrame = mode !== "story" && ((!cover && !tiktok) || coverAt !== undefined) ? coverFrameProblem(coverAt, cut.seconds) : null;
     if (badFrame) throw new CloudScheduleError(badFrame);
     // A Story must fit Instagram's limits (length and file size): refused here in plain words, not when it fails to post.
     if (mode === "story") {
@@ -179,14 +195,14 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
       .returning({ id: assets.id });
     const [brief] = await tx
       .insert(briefs)
-      .values({ brandId: brand.id, channel: "instagram", format: modeDetails(mode).format, title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
+      .values({ brandId: brand.id, channel, format: modeDetails(mode).format, title, status: "approved", targetPublishDate: when.toISOString().slice(0, 10), reviewedAt: new Date() })
       .returning({ id: briefs.id });
     const [draft] = await tx
       .insert(drafts)
       .values({
         briefId: brief.id,
         brandId: brand.id,
-        channel: "instagram",
+        channel,
         format: modeDetails(mode).format,
         caption: mode === "story" ? "" : caption,
         status: "scheduled",
@@ -199,6 +215,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
           ...(mode === "story" || coverAt === undefined || cover ? {} : { coverAtMs: Math.round(Math.max(0, coverAt) * 1000) }),
           ...modeMeta(mode, collabs.names),
           ...userTagsMeta(tags.names),
+          ...(tiktok ? { tiktok } : {}),
         },
       })
       .returning({ id: drafts.id });
@@ -206,7 +223,7 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     if (cover) await attachCover(tx, brand.id, draft.id, 1, cover, title);
     const [post] = await tx
       .insert(posts)
-      .values({ draftId: draft.id, brandId: brand.id, channel: "instagram", status: "queued", scheduledFor: when })
+      .values({ draftId: draft.id, brandId: brand.id, channel, status: "queued", scheduledFor: when })
       .returning({ id: posts.id });
 
     cut.stage = "scheduled";
@@ -219,6 +236,8 @@ export async function scheduleUploadedCut(scope: CutScope, ref: string, input: S
     cut.hook = cut.hookBurned ?? "";
     Object.assign(cut, cutFieldsFor(mode, collabs.names));
     setCutUserTags(cut, tags.names);
+    if (tiktok) cut.platform = "tiktok";
+    else delete cut.platform;
     const now = new Date();
     cut.updatedAt = now.toISOString();
     const [saved] = await tx.update(reelCuts).set({ cut, updatedAt: now }).where(eq(reelCuts.id, row.id)).returning();
@@ -333,6 +352,7 @@ export async function unscheduleUploadedCut(scope: CutScope, ref: string): Promi
       cut.stage = "final_review";
       delete cut.postId;
       delete cut.scheduledFor;
+      delete cut.platform;
     }
     const now = new Date();
     cut.updatedAt = now.toISOString();

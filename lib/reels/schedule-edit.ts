@@ -24,6 +24,7 @@ import { attachCover, COVER_CHANGED, COVER_PHOTO_PICTURES } from "./cover-photo"
 import { modeFromDraft } from "./direct-cut";
 import { collaboratorsFor, cutFieldsFor, modeDetails, modeMeta, modeProblem, REEL_MODES, setCutUserTags, type ReelMode } from "./placement";
 import { CloudScheduleError, coverFrameProblem, photoCover, pictureModeProblem, timeProblem } from "./schedule-cloud";
+import { tiktokChoiceProblem } from "./schedule-tiktok";
 import { isPictureStory } from "./slide-frame";
 import { getUploadedRow, inScope, settleSchedule, viewOf, type ReelCutRow, type Tx } from "./stores/cloud";
 import { isPictureKind, type CutScope, type ReelCutView, type UploadedCut } from "./stores/types";
@@ -103,6 +104,9 @@ export async function editScheduledCut(scope: CutScope, ref: string, input: Edit
     refuse(postEditProblem(post, new Date()));
     const [draft] = await tx.select().from(drafts).where(and(eq(drafts.id, post.draftId), eq(drafts.brandId, scope.brandId))).for("update");
     if (!draft) throw new Error("the post has no draft");
+
+    // A TikTok post keeps its TikTok choices: its caption, time and cover frame can change.
+    if (post.channel === "tiktok") refuse(tiktokChoiceProblem(change));
 
     const next: DraftFields = { format: draft.format, caption: draft.caption, metaJson: { ...draft.metaJson } };
     if (isPictureKind(cut.kind)) editPictures(cut, next, change);

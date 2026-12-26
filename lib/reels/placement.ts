@@ -62,7 +62,8 @@ export const PLACEMENT_OPTIONS: PlacementOption[] = [
 ];
 
 /** How a scheduled cut reads on its page ("Trial Reel", "Story", ...). A cut with no placement is a Reel on the grid. */
-export function placementLabel(cut: { trial?: "manual" | "auto" | null; placement?: "reels-only" | "story" | null }): string {
+export function placementLabel(cut: { trial?: "manual" | "auto" | null; placement?: "reels-only" | "story" | null; platform?: "tiktok" }): string {
+  if (cut.platform === "tiktok") return "TikTok";
   if (cut.placement === "story") return "Story";
   if (cut.trial) return cut.trial === "auto" ? "Trial Reel, graduates automatically" : "Trial Reel, you graduate it";
   return cut.placement === "reels-only" ? "Reel in the Reels tab only" : "Reel on the Reels tab and grid";

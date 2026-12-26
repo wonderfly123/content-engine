@@ -24,6 +24,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 
 /** Where the post goes, as one of the Plan page's marks. The cut's own record wins; else the draft's format and meta. */
 export function postMark(post: Pick<PostLike, "format" | "metaJson">, cut?: Pick<PostCut, "kind" | "trial" | "placement"> | null): PlaceMark {
+  if (meta(post).tiktok) return "tiktok";
   if (cut) {
     // A photo Story is a picture too, so the Story check comes first.
     if (cut.placement === "story") return "story";
@@ -49,7 +50,7 @@ export function captionStart(caption: string | null | undefined, words = 6): str
   return `${parts.slice(0, words).join(" ")}…`;
 }
 
-const UNTITLED: Record<PlaceMark, string> = { grid: "Reel", reels: "Reel", trial: "Trial Reel", carousel: "Picture post", story: "Story" };
+const UNTITLED: Record<PlaceMark, string> = { grid: "Reel", reels: "Reel", trial: "Trial Reel", carousel: "Picture post", story: "Story", tiktok: "TikTok video" };
 
 /** The post's name: the cut's title, else the draft's title, else the start of the caption, else what it is. */
 export function postName(post: Pick<PostLike, "format" | "caption" | "metaJson">, cut?: PostCut | null): string {

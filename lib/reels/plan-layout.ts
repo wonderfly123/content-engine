@@ -17,8 +17,8 @@ export const LANES: Lane[] = ["feed", "trial"];
 export const isPictureCut = (cut: Pick<ReelCutView, "kind">): boolean => cut.kind === "carousel" || cut.kind === "image";
 export const laneOf = (plan: Pick<CutPlan, "mode">): Lane => (isTrialMode(plan.mode) ? "trial" : "feed");
 
-/** The small marker on a tile: grid Reel, Reels tab only, carousel or picture, Story, trial. */
-export type PlaceMark = "grid" | "reels" | "carousel" | "story" | "trial";
+/** The small marker on a tile: grid Reel, Reels tab only, carousel or picture, Story, trial; a TikTok post (scheduled only: a plan is for Instagram). */
+export type PlaceMark = "grid" | "reels" | "carousel" | "story" | "trial" | "tiktok";
 export function placeMark(cut: Planned): PlaceMark {
   if (isPictureStory(cut)) return "story";
   if (isPictureCut(cut)) return "carousel";

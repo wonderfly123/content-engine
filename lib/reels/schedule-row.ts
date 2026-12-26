@@ -12,6 +12,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import type { TikTokPostOptions } from "@/lib/publishing/tiktok-options";
 import { checkUserTags } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, cutFieldsFor, modeProblem, setCutUserTags } from "./placement";
 import { type ReelMode, scheduleCut } from "./schedule";
@@ -32,6 +33,8 @@ export interface ApproveInput {
   collaborators?: string[];
   /** Instagram usernames tagged in the post (up to 20); on a Story they are mentioned. */
   userTags?: string[];
+  /** Post to TikTok instead of Instagram, with these choices (./schedule-tiktok.ts). */
+  tiktok?: TikTokPostOptions;
 }
 
 export interface Approved {
@@ -43,6 +46,8 @@ export interface Approved {
 export async function approveCut(scope: CutScope, ref: string, input: ApproveInput, admin: boolean): Promise<Approved> {
   const row = await getUploadedRow(scope, ref);
   if (!row) throw new Error("cut not found");
+  // TikTok always takes the cloud file, and only with the opening text already on it.
+  if (input.tiktok) return { cut: await scheduleUploadedCut(scope, ref, input) };
   // A picture piece has no opening text, cover or trial mode and no local file: it always schedules from the cloud. Its
   // shape says where it goes (grid, or Story, which needs no caption); a mode that disagrees is refused there.
   if (isPictureKind(row.cut.kind)) return { cut: await scheduleUploadedCut(scope, ref, { caption: input.caption.trim(), when: input.when, mode: input.mode, collaborators: input.collaborators, userTags: input.userTags }) };
@@ -133,6 +138,8 @@ export async function recordScheduled(scope: CutScope, ref: string, done: Schedu
     if (done.coverAt !== undefined) c.coverAt = done.coverAt;
     Object.assign(c, cutFieldsFor(done.mode, done.collaborators ?? []));
     setCutUserTags(c, done.userTags ?? []);
+    // The posts recorded here are Instagram's.
+    delete c.platform;
   }, admin);
 }
 

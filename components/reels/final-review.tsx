@@ -19,6 +19,7 @@ import { problemTab, summaryLine, whereLabel, type PostTab } from "@/lib/reels/p
 import { ClipNotes } from "./clip-notes";
 import { CollabWith } from "./collab-with";
 import { TagPeople } from "./tag-people";
+import { useTikTokPost } from "./use-tiktok-post";
 import { useCollabField } from "./use-collab";
 import { WhereItGoes, type Where } from "./where-it-goes";
 import { DeleteCut } from "./delete-cut";
@@ -78,13 +79,12 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const [where, setWhere] = useState<Where>(start.where);
   const [autoGraduate, setAutoGraduate] = useState(start.autoGraduate);
   const mode: ReelMode = where === "trial-manual" && autoGraduate ? "trial-auto" : where;
-  const story = mode === "story";
-  const storyNote = modeProblem(mode, { seconds: cut.seconds });
+  const instagramStory = mode === "story";
   // "Collab with": up to 3 accounts as chips. A cut nobody chose for yet starts with the suggestions (in the field only: nothing is
   // saved or invited until approve or save). A Story has none, so the field is hidden and nothing is sent.
   // A plan's collaborators count as a chosen list (no suggestions are filled in over them).
   const collab = useCollabField({ ref: cut.ref, collaborators: start.collaborators });
-  const collaborators = story ? [] : collab.names;
+  const collaborators = instagramStory ? [] : collab.names;
   // "Tag people" ("Mention people" on a Story): up to 20 accounts (the plan's, else the cut's saved list).
   const [userTags, setUserTags] = useState<string[]>(start.userTags ?? []);
   const [note, setNote] = useState("");
@@ -111,10 +111,10 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
   const schedule = useMutation({
     mutationFn: () => send("/api/reels/schedule", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators }), userTags, hook: local ? hook.trim() : burned }),
+      body: JSON.stringify(tiktok.on ? { ...cutIds(cut), caption, when: new Date(when).toISOString(), ...(coverAt !== null ? { coverAt } : {}), hook: burned, tiktok: tiktok.options } : { ...cutIds(cut), caption: story ? "" : caption, when: new Date(when).toISOString(), mode, ...(story ? {} : { ...(coverAt !== null ? { coverAt } : {}), collaborators }), userTags, hook: local ? hook.trim() : burned }),
     }),
     onMutate: () => setErrTab(null),
-    onSuccess: () => { toast.success(textChanges ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
+    onSuccess: () => { toast.success(textChanges && !tiktok.on ? "Approved. The editor adds the text, then it goes on the calendar." : "Approved and on the calendar"); onDone(); },
     onError: failed,
   });
   // Opening on-screen text: one of the editor's drafts, the reviewer's own words, or none. It travels with the approval.
@@ -129,7 +129,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onError: (e) => toast.error((e as Error).message),
   });
   const saveChoices = useMutation({
-    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: story ? null : coverAt, ...(!story && canApprove && collab.chosen ? { collaborators } : {}), ...(canApprove ? { userTags } : {}), caption: story ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
+    mutationFn: () => patch(cut, { action: "save_choices", mode, coverAt: instagramStory ? null : coverAt, ...(!instagramStory && canApprove && collab.chosen ? { collaborators } : {}), ...(canApprove ? { userTags } : {}), caption: instagramStory ? "" : caption, ...(local ? { hook: hook.trim() } : {}) }),
     onMutate: () => setErrTab(null),
     onSuccess: () => { toast.success("Saved. Ready to schedule."); onDone(); },
     onError: failed,
@@ -139,8 +139,15 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     onSuccess: () => { toast.success(clipNotes.length ? "Sent back with your notes" : "Sent back with your note"); onDone(); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const incomplete = !story && (!caption.trim() || (!photoId && coverAt === null));
   const busy = schedule.isPending || sendBack.isPending || saveChoices.isPending;
+  // To TikTok instead of Instagram: its own choices replace where it goes, collaborators, tags and Save for later. Its cover is
+  // a frame (TikTok takes no photo), or the first one when none is saved.
+  const tiktok = useTikTokPost({ id: `tiktok-${cut.ref}`, seconds: cut.seconds, disabled: busy, canApprove });
+  const story = !tiktok.on && instagramStory;
+  const incomplete = !story && (!caption.trim() || (!tiktok.on && !photoId && coverAt === null));
+  const tiktokText = tiktok.on && textChanges ? "The new opening text is not on the video. Pick the text it has now, or send it back to the editor first." : null;
+
+  const storyNote = story ? modeProblem(mode, { seconds: cut.seconds }) : null;
 
   const cover = !story && (
     <div className="flex flex-col gap-2">
@@ -150,6 +157,7 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
         onSaved={(at) => { setCoverAt(at); setPhotoId(null); }}>
         <CoverPhotoButtons cut={cut} onChange={setPhotoId} disabled={busy} chosen={Boolean(photoId)} />
       </CoverFramePicker>
+      {tiktok.on && photoId && <p className="text-xs text-muted-foreground">TikTok can&apos;t use a photo as the cover. It gets {coverAt === null ? "the first frame of the video" : "the frame saved before the photo"}.</p>}
     </div>
   );
 
@@ -169,10 +177,11 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
       )}
       {canApprove && (
         <>
-          <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />
+          {tiktok.chooser}
+          {tiktok.on ? tiktok.fields : <WhereItGoes where={where} onWhere={setWhere} autoGraduate={autoGraduate} onAuto={setAutoGraduate} />}
           <label htmlFor={`when-${cut.ref}`} className="text-xs font-medium text-muted-foreground">Date and time</label>
           <Input id={`when-${cut.ref}`} type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Post time" />
-          {!Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} coverAssetId={photoId} mode={mode} />}
+          {!tiktok.on && !Number.isNaN(new Date(when).getTime()) && <GridPreview cut={cut} when={when} coverAt={coverAt} coverAssetId={photoId} mode={mode} />}
         </>
       )}
       {story && <p className="text-xs text-muted-foreground">A Story has no caption and no cover on Instagram, so neither is sent.</p>}
@@ -186,27 +195,31 @@ export function FinalReview({ cut, onDone }: { cut: ReelCutView; onDone: () => v
     </>
   );
 
-  const peopleTab = canApprove && (
+  const peopleTab = canApprove && !tiktok.on && (
     <>
       {!story && <CollabWith id={`collab-${cut.ref}`} cutRef={cut.ref} names={collab.names} onChange={collab.setNames} suggestions={collab.suggestions} />}
       <TagPeople id={`tags-${cut.ref}`} story={story} cutRef={cut.ref} names={userTags} onChange={setUserTags} suggestions={collab.suggestions} />
     </>
   );
 
-  const line = summaryLine({ when, where: whereLabel(mode), collabs: collaborators.length, tags: userTags.length });
+  const line = summaryLine({ when, where: tiktok.on ? "TikTok" : whereLabel(mode), collabs: tiktok.on ? 0 : collaborators.length, tags: tiktok.on ? 0 : userTags.length });
   const footer = (
     <PostSummary line={line}>
       {canApprove ? (
         <>
           {storyNote && <p className="text-sm text-destructive">{storyNote}</p>}
-          {incomplete && <p className="text-xs text-muted-foreground">{!caption.trim() ? "Add a caption" : "Pick a cover"} to approve or save.</p>}
+          {incomplete && <p className="text-xs text-muted-foreground">{!caption.trim() ? "Add a caption" : "Pick a cover"} to approve{tiktok.on ? "" : " or save"}.</p>}
+          {(tiktokText ?? tiktok.problem) && <p className="text-xs text-muted-foreground">{tiktokText ?? tiktok.problem}</p>}
+          {tiktok.consent}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete}>
-              <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
+            <Button onClick={() => schedule.mutate()} disabled={busy || !!storyNote || !when || incomplete || (tiktok.on && (!tiktok.options || !!tiktokText))}>
+              <Check className="mr-2 h-4 w-4" aria-hidden="true" />{schedule.isPending ? (textChanges && !tiktok.on ? "Saving…" : "Hosting and scheduling…") : "Approve and schedule"}
             </Button>
-            <Button variant="outline" onClick={() => saveChoices.mutate()} disabled={busy || !!storyNote || incomplete}>
-              {saveChoices.isPending ? "Saving…" : "Save for later"}
-            </Button>
+            {!tiktok.on && (
+              <Button variant="outline" onClick={() => saveChoices.mutate()} disabled={busy || !!storyNote || incomplete}>
+                {saveChoices.isPending ? "Saving…" : "Save for later"}
+              </Button>
+            )}
             {local && hook.trim() !== savedHook.trim() && (
               <Button variant="outline" onClick={() => saveHook.mutate(hook.trim())} disabled={busy || saveHook.isPending}>
                 {saveHook.isPending ? "Saving…" : "Save"}

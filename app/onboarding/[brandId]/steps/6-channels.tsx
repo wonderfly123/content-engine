@@ -5,11 +5,13 @@ import { META_CONNECTED_MESSAGE } from "@/lib/connections/meta-messages";
 import { metaScopesForWorkspace } from "@/lib/connections/meta-scopes-workspace";
 import { metaStatusLines } from "@/lib/connections/meta-status";
 import { MetaConnectCard } from "@/components/onboarding/meta-connect-card";
+import { TikTokConnectCard } from "@/components/onboarding/tiktok-connect-card";
+import { tiktokAccountStatus } from "@/lib/connections/tiktok-account";
 import type { Brand } from "../page";
 
 interface Step6Props {
   brand: Brand;
-  /** Why the last Meta connection did not finish. */
+  /** Why the last Meta or TikTok connection did not finish. */
   notice?: string | null;
   /** The person has just come back from a sign-in that connected both. */
   justConnected?: boolean;
@@ -32,6 +34,7 @@ export async function Step6Channels({ brand, notice, justConnected }: Step6Props
       accountName: typeof r.metaJson.accountName === "string" ? r.metaJson.accountName : null,
     })),
   );
+  const tiktok = await tiktokAccountStatus(brand.id);
   // The address alone does not earn the line: both connections have to be there.
   const confirmed = justConnected && lines.every((l) => l.state === "connected");
 
@@ -57,6 +60,8 @@ export async function Step6Channels({ brand, notice, justConnected }: Step6Props
         redirectUri={process.env.NEXT_PUBLIC_META_OAUTH_REDIRECT_URI}
         scopes={metaScopesForWorkspace(brand.workspaceId)}
       />
+      {/* Hidden until the TikTok app's credentials are set on the server. */}
+      {tiktok.enabled && <TikTokConnectCard brandId={brand.id} account={tiktok} />}
     </div>
   );
 }

@@ -1,0 +1,71 @@
+/** A brand's TikTok connection in the database: saving it, its status for the screens, disconnecting, and the hourly check. */
+import { and, count, eq, inArray } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import type { ChannelConnectionStatus } from "@/lib/db/enums";
+import { freshTikTokConnection, revokeTikTokToken, tiktokApp, tiktokEnabled, type TikTokTokens } from "@/lib/publishing/tiktok-auth";
+
+const { channelConnections, posts } = schema;
+const mine = (brandId: string) => and(eq(channelConnections.brandId, brandId), eq(channelConnections.channel, "tiktok"));
+
+export interface TikTokAccountStatus {
+  /** The TikTok app's credentials are set on this server. */
+  enabled: boolean;
+  status: ChannelConnectionStatus | null;
+  /** "@username", or the display name; null when TikTok did not say. */
+  accountName: string | null;
+}
+
+export async function tiktokAccountStatus(brandId: string): Promise<TikTokAccountStatus> {
+  if (!tiktokEnabled()) return { enabled: false, status: null, accountName: null };
+  const [row] = await db.select({ status: channelConnections.status, metaJson: channelConnections.metaJson }).from(channelConnections).where(mine(brandId)).limit(1);
+  const name = row?.metaJson.accountName;
+  return { enabled: true, status: row?.status ?? null, accountName: typeof name === "string" ? name : null };
+}
+
+export async function saveTikTokConnection(brandId: string, t: TikTokTokens, names: { username: string | null; displayName: string | null }): Promise<void> {
+  const values = {
+    externalAccountId: t.openId,
+    accessToken: t.accessToken,
+    refreshToken: t.refreshToken,
+    tokenExpiresAt: t.expiresAt,
+    connectedAt: new Date(),
+    status: "connected" as const,
+    metaJson: {
+      scopes: t.scopes,
+      username: names.username,
+      accountName: names.username ? `@${names.username}` : names.displayName,
+      refreshExpiresAt: t.refreshExpiresAt?.toISOString() ?? null,
+    },
+  };
+  await db.insert(channelConnections).values({ brandId, channel: "tiktok", ...values }).onConflictDoUpdate({ target: [channelConnections.brandId, channelConnections.channel], set: values });
+}
+
+/** Why TikTok cannot be disconnected while posts wait for it. */
+export const postsWaiting = (n: number): string => `${n === 1 ? "A TikTok post is" : `${n} TikTok posts are`} still scheduled. Unschedule ${n === 1 ? "it" : "them"} first.`;
+
+/** Removes the connection and asks TikTok to revoke the token. Returns why not, in plain words, or null when done. */
+export async function disconnectTikTok(brandId: string, http: typeof fetch = fetch): Promise<string | null> {
+  const [waiting] = await db.select({ n: count() }).from(posts).where(and(eq(posts.brandId, brandId), eq(posts.channel, "tiktok"), inArray(posts.status, ["queued", "publishing"])));
+  if (Number(waiting?.n ?? 0) > 0) return postsWaiting(Number(waiting.n));
+  const [row] = await db.delete(channelConnections).where(mine(brandId)).returning({ accessToken: channelConnections.accessToken });
+  const app = tiktokApp();
+  // The connection is gone here either way; a token TikTok would not revoke (often one that already ended) runs out by itself.
+  if (row && app) await revokeTikTokToken(app, row.accessToken, http).catch((err: Error) => console.error(`[tiktok] brand=${brandId} revoke failed: ${err.message}`));
+  return null;
+}
+
+/** Renews every token that would end before the next hourly run, so an unused connection does not lapse and a dead one shows in alerts. */
+export async function checkTikTokConnections(http: typeof fetch = fetch): Promise<{ checked: number; expired: number }> {
+  if (!tiktokEnabled()) return { checked: 0, expired: 0 };
+  const rows = await db.select({ brandId: channelConnections.brandId }).from(channelConnections).where(and(eq(channelConnections.channel, "tiktok"), eq(channelConnections.status, "connected")));
+  let expired = 0;
+  for (const { brandId } of rows) {
+    // One brand's failure must not stop the brands after it.
+    try {
+      if ((await freshTikTokConnection(brandId, { withinMs: 75 * 60_000, http }))?.status === "expired") expired++;
+    } catch (err) {
+      console.error(`[tiktok] brand=${brandId} check failed: ${(err as Error).message}`);
+    }
+  }
+  return { checked: rows.length, expired };
+}

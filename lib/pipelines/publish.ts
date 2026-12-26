@@ -13,6 +13,9 @@
  *     emails the owner (`postFailedEmail` + `sendAlertEmail`). The email is
  *     best effort: it never blocks or undoes marking the post failed.
  *
+ * TikTok posts take the same steps, but TikTok finishes the post itself: what a
+ * `publishing` one does next is decided in ./publish-tiktok.ts.
+ *
  * CONCERN (flagged in report):
  *   The `Publisher` interface (Task 4) does not expose `pollContainer`. To
  *   honour the "never block in cron" rule for IG Reel encoding we need to
@@ -30,6 +33,7 @@ import {
   getPublisher,
   type Publisher,
   type PublishResult,
+  type SupportedChannel,
   type Asset as PubAsset,
   type Post as PubPost,
 } from "@/lib/publishing";
@@ -39,7 +43,9 @@ import {
   assertPostTransition,
 } from "./state";
 import { checkCollaborators } from "@/lib/publishing/collaborators";
+import { tiktokOptionsOf, type TikTokPostOptions } from "@/lib/publishing/tiktok-options";
 import { userTagsOf } from "@/lib/publishing/user-tags";
+import { nextTikTokStep } from "./publish-tiktok";
 import { recordEvent } from "./events";
 import { closeThreadsForPost } from "@/lib/conversations/store";
 import { resolveStorageUrl } from "@/lib/storage/r2";
@@ -70,7 +76,7 @@ export type ContainerPublisher = (args: {
 export interface PublishDueDeps {
   db?: DbOrTx;
   getPublisherFor?: (
-    channel: "instagram" | "facebook",
+    channel: SupportedChannel,
   ) => Publisher;
   pollContainer?: ContainerPoller;
   publishContainer?: ContainerPublisher;
@@ -123,6 +129,11 @@ export async function publishDuePosts(
         if (result === "published") published++;
         else if (result === "pending") pending++;
         else failed++;
+      } else if (post.status === "publishing" && post.channel === "tiktok") {
+        const result = await advanceTikTokPost(post, deps);
+        if (result === "published") published++;
+        else if (result === "pending") pending++;
+        else failed++;
       } else if (post.status === "publishing") {
         if (!post.externalContainerId) {
           // Stuck without a container id — treat as a soft failure.
@@ -166,12 +177,15 @@ async function publishQueuedPost(
   const db = deps.db ?? defaultDb;
   const getPub = deps.getPublisherFor ?? getPublisher;
 
-  // queued → publishing
+  // queued → publishing. Only one sweep may take the post: another one can overlap while videos upload.
+  // A TikTok post's id from an earlier try is dropped, so it is never asked about again.
   assertPostTransition(post.status, "publishing");
-  await db
+  const claimed = await db
     .update(schema.posts)
-    .set({ status: "publishing", updatedAt: new Date() })
-    .where(eq(schema.posts.id, post.id));
+    .set({ status: "publishing", updatedAt: new Date(), ...(post.channel === "tiktok" ? { externalContainerId: null } : {}) })
+    .where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "queued")))
+    .returning({ id: schema.posts.id });
+  if (claimed.length === 0) return "pending";
   await recordEvent(
     {
       entityType: "post",
@@ -183,7 +197,7 @@ async function publishQueuedPost(
     db,
   );
 
-  if (post.channel !== "instagram" && post.channel !== "facebook") {
+  if (post.channel !== "instagram" && post.channel !== "facebook" && post.channel !== "tiktok") {
     await markPostFailed(
       post,
       `unsupported channel ${post.channel}`,
@@ -218,6 +232,7 @@ async function publishQueuedPost(
     collaborators: draft.collaborators,
     user_tags: draft.userTags,
     thumb_offset_ms: draft.thumbOffsetMs,
+    tiktok: draft.tiktok,
   };
   const pubAssets: PubAsset[] = draft.assets.map((a) => ({
     id: a.id,
@@ -235,22 +250,23 @@ async function publishQueuedPost(
     role: a.role,
   }));
 
+  const saveContainer = async (containerId: string): Promise<void> => {
+    await db
+      .update(schema.posts)
+      .set({ externalContainerId: containerId, updatedAt: new Date() })
+      .where(eq(schema.posts.id, post.id));
+  };
+
   let result: PublishResult;
   try {
-    result = await publisher.publish(pubPost, pubAssets);
+    result = await publisher.publish(pubPost, pubAssets, { onContainer: saveContainer });
   } catch (err) {
     await markPostFailed(post, (err as Error).message, deps);
     return "failed";
   }
 
   if (result.pending && result.containerId) {
-    await db
-      .update(schema.posts)
-      .set({
-        externalContainerId: result.containerId,
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.posts.id, post.id));
+    await saveContainer(result.containerId);
     await recordEvent(
       {
         entityType: "post",
@@ -266,6 +282,17 @@ async function publishQueuedPost(
 
   await markPostPublished(post, result.externalId, result.url, deps);
   return "published";
+}
+
+async function advanceTikTokPost(
+  post: PostRow,
+  deps: PublishDueDeps,
+): Promise<"published" | "pending" | "failed"> {
+  const getPub = deps.getPublisherFor ?? getPublisher;
+  const step = await nextTikTokStep(post, () => getPub("tiktok"), (deps.now ?? (() => new Date()))());
+  if (step.kind === "published") await markPostPublished(post, step.externalId, step.url, deps);
+  else if (step.kind === "failed") await markPostFailed(post, step.reason, deps, !step.retry);
+  return step.kind;
 }
 
 async function finalizePublishingPost(
@@ -384,9 +411,12 @@ async function markPostFailed(
   post: PostRow,
   errorMessage: string,
   deps: PublishDueDeps,
+  /** Trying again cannot help (or is not safe): the attempts are used up at once. */
+  final = false,
 ): Promise<void> {
   const db = deps.db ?? defaultDb;
-  const attempts = post.publishAttempts + 1;
+  const tried = post.publishAttempts + 1;
+  const attempts = final ? Math.max(tried, PUBLISH_MAX_ATTEMPTS) : tried;
   await db
     .update(schema.posts)
     .set({
@@ -409,7 +439,7 @@ async function markPostFailed(
     db,
   );
   if (attempts >= PUBLISH_MAX_ATTEMPTS) {
-    await mailFinalFailure(post, errorMessage, attempts, deps);
+    await mailFinalFailure(post, errorMessage, tried, deps);
   }
 }
 
@@ -463,6 +493,8 @@ interface DraftWithAssets {
   userTagsProblem: string | null;
   /** Cover frame for a Reel with no cover image, from `drafts.meta_json.coverAtMs`. */
   thumbOffsetMs: number | null;
+  /** The TikTok choices, from `drafts.meta_json.tiktok`; null when there are none that can be used. */
+  tiktok: TikTokPostOptions | null;
   assets: Array<{
     id: string;
     brandId: string;
@@ -541,6 +573,7 @@ async function loadDraftWithAssets(
       typeof draft.metaJson?.coverAtMs === "number" && Number.isFinite(draft.metaJson.coverAtMs)
         ? draft.metaJson.coverAtMs
         : null,
+    tiktok: tiktokOptionsOf(draft.metaJson?.tiktok),
     assets: assetRows.map((r) => ({ ...r })),
   };
 }
