@@ -1,5 +1,5 @@
 /**
- * One message in a campaign chat :
+ * One message in a campaign chat:
  *
  *  - A video is ready: "yes" approves and schedules it; anything else is a change to it.
  *  - The editor asked about the video in progress: the message answers it (a revision).
