@@ -5,6 +5,8 @@ import { LoginShell } from "../login-shell";
 import { UpdatePasswordForm } from "./update-password-form";
 
 export const metadata = { title: "New password · Nekter", robots: { index: false } };
+// Reads the session on every request, so it is never built ahead of time.
+export const dynamic = "force-dynamic";
 
 export default async function UpdatePasswordPage() {
   // Public like the rest of /login, so it checks the session itself (the emailed link makes one).
