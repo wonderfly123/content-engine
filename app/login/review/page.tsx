@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { TEXT_LINK } from "../form-styles";
 import { LoginShell } from "../login-shell";
-import { ReviewForm } from "./review-form";
+import { PasswordForm } from "../password-form";
 
 export const metadata = { title: "Reviewer sign in · Nekter", robots: { index: false } };
 
@@ -11,13 +12,13 @@ export default function ReviewLoginPage() {
         <h1 className="text-3xl font-bold tracking-tight">Reviewer sign in</h1>
         <p className="mt-2 text-sm text-gray-600">
           For app reviewers who were given a login. Everyone else{" "}
-          <Link href="/login" className="rounded-sm underline underline-offset-4 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500">
-            signs in with Google
+          <Link href="/login" className={TEXT_LINK}>
+            uses the main sign-in page
           </Link>
           .
         </p>
       </div>
-      <ReviewForm />
+      <PasswordForm />
     </LoginShell>
   );
 }
