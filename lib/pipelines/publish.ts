@@ -13,6 +13,9 @@
  *     emails the owner (`postFailedEmail` + `sendAlertEmail`). The email is
  *     best effort: it never blocks or undoes marking the post failed.
  *
+ * TikTok posts take the same steps, but TikTok finishes the post itself: what a
+ * `publishing` one does next is decided in ./publish-tiktok.ts.
+ *
  * CONCERN (flagged in report):
  *   The `Publisher` interface (Task 4) does not expose `pollContainer`. To
  *   honour the "never block in cron" rule for IG Reel encoding we need to
@@ -24,12 +27,14 @@
  *   this helper.
  */
 
-import { and, eq, inArray, lte, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, lt, ne, sql, type SQL } from "drizzle-orm";
 import { db as defaultDb, schema } from "@/lib/db";
 import {
   getPublisher,
+  PublisherError,
   type Publisher,
   type PublishResult,
+  type SupportedChannel,
   type Asset as PubAsset,
   type Post as PubPost,
 } from "@/lib/publishing";
@@ -39,7 +44,9 @@ import {
   assertPostTransition,
 } from "./state";
 import { checkCollaborators } from "@/lib/publishing/collaborators";
+import { tiktokOptionsOf, type TikTokPostOptions } from "@/lib/publishing/tiktok-options";
 import { userTagsOf } from "@/lib/publishing/user-tags";
+import { nextTikTokStep, TIKTOK_CHECK_LIMIT, TIKTOK_SEND_LIMIT, TIKTOK_START_BUDGET_MS } from "./publish-tiktok";
 import { recordEvent } from "./events";
 import { closeThreadsForPost } from "@/lib/conversations/store";
 import { resolveStorageUrl } from "@/lib/storage/r2";
@@ -70,14 +77,14 @@ export type ContainerPublisher = (args: {
 export interface PublishDueDeps {
   db?: DbOrTx;
   getPublisherFor?: (
-    channel: "instagram" | "facebook",
+    channel: SupportedChannel,
   ) => Publisher;
   pollContainer?: ContainerPoller;
   publishContainer?: ContainerPublisher;
   now?: () => Date;
   /** Sends the final-failure email; defaults to `sendAlertEmail`. Tests inject a stub. */
   sendAlert?: typeof sendAlertEmail;
-  /** Max posts processed per sweep. */
+  /** Max Instagram and Facebook posts processed per sweep (TikTok has its own limits, ./publish-tiktok.ts). */
   limit?: number;
 }
 
@@ -100,78 +107,104 @@ export async function publishDuePosts(
   const limit = deps.limit ?? 20;
   const now = deps.now ?? (() => new Date());
 
-  const due = await db
-    .select()
-    .from(schema.posts)
-    .where(
-      and(
-        inArray(schema.posts.status, ["queued", "publishing"]),
-        lte(schema.posts.scheduledFor, now()),
-      ),
-    )
-    .orderBy(schema.posts.scheduledFor)
-    .limit(limit);
-
-  let published = 0;
-  let pending = 0;
-  let failed = 0;
-
-  for (const post of due) {
-    try {
-      if (post.status === "queued") {
-        const result = await publishQueuedPost(post, deps);
-        if (result === "published") published++;
-        else if (result === "pending") pending++;
-        else failed++;
-      } else if (post.status === "publishing") {
-        if (!post.externalContainerId) {
-          // Stuck without a container id — treat as a soft failure.
-          await markPostFailed(
-            post,
-            "publishing without external_container_id",
-            deps,
-          );
-          failed++;
-          continue;
-        }
-        const result = await finalizePublishingPost(post, deps);
-        if (result === "published") published++;
-        else if (result === "pending") pending++;
-        else failed++;
-      }
-    } catch (err) {
-      failed++;
-      // Recording the failure can itself fail (a database write for this post).
-      // That must not stop the posts after it, which may be other brands'.
-      try {
-        await markPostFailed(post, (err as Error).message, deps);
-      } catch (markErr) {
-        // eslint-disable-next-line no-console
-        console.error(
-          `[publish] post=${post.id} brand=${post.brandId} could not be marked failed: ${(markErr as Error).message}`,
-        );
-      }
+  const dueWhere = (statuses: PostRow["status"][], channel: SQL) =>
+    and(inArray(schema.posts.status, statuses), lte(schema.posts.scheduledFor, now()), channel);
+  const take = (where: SQL | undefined, n: number) =>
+    db.select().from(schema.posts).where(where).orderBy(schema.posts.scheduledFor).limit(n);
+  const totals: PublishDueResult = { processed: 0, published: 0, pending: 0, failed: 0 };
+  const sweep = async (due: PostRow[], stopAt = Infinity) => {
+    for (const post of due) {
+      if (Date.now() >= stopAt) break;
+      totals.processed++;
+      totals[await advancePost(post, deps, now())]++;
     }
-  }
+  };
 
-  return { processed: due.length, published, pending, failed };
+  // Instagram and Facebook first: a TikTok post never takes one of their places or makes them wait.
+  const startedAt = Date.now();
+  const isTikTok = (p: PostRow) => p.channel === "tiktok";
+  const meta = await take(dueWhere(["queued", "publishing"], ne(schema.posts.channel, "tiktok")), limit);
+  await sweep(meta.filter((p) => !isTikTok(p)));
+
+  const tiktok = eq(schema.posts.channel, "tiktok");
+  const stopAt = startedAt + TIKTOK_START_BUDGET_MS;
+  const waiting = await take(dueWhere(["publishing"], tiktok), TIKTOK_CHECK_LIMIT);
+  await sweep(waiting.filter((p) => isTikTok(p) && p.status === "publishing"), stopAt);
+  const toSend = await take(dueWhere(["queued"], tiktok), TIKTOK_SEND_LIMIT);
+  await sweep(toSend.filter((p) => isTikTok(p) && p.status === "queued"), stopAt);
+
+  return totals;
 }
 
 type PostRow = typeof schema.posts.$inferSelect;
+type StepResult = "published" | "pending" | "failed";
+
+/** Takes one due post a step further. Never throws. */
+async function advancePost(listed: PostRow, deps: PublishDueDeps, now: Date): Promise<StepResult> {
+  const db = deps.db ?? defaultDb;
+  // The posts before this one can take minutes: it may have been taken by another sweep, moved or cancelled since.
+  let post: PostRow | undefined;
+  try {
+    const rows = await db.select().from(schema.posts).where(eq(schema.posts.id, listed.id));
+    post = rows.find((r) => r.id === listed.id);
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(`[publish] post=${listed.id} brand=${listed.brandId} could not be read again: ${(err as Error).message}`);
+    return "pending";
+  }
+  if (!post || post.status !== listed.status || post.scheduledFor > now) return "pending";
+
+  const wasPublishing = post.status === "publishing";
+  /** Set once the post is handed to the publisher: from then on the platform may have it. */
+  const handed = { over: false };
+  try {
+    if (!wasPublishing) return await publishQueuedPost(post, deps, handed);
+    if (post.channel === "tiktok") return await advanceTikTokPost(post, deps);
+    if (!post.externalContainerId) {
+      // Stuck without a container id — treat as a soft failure.
+      await markPostFailed(post, "publishing without external_container_id", deps);
+      return "failed";
+    }
+    return await finalizePublishingPost(post, deps);
+  } catch (err) {
+    // TikTok posts a video by itself, so an error here (a database write) says nothing about the post. Marking it
+    // failed would send the video again; it stays as it is and the next sweep asks TikTok.
+    if (post.channel === "tiktok" && (wasPublishing || handed.over)) {
+      // eslint-disable-next-line no-console
+      console.error(`[publish] tiktok post=${post.id} brand=${post.brandId} left for the status check: ${(err as Error).message}`);
+      return "pending";
+    }
+    // Recording the failure can itself fail (a database write for this post).
+    // That must not stop the posts after it, which may be other brands'.
+    try {
+      await markPostFailed(post, (err as Error).message, deps);
+    } catch (markErr) {
+      // eslint-disable-next-line no-console
+      console.error(
+        `[publish] post=${post.id} brand=${post.brandId} could not be marked failed: ${(markErr as Error).message}`,
+      );
+    }
+    return "failed";
+  }
+}
 
 async function publishQueuedPost(
   post: PostRow,
   deps: PublishDueDeps,
-): Promise<"published" | "pending" | "failed"> {
+  handed: { over: boolean },
+): Promise<StepResult> {
   const db = deps.db ?? defaultDb;
   const getPub = deps.getPublisherFor ?? getPublisher;
 
-  // queued → publishing
+  // queued → publishing. Only one sweep may take the post: another one can overlap while videos upload.
+  // A TikTok post's id from an earlier try is dropped, so it is never asked about again.
   assertPostTransition(post.status, "publishing");
-  await db
+  const claimed = await db
     .update(schema.posts)
-    .set({ status: "publishing", updatedAt: new Date() })
-    .where(eq(schema.posts.id, post.id));
+    .set({ status: "publishing", updatedAt: new Date(), ...(post.channel === "tiktok" ? { externalContainerId: null } : {}) })
+    .where(and(eq(schema.posts.id, post.id), eq(schema.posts.status, "queued")))
+    .returning({ id: schema.posts.id });
+  if (claimed.length === 0) return "pending";
   await recordEvent(
     {
       entityType: "post",
@@ -183,7 +216,7 @@ async function publishQueuedPost(
     db,
   );
 
-  if (post.channel !== "instagram" && post.channel !== "facebook") {
+  if (post.channel !== "instagram" && post.channel !== "facebook" && post.channel !== "tiktok") {
     await markPostFailed(
       post,
       `unsupported channel ${post.channel}`,
@@ -218,6 +251,7 @@ async function publishQueuedPost(
     collaborators: draft.collaborators,
     user_tags: draft.userTags,
     thumb_offset_ms: draft.thumbOffsetMs,
+    tiktok: draft.tiktok,
   };
   const pubAssets: PubAsset[] = draft.assets.map((a) => ({
     id: a.id,
@@ -235,22 +269,28 @@ async function publishQueuedPost(
     role: a.role,
   }));
 
+  let savedId: string | null = null;
+  const saveContainer = async (containerId: string): Promise<void> => {
+    await db
+      .update(schema.posts)
+      .set({ externalContainerId: containerId, updatedAt: new Date() })
+      .where(eq(schema.posts.id, post.id));
+    savedId = containerId;
+  };
+
   let result: PublishResult;
+  handed.over = true;
   try {
-    result = await publisher.publish(pubPost, pubAssets);
+    result = await publisher.publish(pubPost, pubAssets, { onContainer: saveContainer });
   } catch (err) {
-    await markPostFailed(post, (err as Error).message, deps);
+    // The platform has this post under a saved id: only it can say whether the video arrived.
+    if (savedId !== null) throw err;
+    await markPostFailed(post, (err as Error).message, deps, err instanceof PublisherError && err.code === "unconfirmed");
     return "failed";
   }
 
   if (result.pending && result.containerId) {
-    await db
-      .update(schema.posts)
-      .set({
-        externalContainerId: result.containerId,
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.posts.id, post.id));
+    if (savedId !== result.containerId) await saveContainer(result.containerId);
     await recordEvent(
       {
         entityType: "post",
@@ -266,6 +306,17 @@ async function publishQueuedPost(
 
   await markPostPublished(post, result.externalId, result.url, deps);
   return "published";
+}
+
+async function advanceTikTokPost(
+  post: PostRow,
+  deps: PublishDueDeps,
+): Promise<"published" | "pending" | "failed"> {
+  const getPub = deps.getPublisherFor ?? getPublisher;
+  const step = await nextTikTokStep(post, () => getPub("tiktok"), (deps.now ?? (() => new Date()))());
+  if (step.kind === "published") await markPostPublished(post, step.externalId, step.url, deps);
+  else if (step.kind === "failed") await markPostFailed(post, step.reason, deps, !step.retry);
+  return step.kind;
 }
 
 async function finalizePublishingPost(
@@ -384,9 +435,12 @@ async function markPostFailed(
   post: PostRow,
   errorMessage: string,
   deps: PublishDueDeps,
+  /** Trying again cannot help (or is not safe): the attempts are used up at once. */
+  final = false,
 ): Promise<void> {
   const db = deps.db ?? defaultDb;
-  const attempts = post.publishAttempts + 1;
+  const tried = post.publishAttempts + 1;
+  const attempts = final ? Math.max(tried, PUBLISH_MAX_ATTEMPTS) : tried;
   await db
     .update(schema.posts)
     .set({
@@ -409,7 +463,7 @@ async function markPostFailed(
     db,
   );
   if (attempts >= PUBLISH_MAX_ATTEMPTS) {
-    await mailFinalFailure(post, errorMessage, attempts, deps);
+    await mailFinalFailure(post, errorMessage, tried, deps);
   }
 }
 
@@ -463,6 +517,8 @@ interface DraftWithAssets {
   userTagsProblem: string | null;
   /** Cover frame for a Reel with no cover image, from `drafts.meta_json.coverAtMs`. */
   thumbOffsetMs: number | null;
+  /** The TikTok choices, from `drafts.meta_json.tiktok`; null when there are none that can be used. */
+  tiktok: TikTokPostOptions | null;
   assets: Array<{
     id: string;
     brandId: string;
@@ -541,6 +597,7 @@ async function loadDraftWithAssets(
       typeof draft.metaJson?.coverAtMs === "number" && Number.isFinite(draft.metaJson.coverAtMs)
         ? draft.metaJson.coverAtMs
         : null,
+    tiktok: tiktokOptionsOf(draft.metaJson?.tiktok),
     assets: assetRows.map((r) => ({ ...r })),
   };
 }

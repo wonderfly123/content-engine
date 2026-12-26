@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Step3ReviewProfile } from "@/app/onboarding/[brandId]/steps/3-review-profile";
 import { Step4Icps } from "@/app/onboarding/[brandId]/steps/4-icps";
+import { tiktokConnectMessage } from "@/lib/connections/tiktok-connect";
 import { Step6Channels } from "@/app/onboarding/[brandId]/steps/6-channels";
 import { ConnectionsCard } from "@/components/settings/connections-card";
 import { connectionsForCaller } from "@/lib/credentials/view";
@@ -40,7 +41,7 @@ const triggerClass =
 export const dynamic = "force-dynamic";
 
 interface SettingsPageProps {
-  searchParams?: Promise<{ brandId?: string; tab?: string; metaError?: string; connected?: string }>;
+  searchParams?: Promise<{ brandId?: string; tab?: string; metaError?: string; tiktokError?: string; connected?: string }>;
 }
 
 export default async function SettingsPage({ searchParams }: SettingsPageProps) {
@@ -205,7 +206,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             )}
 
             <TabsContent value="social-accounts" className="space-y-4 pt-4">
-              {brandAdmin ? <Step6Channels brand={activeBrand} notice={metaConnectMessage(sp.metaError)} justConnected={sp.connected === "1"} /> : brandAdminOnly}
+              {brandAdmin ? <Step6Channels brand={activeBrand} notice={metaConnectMessage(sp.metaError) ?? tiktokConnectMessage(sp.tiktokError)} justConnected={sp.connected === "1"} /> : brandAdminOnly}
               <Card>
                 <CardHeader>
                   <CardTitle>Google Drive / Dropbox</CardTitle>

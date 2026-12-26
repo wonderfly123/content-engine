@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AccessError, guard, requireOwnedBrandAdmin } from "@/lib/auth/workspace";
 import { schema } from "@/lib/db";
+import { tiktokOptionsSchema } from "@/lib/publishing/tiktok-options";
 import { checkUserTags } from "@/lib/publishing/user-tags";
 import { collaboratorsFor, REEL_MODES } from "@/lib/reels/placement";
 import { unscheduleUploadedCut } from "@/lib/reels/schedule-cloud";
@@ -27,6 +28,8 @@ const bodySchema = z.object({
   collaborators: z.array(z.string().max(60)).max(20).optional(),
   /** Instagram usernames tagged in the post (mentioned, on a Story); checked below (up to 20). */
   userTags: z.array(z.string().max(60)).max(40).optional(),
+  /** Post to TikTok instead of Instagram, with these choices. Left out: Instagram, as before. */
+  tiktok: tiktokOptionsSchema.optional(),
 });
 
 /**
@@ -44,7 +47,7 @@ export const POST = guard(async (req: NextRequest): Promise<NextResponse> => {
   const tags = checkUserTags(parsed.data.userTags);
   if (!tags.ok) return NextResponse.json({ error: tags.problem }, { status: 400 });
   try {
-    const done = await approveCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook, collaborators: collabs.names, userTags: tags.names }, await readsLocalReels());
+    const done = await approveCut(access, ref, { caption, when: new Date(when), mode, coverAt, hook, collaborators: collabs.names, userTags: tags.names, tiktok: parsed.data.tiktok }, await readsLocalReels());
     return NextResponse.json(done);
   } catch (err) {
     if (err instanceof AccessError) throw err;

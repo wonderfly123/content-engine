@@ -63,7 +63,7 @@ const shortCaption = (caption: string | null | undefined, fallback: string) => {
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-const channelName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
+const channelName = (c: string) => c === "tiktok" ? "TikTok" : c.charAt(0).toUpperCase() + c.slice(1);
 
 /** A video's length, or how many pictures a carousel or single picture post has. */
 const size = (cut: ReelCutView): string => {
@@ -171,7 +171,8 @@ export function postColumns(posts: PipelinePost[] | null, totals: PostTotals = {
         id: p.id,
         title: shortCaption(p.caption, `${channelName(p.channel)} ${p.format}`),
         detail: `${channelName(p.channel)} · ${when(p.publishedAt ?? p.scheduledFor)}`,
-        href: `/analytics/post/${p.id}`,
+        // TikTok results are not read, so there is no analytics page to open.
+        href: p.channel === "tiktok" ? `/calendar?post=${p.id}` : `/analytics/post/${p.id}`,
         postId: p.id,
         cut: byPost.get(p.id),
       })),

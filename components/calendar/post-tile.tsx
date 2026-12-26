@@ -27,6 +27,7 @@ export interface CalendarPost {
 export const channelColor: Partial<Record<Channel, string>> = {
   instagram: "#E1306C",
   facebook: "#1877F2",
+  tiktok: "#25F4EE",
 };
 
 /**

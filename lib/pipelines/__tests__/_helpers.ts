@@ -39,7 +39,7 @@ export interface InsertBuilder {
 }
 export interface UpdateBuilder {
   set: (patch: Row) => UpdateBuilder;
-  where: (predicate?: unknown) => Promise<void>;
+  where: (predicate?: unknown) => Promise<void> & { returning: (cols?: Record<string, unknown>) => Promise<Row[]> };
 }
 export interface SelectBuilder {
   from: (table: TableHandle) => SelectBuilder;
@@ -108,11 +108,12 @@ export function makeFakeDb(initial: Record<string, Row[]> = {}): FakeDB {
           patch = p;
           return builder;
         },
-        async where() {
+        where() {
           const bucket = store.get(tName) ?? [];
           // Apply patch to every row in bucket (test pre-arranges single match).
           for (const row of bucket) Object.assign(row, patch);
           store.set(tName, bucket);
+          return Object.assign(Promise.resolve(), { returning: async () => bucket.slice() });
         },
       };
       return builder;

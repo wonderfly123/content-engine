@@ -265,4 +265,32 @@ export const routes: RouteAttack[] = [
     name: "with page and ad account picks",
     build: (victim) => ({ query: { code: "meta-code", state: `${victim.brandId}|nonce`, page_id: "1", ad_account_id: "act_1" } }),
   },
+
+  // ---- TikTok ------------------------------------------------------------
+  {
+    route: "app/api/oauth/tiktok/start/route.ts",
+    method: "GET",
+    build: (victim) => ({ query: { brandId: victim.brandId } }),
+  },
+  {
+    route: "app/api/oauth/tiktok/callback/route.ts",
+    method: "GET",
+    name: "state names their brand",
+    build: (victim) => ({ query: { code: "tiktok-code", state: `${victim.brandId}|nonce` } }),
+  },
+  {
+    route: "app/api/tiktok/account/route.ts",
+    method: "GET",
+    build: (victim) => ({ query: { brandId: victim.brandId } }),
+  },
+  {
+    route: "app/api/tiktok/account/route.ts",
+    method: "DELETE",
+    build: (victim) => ({ query: { brandId: victim.brandId } }),
+  },
+  {
+    route: "app/api/tiktok/creator/route.ts",
+    method: "GET",
+    build: (victim) => ({ query: { brandId: victim.brandId } }),
+  },
 ];

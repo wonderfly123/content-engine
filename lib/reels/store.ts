@@ -66,6 +66,8 @@ export interface ReelCut {
   hookPos?: { x: number; y: number };
   /** Set when the reviewer approved with opening text that is not on the video yet: the editor adds the text, then schedules with exactly these details. */
   approval?: { when: string; mode: "trial-manual" | "trial-auto" | "normal" | "reels-only" | "story"; coverAt?: number; collaborators?: string[]; userTags?: string[] };
+  /** Where the post goes when it is not Instagram. Set while the cut is scheduled or posted; unset = Instagram. */
+  platform?: "tiktok";
   scheduledFor?: string;
   postId?: string;
   updatedAt?: string;

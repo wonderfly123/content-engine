@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, CircleAlert, CircleDot, Clapperboard, FlaskConical, Grid3x3, Images, Loader2, Users } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleDot, Clapperboard, FlaskConical, Grid3x3, Images, Loader2, Music2, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { StatusMark } from "@/lib/calendar/post-view";
 import type { PlaceMark } from "@/lib/reels/plan-layout";
@@ -12,6 +12,7 @@ export const PLACE_MARKS: Record<PlaceMark, { icon: typeof Grid3x3; label: strin
   carousel: { icon: Images, label: "Carousel or picture, on the grid" },
   story: { icon: CircleDot, label: "Story" },
   trial: { icon: FlaskConical, label: "Trial Reel" },
+  tiktok: { icon: Music2, label: "TikTok" },
 };
 export const markLabel = (mark: PlaceMark): string => PLACE_MARKS[mark].label;
 

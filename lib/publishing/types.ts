@@ -5,6 +5,8 @@
  * until Task 2 (DB schemas) lands.
  */
 
+import type { TikTokPostOptions } from './tiktok-options';
+
 export type Channel =
   | 'instagram'
   | 'facebook'
@@ -79,6 +81,8 @@ export interface Post {
   user_tags?: string[];
   /** Reels without a cover image: the frame to use as the cover, in milliseconds (Instagram `thumb_offset`). */
   thumb_offset_ms?: number | null;
+  /** TikTok only: who can see it, comments, Duet, Stitch and the promotional labels. A TikTok post without them is refused. */
+  tiktok?: TikTokPostOptions | null;
 }
 
 export interface AnalyticsSnapshot {
@@ -105,9 +109,23 @@ export interface PublishResult {
   containerId?: string;
 }
 
+export interface PublishHooks {
+  /** Called with the platform's id for the post as soon as it exists, before the media is sent, so it can be saved first. */
+  onContainer?: (containerId: string) => Promise<void>;
+}
+
+/** How a post that was handed over is doing (platforms that finish the post themselves, i.e. TikTok). */
+export type PublishCheck =
+  | { state: 'uploading' | 'processing' }
+  | { state: 'published'; externalId: string; url: string }
+  /** `retry`: whether trying again can help. Either way nothing was posted. */
+  | { state: 'failed'; reason: string; retry: boolean };
+
 export interface Publisher {
   connect(brandId: string): Promise<ChannelConnection>;
-  publish(post: Post, assets: Asset[]): Promise<PublishResult>;
+  publish(post: Post, assets: Asset[], hooks?: PublishHooks): Promise<PublishResult>;
+  /** Only on publishers whose platform finishes the post itself. */
+  checkPublish?(brandId: string, containerId: string): Promise<PublishCheck>;
   /**
    * Pull insights for a single published media item. The connection must
    * carry the page-scoped access token (FB Page token also works for IG
@@ -128,6 +146,8 @@ export class PublisherError extends Error {
       | 'missing_config'
       | 'token_expired'
       | 'api_error'
+      /** The platform may have the post although no id for it was kept: trying again could post it twice. */
+      | 'unconfirmed'
       | 'unsupported_channel'
       | 'unknown',
     public readonly cause?: unknown,

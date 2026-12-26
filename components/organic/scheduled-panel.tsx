@@ -27,7 +27,7 @@ const timeOf = (iso: string) => { const d = new Date(iso); return `${pad(d.getHo
 
 function whereText(mark: PlaceMark, post: PanelPost, cut: ReelCutView | null): string {
   if (mark === "carousel") return (cut ? cut.kind === "image" : post.format === "image") ? "Single picture" : "Carousel";
-  return { grid: "Reels and grid", reels: "Reels tab only", trial: "Trial Reel", story: "Story" }[mark];
+  return { grid: "Reels and grid", reels: "Reels tab only", trial: "Trial Reel", story: "Story", tiktok: "TikTok" }[mark];
 }
 
 /**
@@ -54,7 +54,10 @@ export function ScheduledPanel({
   const status = statusMark(post.status);
   const queued = post.status === "queued";
   const canMove = canApprove && queued;
+  // A TikTok post that failed can go back to Final review too.
+  const canUnschedule = canApprove && (queued || (post.status === "failed" && mark === "tiktok"));
   const story = mark === "story";
+  const tiktok = mark === "tiktok";
   const id = (n: string) => `post-${n}-${post.id}`;
 
   const [date, setDate] = useState(localDayOf(post.scheduledFor));
@@ -124,7 +127,7 @@ export function ScheduledPanel({
   );
 
   const line = summaryLine({ when: post.scheduledFor, where: whereText(mark, post, cut), collabs: collabs.length, tags: tags.length });
-  const analytics = post.status === "published" && !story;
+  const analytics = post.status === "published" && !story && !tiktok;
 
   return (
     <section className={cn("flex flex-col gap-3 rounded-lg border bg-card p-3", className)} aria-label={`Post: ${name}`}>
@@ -144,7 +147,7 @@ export function ScheduledPanel({
         {status && <p className={cn("mt-0.5 flex items-center gap-1 text-xs", status === "failed" ? "text-destructive" : "text-muted-foreground")}><StatusIcon status={status} />{STATUS_LABELS[status]}</p>}
       </div>
 
-      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={peopleTab} />
+      <PostTabs tab={tab} onTab={setTab} post={postTab} caption={captionTab} people={tiktok ? null : peopleTab} />
 
       <div className="flex flex-col gap-2 border-t pt-3">
         <PostSummary line={line} />
@@ -157,7 +160,7 @@ export function ScheduledPanel({
           {cut && (isPicture(cut) ? <DownloadPictures cut={cut} className="min-h-9" /> : <DownloadCut cut={cut} file={cut.final ?? cut.preview} className="min-h-9" />)}
           {post.externalUrl && (
             <Button asChild variant="outline" size="sm" className="min-h-9">
-              <a href={post.externalUrl} target="_blank" rel="noreferrer"><ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />On Instagram</a>
+              <a href={post.externalUrl} target="_blank" rel="noreferrer"><ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />{tiktok ? "On TikTok" : "On Instagram"}</a>
             </Button>
           )}
           {!cut && (
@@ -165,13 +168,13 @@ export function ScheduledPanel({
               <Link href={`/drafts/${post.draftId}`}><FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Open draft</Link>
             </Button>
           )}
-          {cut && canApprove && queued && (
+          {cut && canUnschedule && (
             <Button variant="outline" size="sm" className="min-h-9" onClick={() => unschedule.mutate()} disabled={unschedule.isPending}>
               <Undo2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />{unschedule.isPending ? "Unscheduling…" : "Unschedule"}
             </Button>
           )}
         </div>
-        {cut && canApprove && queued && <p className="text-xs text-muted-foreground">Unschedule takes it off the calendar and back to Final review.</p>}
+        {cut && canUnschedule && <p className="text-xs text-muted-foreground">Unschedule takes it off the calendar and back to Final review.</p>}
       </div>
     </section>
   );

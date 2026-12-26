@@ -184,16 +184,18 @@ export async function scheduleEditorCut(input: ScheduleEditorCutInput): Promise<
 /**
  * Takes a post off the calendar if it has not started publishing (queued, or failed and waiting to
  * retry). The post row goes; its draft stays as a record (status "rejected", meta.cancelledAt).
+ * An Instagram post with a container has started. A TikTok post keeps the id of a try that ended, so its status decides:
+ * queued or failed means nothing is on its way.
  * Returns false when there is nothing to cancel in this workspace.
  */
 export async function cancelScheduledPost(postId: string, workspaceId: string): Promise<boolean> {
   const [post] = await db
-    .select({ id: posts.id, draftId: posts.draftId, status: posts.status, containerId: posts.externalContainerId })
+    .select({ id: posts.id, draftId: posts.draftId, status: posts.status, channel: posts.channel, containerId: posts.externalContainerId })
     .from(posts)
     .innerJoin(schema.brands, eq(schema.brands.id, posts.brandId))
     .where(and(eq(posts.id, postId), eq(schema.brands.workspaceId, workspaceId)))
     .limit(1);
-  if (!post || !["queued", "failed"].includes(post.status) || post.containerId) return false;
+  if (!post || !["queued", "failed"].includes(post.status) || (post.containerId && post.channel !== "tiktok")) return false;
   await db.transaction(async (tx) => {
     const removed = await tx
       .delete(posts)
