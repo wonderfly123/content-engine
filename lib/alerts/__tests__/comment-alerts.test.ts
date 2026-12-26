@@ -53,3 +53,23 @@ describe("comments waiting alert", () => {
     expect((await alerts([mine.id, off.id, archived.id])).map((a) => a.brandId)).toEqual([mine.id]);
   });
 });
+
+describe("comments listed under the alert", () => {
+  it("are the five newest waiting ones of that brand, shortened", async () => {
+    const mine = await makeBrand(db, "Previews");
+    const theirs = await makeBrand(db, "Elsewhere");
+    const add = (brandId: string, minute: number, status: "drafted" | "held" | "sent", commentText: string) =>
+      db.insert(table).values({ brandId, igAccountId: "178", commentId: `p${++n}`, commentAt: new Date(Date.UTC(2026, 0, 1, 0, minute)), status, commentText, fromUsername: `u${minute}`, replyText: "secret draft" });
+    for (let i = 0; i < 7; i++) await add(mine.id, i, i === 6 ? "held" : "drafted", i === 5 ? "x".repeat(400) : `comment ${i}`);
+    await add(mine.id, 30, "sent", "done");
+    await add(theirs.id, 40, "drafted", "not yours");
+
+    const [alert, ...rest] = await alerts([mine.id]);
+    expect(rest).toEqual([]);
+    expect(alert!.waiting).toBe(7);
+    expect(alert!.comments!.map((c) => c.username)).toEqual(["u6", "u5", "u4", "u3", "u2"]);
+    expect(alert!.comments![0]).toEqual({ id: expect.any(String), username: "u6", text: "comment 6", status: "held" });
+    expect(Array.from(alert!.comments![1]!.text)).toHaveLength(120);
+    expect(JSON.stringify(alert)).not.toMatch(/not yours|secret draft/);
+  });
+});

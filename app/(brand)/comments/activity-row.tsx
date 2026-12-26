@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceStrict } from "date-fns";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { replyRequest } from "./api";
 import { withRow, type CommentPages } from "./cache";
 import { STATUS_LABELS } from "./status";
+import type { CommentFocus } from "./use-focus-comment";
 
 const BADGES: Record<ReplyStatus, "default" | "secondary" | "destructive" | "outline"> = {
   pending: "outline",
@@ -32,10 +33,19 @@ interface Props {
   select?: { checked: boolean; onChange: (checked: boolean) => void };
   /** A bulk send is running. */
   locked: boolean;
+  /** Set for a few seconds when a link led here: scrolled to and lightly highlighted. */
+  focus?: CommentFocus;
 }
 
 /** One comment, its reply, and what a brand admin can do with it. */
-export function ActivityRow({ brandId, item, canEdit, now, select, locked }: Props) {
+export function ActivityRow({ brandId, item, canEdit, now, select, locked, focus }: Props) {
+  const row = useRef<HTMLLIElement>(null);
+  // A new object for each link followed, so a refresh never scrolls again.
+  useEffect(() => {
+    if (!focus) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+  }, [focus]);
   const qc = useQueryClient();
   const key = ["comment-replies", brandId];
   // The text being written; null while the editor is closed.
@@ -67,7 +77,15 @@ export function ActivityRow({ brandId, item, canEdit, now, select, locked }: Pro
   );
 
   return (
-    <li className={cn("flex flex-col gap-2 py-3", item.status === "skipped" && "opacity-60")} aria-busy={busy}>
+    <li
+      ref={row}
+      className={cn(
+        "-mx-2 flex flex-col gap-2 px-2 py-3 transition-colors duration-1000 motion-reduce:transition-none",
+        item.status === "skipped" && "opacity-60",
+        focus && "rounded-md bg-accent",
+      )}
+      aria-busy={busy}
+    >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {select && (
           <input

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, MessageCircle, PlugZap, RotateCw, XCircle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -12,9 +11,11 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { alertIcon, alertIconClass } from "@/components/alerts/alert-icon";
 import type { SystemAlertDTO } from "@/components/alerts/alert-list";
 import { useOpenComments } from "@/components/alerts/use-open-comments";
 import { useChatsEnabledFor } from "@/lib/stores/brand-store";
+import { cn } from "@/lib/utils";
 
 const MAX_ALERTS = 4;
 
@@ -26,21 +27,6 @@ async function fetchAlerts(brandId: string): Promise<SystemAlertDTO[]> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = (await res.json()) as { alerts: SystemAlertDTO[] };
   return json.alerts;
-}
-
-function iconFor(kind: SystemAlertDTO["kind"]) {
-  switch (kind) {
-    case "job_failed":
-      return RotateCw;
-    case "channel_disconnected":
-      return PlugZap;
-    case "post_failed":
-      return XCircle;
-    case "comments_waiting":
-      return MessageCircle;
-    default:
-      return AlertTriangle;
-  }
 }
 
 function hrefFor(kind: SystemAlertDTO["kind"], entityId: string | undefined, chatsOn: boolean): string | null {
@@ -76,7 +62,7 @@ export function AlertsCard({ brandId }: { brandId: string }) {
       <CardHeader>
         <CardTitle className="text-base">Alerts</CardTitle>
         <CardDescription>
-          Failed publishes, expired tokens, failed jobs, waiting comments
+          Problems to fix and things waiting for you
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -95,12 +81,12 @@ export function AlertsCard({ brandId }: { brandId: string }) {
         ) : (
           <ul className="divide-y" role="list">
             {data.slice(0, MAX_ALERTS).map((a) => {
-              const Icon = iconFor(a.kind);
+              const Icon = alertIcon(a.kind);
               const href = hrefFor(a.kind, a.entityId, chatsOn);
               const body = (
                 <div className="flex items-start gap-3 py-2">
                   <Icon
-                    className="mt-0.5 h-4 w-4 shrink-0 text-destructive"
+                    className={cn("mt-0.5 h-4 w-4 shrink-0", alertIconClass(a.kind))}
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1">

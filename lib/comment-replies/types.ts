@@ -18,6 +18,23 @@ export const MAX_REPLY = 300;
 export const REPLY_PAGE_SIZE = 50;
 /** The most replies one bulk send request posts. */
 export const BULK_MAX = 100;
+/** The most comments a first page stretches to so a linked comment is on it (`?through=`). */
+export const THROUGH_MAX = 500;
+/** How many waiting comments an alert lists, and how much of each. */
+export const PREVIEW_COUNT = 5;
+export const PREVIEW_CHARS = 120;
+
+export const isReplyId = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+/** One waiting comment as the alert about it shows it. */
+export interface WaitingCommentPreview {
+  id: string;
+  username: string;
+  /** The start of the comment, at most PREVIEW_CHARS characters. */
+  text: string;
+  status: "drafted" | "held";
+}
 
 /** What a brand admin sets. */
 export interface CommentReplySettings {

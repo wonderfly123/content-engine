@@ -23,8 +23,9 @@ async function read<T>(res: Response, key: keyof T): Promise<T> {
 }
 
 /** The brand's settings and recent comments (GET), or the same after one change (PUT). */
-export async function commentRepliesRequest(brandId: string, change?: CommentRepliesChange): Promise<CommentRepliesResponse> {
-  const res = await fetch(base(brandId), change ? json("PUT", change) : { cache: "no-store" });
+export async function commentRepliesRequest(brandId: string, change?: CommentRepliesChange, through?: string): Promise<CommentRepliesResponse> {
+  const url = through ? `${base(brandId)}?through=${encodeURIComponent(through)}` : base(brandId);
+  const res = await fetch(url, change ? json("PUT", change) : { cache: "no-store" });
   return read<CommentRepliesResponse>(res, "settings");
 }
 
