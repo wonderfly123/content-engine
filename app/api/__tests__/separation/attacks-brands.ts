@@ -80,6 +80,16 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: MIXED,
   },
 
+  { route: "app/api/brands/[id]/comment-replies/bulk/route.ts", method: "POST", name: "send all of theirs", build: (victim) => ({ ...brandParam(victim), body: { action: "send", all: true } }) },
+  {
+    route: "app/api/brands/[id]/comment-replies/bulk/route.ts",
+    method: "POST",
+    name: "own brand, their reply ids",
+    build: (victim, attacker) => ({ params: { id: attacker.brandId }, body: { action: "send", ids: [victim.commentReplyId!] } }),
+    skipOwnerControl: MIXED,
+    attackerMayPass: "names their reply under the caller's own brand: the id is ignored",
+  },
+
   // ---- chats on or off (Support > Organizations) ------------------------------------
   { route: "app/api/brands/[id]/chats/route.ts", method: "GET", build: brandParam },
   { route: "app/api/brands/[id]/chats/route.ts", method: "PATCH", name: "turn off", build: (victim) => ({ ...brandParam(victim), body: { enabled: false } }), skipOwnerControl: "only Nekter Support may switch Chats; the brand's own people get 403 (lib/auth/__tests__/chats.test.ts)" },

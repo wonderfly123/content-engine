@@ -1,13 +1,16 @@
 "use client";
 
+import { useCallback, useEffect } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBrandStore } from "@/lib/stores/brand-store";
 import { ActivityList } from "./activity-list";
 import { AutoReplyToggle } from "./auto-reply-toggle";
 import { BlockerNotice } from "./blocker-notice";
-import { useCommentReplies } from "./use-comment-replies";
+import { firstPageOnly, type CommentPages } from "./cache";
+import { commentRepliesKey, useCommentReplies } from "./use-comment-replies";
 
 /** Comments: what people wrote on the brand's Instagram posts and what Nekter answered. */
 export default function CommentsPage() {
@@ -19,7 +22,18 @@ export default function CommentsPage() {
 }
 
 function Comments({ brandId, brandName }: { brandId: string; brandName: string }) {
-  const { data, isLoading, isFetching, dataUpdatedAt, refetch } = useCommentReplies(brandId, { poll: true });
+  const { data, isLoading, isFetching, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, dataUpdatedAt, refetch } =
+    useCommentReplies(brandId, { poll: true });
+  // cancelRefetch off: a 30-second refresh under way finishes first, then the next page is asked for.
+  const loadMore = useCallback(() => void fetchNextPage({ cancelRefetch: false }), [fetchNextPage]);
+  // The sidebar keeps reading this query after the page is left: go back to one page so it does not refresh them all.
+  const qc = useQueryClient();
+  useEffect(
+    () => () => {
+      qc.setQueryData<CommentPages>(commentRepliesKey(brandId), (old) => old && firstPageOnly(old));
+    },
+    [qc, brandId],
+  );
   const settingsHref = `/settings?tab=comment-replies&brandId=${encodeURIComponent(brandId)}`;
 
   return (
@@ -62,7 +76,15 @@ function Comments({ brandId, brandName }: { brandId: string; brandName: string }
       ) : (
         <>
           {data.blocker && <BlockerNotice blocker={data.blocker} />}
-          <ActivityList brandId={brandId} activity={data.activity} canEdit={data.canEdit} now={dataUpdatedAt} />
+          <ActivityList
+            brandId={brandId}
+            activity={data.activity}
+            canEdit={data.canEdit}
+            ready={data.ready}
+            asOf={data.asOf}
+            now={dataUpdatedAt}
+            more={{ hasMore: hasNextPage, busy: isFetching, loading: isFetchingNextPage, failed: isFetchNextPageError, load: loadMore }}
+          />
         </>
       )}
     </div>

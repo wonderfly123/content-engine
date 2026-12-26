@@ -160,6 +160,7 @@ const BRAND_ADMIN_ROUTES = [
   "app/api/brands/[id]/route.ts",
   "app/api/brands/[id]/comment-replies/route.ts",
   "app/api/brands/[id]/comment-replies/[replyId]/route.ts",
+  "app/api/brands/[id]/comment-replies/bulk/route.ts",
   "app/api/brands/[id]/music/route.ts",
   "app/api/brands/[id]/storage/route.ts",
   "app/api/assets/purge/route.ts",

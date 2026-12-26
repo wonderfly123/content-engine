@@ -264,7 +264,7 @@ describe("posting", () => {
 
   it("shows claims as pending or queued, with the post's link", async () => {
     const { id } = await queued({ status: "sending" });
-    expect((await listReplyActivity(id))[0]).toMatchObject({ status: "queued", reply: "Cheers!", reason: null, postUrl: null });
+    expect((await listReplyActivity(id)).activity[0]).toMatchObject({ status: "queued", reply: "Cheers!", reason: null, postUrl: null });
   });
 });
 

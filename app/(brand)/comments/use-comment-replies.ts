@@ -1,17 +1,24 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { brandHasComments, useBrandStore } from "@/lib/stores/brand-store";
-import { commentRepliesRequest } from "./api";
-import { groupActivity } from "./status";
+import type { CommentRepliesPage } from "@/lib/comment-replies/types";
+import { commentRepliesPage, commentRepliesRequest } from "./api";
+import { mergePages } from "./cache";
 
 export const commentRepliesKey = (brandId: string | undefined) => ["comment-replies", brandId];
 
-/** A brand's comment reply settings and recent comments. `poll` refetches every 30 seconds while the browser tab is visible. */
+/**
+ * A brand's comment reply settings, counts and comments, a page at a time (`fetchNextPage`). `poll` refetches every
+ * loaded page every 30 seconds while the browser tab is visible.
+ */
 export function useCommentReplies(brandId: string | undefined, { enabled = true, poll = false } = {}) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: commentRepliesKey(brandId),
-    queryFn: () => commentRepliesRequest(brandId!),
+    queryFn: ({ pageParam }): Promise<CommentRepliesPage> => (pageParam ? commentRepliesPage(brandId!, pageParam) : commentRepliesRequest(brandId!)),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    select: mergePages,
     enabled: Boolean(brandId) && enabled,
     refetchInterval: poll ? 30_000 : false,
   });
@@ -22,5 +29,5 @@ export function useCommentsNav(): { shown: boolean; waiting: number } {
   const brandId = useBrandStore((s) => s.active?.id);
   const shown = useBrandStore((s) => brandHasComments(s.active));
   const { data } = useCommentReplies(brandId, { enabled: shown, poll: true });
-  return { shown, waiting: shown && data ? groupActivity(data.activity).waiting.length : 0 };
+  return { shown, waiting: shown && data ? data.waiting : 0 };
 }

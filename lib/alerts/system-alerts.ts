@@ -1,13 +1,14 @@
 /**
  * System alerts aggregation — Section 6 "Failure surfacing".
  *
- * A virtual feed computed from five sources:
+ * A virtual feed computed on read from these sources:
  *   1. jobs.status='failed' AND attempts >= 3
  *   2. channel_connections.status IN ('expired','revoked','error')
  *   3. posts.status='failed' AND publish_attempts >= 3
  *   4. editor_jobs.status='failed' in the last few days (the worker's own reason)
  *   5. media_objects with an optimize_error in the last few days (kept at full size)
  *   6. library assets filed in the last few days whose AI tagging failed (describe_status = 'failed'; no table needed)
+ *   7. comments waiting for a person (drafted or held), one per brand with comment replies on
  *
  * Returns one normalised `SystemAlert` shape per row regardless of source so
  * the UI can render a single list and dispatch actions by `kind`.
@@ -15,14 +16,14 @@
  * DB is injectable for tests.
  */
 
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { db as defaultDb, schema } from "@/lib/db";
 import type { Channel } from "@/lib/db/enums";
 import { EXTERNAL_MODEL } from "@/lib/editor/external-marks";
 
 export type DbOrTx = typeof defaultDb;
 
-export type SystemAlertKind = "job_failed" | "channel_disconnected" | "post_failed" | "edit_failed" | "clip_not_shrunk" | "tagging_failed";
+export type SystemAlertKind = "job_failed" | "channel_disconnected" | "post_failed" | "edit_failed" | "clip_not_shrunk" | "tagging_failed" | "comments_waiting";
 
 /** Failed edits and clips that could not be shrunk stay on the list this long. */
 const PIPELINE_ALERT_DAYS = 3;
@@ -253,6 +254,38 @@ export async function listSystemAlerts(
       .limit(limit);
     for (const r of rows) {
       out.push({ id: `tagging_failed:${r.id}`, kind: "tagging_failed", brandId: r.brandId, title: "An upload was not tagged", detail: `${r.label || "An asset"}: ${r.error ?? "No reason was recorded."}`, entityId: r.id, at: r.createdAt });
+    }
+  }
+
+  // ---- 7. Comments waiting for a person, one alert per brand --------------------
+  {
+    const replies = schema.instagramCommentReplies;
+    const conds = [
+      inArray(replies.status, ["drafted", "held"]),
+      eq(schema.brands.status, "active"),
+      sql`${schema.brands.settingsJson}->'commentReplies'->>'enabled' = 'true'`,
+    ];
+    if (scopedBrand) conds.push(eq(replies.brandId, scopedBrand));
+    if (brandIds) conds.push(inArray(replies.brandId, brandIds));
+    const rows = await db
+      .select({ brandId: replies.brandId, name: schema.brands.name, waiting: count(), newest: max(replies.commentAt) })
+      .from(replies)
+      .innerJoin(schema.brands, eq(schema.brands.id, replies.brandId))
+      .where(and(...conds))
+      .groupBy(replies.brandId, schema.brands.name)
+      .orderBy(desc(max(replies.commentAt)))
+      .limit(limit);
+    for (const r of rows) {
+      const n = Number(r.waiting);
+      out.push({
+        id: `comments_waiting:${r.brandId}`,
+        kind: "comments_waiting",
+        brandId: r.brandId,
+        title: `${r.name}: ${n} ${n === 1 ? "comment" : "comments"} waiting for a reply`,
+        detail: "Open Comments to send, edit or dismiss them.",
+        entityId: r.brandId,
+        at: r.newest ?? new Date(),
+      });
     }
   }
 

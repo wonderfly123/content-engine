@@ -1,5 +1,5 @@
 /** What Settings > Comment replies reads, and a brand admin's Send and Dismiss. Server only; callers check access first. */
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { instagramCommentReplies as replies, posts } from "@/lib/db/schema";
 import { openableUrl } from "@/lib/mcp/tools/helpers";
@@ -7,7 +7,7 @@ import { instagramAccount } from "./account";
 import { DISMISSED } from "./corrections";
 import { ALREADY_ANSWERED, deliverReply, DELETED, updateReply, type ReplyRow } from "./send";
 import { brandRow, instagramBlocker, replyBlocker, settingsOf } from "./settings";
-import { MAX_REPLY, type CommentRepliesResponse, type CommentReplyActivity, type ReplyStatus } from "./types";
+import { MAX_REPLY, REPLY_PAGE_SIZE, type CommentRepliesPage, type CommentRepliesResponse, type CommentReplyActivity, type ReplyStatus } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONABLE = ["drafted", "held", "failed"] as const;
@@ -53,17 +53,55 @@ async function toActivity(brandId: string, rows: ReplyRow[]): Promise<CommentRep
   });
 }
 
-export async function listReplyActivity(brandId: string): Promise<CommentReplyActivity[]> {
-  const rows = await db.select().from(replies).where(eq(replies.brandId, brandId)).orderBy(desc(replies.commentAt)).limit(50);
-  return toActivity(brandId, rows);
+/** A page's last row, to the microsecond: a Date would round the time and repeat or skip comments at a page edge. */
+const CURSOR_AT = sql<string>`to_char(${replies.commentAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+const encodeCursor = (at: string, id: string): string => Buffer.from(`${at}|${id}`).toString("base64url");
+
+function decodeCursor(cursor: string): { at: string; id: string } {
+  const [at = "", id = "", ...rest] = Buffer.from(cursor, "base64url").toString("utf8").split("|");
+  const time = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(at) ? Date.parse(at) : NaN;
+  // The round trip refuses dates like 30 February, which Date rolls over and Postgres rejects.
+  const real = !Number.isNaN(time) && new Date(time).toISOString().slice(0, 19) === at.slice(0, 19);
+  if (!real || !UUID.test(id) || rest.length) throw new ReplyActionError("That page of comments could not be found. Refresh and try again.", 400);
+  return { at, id };
+}
+
+/** One page of the brand's comments, newest first; the id settles comments that arrived at the same moment. */
+export async function listReplyActivity(brandId: string, cursor?: string | null): Promise<CommentRepliesPage> {
+  const after = cursor === undefined || cursor === null ? null : decodeCursor(cursor);
+  const found = await db
+    .select({ ...getTableColumns(replies), cursorAt: CURSOR_AT })
+    .from(replies)
+    .where(and(eq(replies.brandId, brandId), after ? sql`(${replies.commentAt}, ${replies.id}) < (${after.at}::timestamptz, ${after.id}::uuid)` : undefined))
+    .orderBy(desc(replies.commentAt), desc(replies.id))
+    .limit(REPLY_PAGE_SIZE + 1);
+  const rows = found.slice(0, REPLY_PAGE_SIZE);
+  const last = rows.at(-1);
+  return { activity: await toActivity(brandId, rows), nextCursor: found.length > rows.length && last ? encodeCursor(last.cursorAt, last.id) : null };
+}
+
+/** A drafted reply with something to post: what bulk send may take. */
+export const READY = sql`(${replies.status} = 'drafted' and btrim(${replies.replyText}) <> '')`;
+
+async function replyCounts(brandId: string): Promise<{ waiting: number; ready: number }> {
+  const [row] = await db
+    .select({
+      waiting: sql<number>`count(*) filter (where ${replies.status} in ('drafted', 'held'))`.mapWith(Number),
+      ready: sql<number>`count(*) filter (where ${READY})`.mapWith(Number),
+    })
+    .from(replies)
+    .where(eq(replies.brandId, brandId));
+  return row!;
 }
 
 export async function commentRepliesResponse(brandId: string, canEdit: boolean): Promise<CommentRepliesResponse> {
   const brand = await brandRow(brandId);
   if (!brand) throw new ReplyActionError("Not found.", 404);
   const { enabled, mode, guidance } = settingsOf(brand);
-  const [blocker, activity] = await Promise.all([replyBlocker(brand), listReplyActivity(brandId)]);
-  return { settings: { enabled, mode, guidance }, canEdit, blocker, activity };
+  const asOf = new Date().toISOString();
+  const [blocker, page, counts] = await Promise.all([replyBlocker(brand), listReplyActivity(brandId), replyCounts(brandId)]);
+  return { settings: { enabled, mode, guidance }, canEdit, blocker, ...page, ...counts, asOf };
 }
 
 /** The brand's own row, in a status a person may act on. */
@@ -95,8 +133,10 @@ async function take(row: ReplyRow, set: Partial<typeof replies.$inferInsert>): P
   if (!taken.length) throw new ReplyActionError("This comment was just changed. Refresh and try again.", 409);
 }
 
-export async function sendReplyNow(args: { brandId: string; replyId: string; text?: string; userId: string }): Promise<CommentReplyActivity> {
+/** `onlyDrafted`: bulk send, which never posts a held or failed comment even if it became one a moment ago. */
+export async function sendReplyNow(args: { brandId: string; replyId: string; text?: string; userId: string; onlyDrafted?: boolean }): Promise<CommentReplyActivity> {
   const row = await actionable(args.brandId, args.replyId);
+  if (args.onlyDrafted && row.status !== "drafted") throw new ReplyActionError("This comment can no longer be changed.", 409);
   const text = (args.text ?? row.replyText ?? "").trim();
   if (!text) throw new ReplyActionError("Write a reply first.", 400);
   if (text.length > MAX_REPLY) throw new ReplyActionError(`Keep the reply to ${MAX_REPLY} characters or fewer.`, 400);

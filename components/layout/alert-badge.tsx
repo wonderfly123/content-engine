@@ -59,7 +59,7 @@ export function AlertsSheet({ open, onOpenChange }: { open: boolean; onOpenChang
         <SheetHeader>
           <SheetTitle>System alerts</SheetTitle>
           <SheetDescription>
-            Failed jobs, expired channel connections, and posts that exhausted retries.
+            Failed jobs, expired channel connections, posts that exhausted retries, and comments waiting for a reply.
           </SheetDescription>
         </SheetHeader>
         <div className="mt-4 px-4">
@@ -143,7 +143,7 @@ export function AlertBadge({ collapsed = false }: AlertBadgeProps) {
         <SheetHeader>
           <SheetTitle>System alerts</SheetTitle>
           <SheetDescription>
-            Failed jobs, expired channel connections, and posts that exhausted retries.
+            Failed jobs, expired channel connections, posts that exhausted retries, and comments waiting for a reply.
           </SheetDescription>
         </SheetHeader>
         <div className="mt-4">
