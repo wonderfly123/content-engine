@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { RESET_PATH } from "@/lib/auth/password-reset";
 import { safeNext } from "@/lib/auth/return-path";
+import { SIGN_UP_PATH } from "@/lib/auth/sign-up";
 import { TEXT_LINK } from "./form-styles";
 import { GoogleButton } from "./google-button";
 import { LoginShell } from "./login-shell";
@@ -29,16 +30,20 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <h1 className="text-3xl font-bold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm text-gray-600">Welcome back.</p>
       </div>
-      {/* Two ways in, both for accounts that already exist: Google, or email and password. There is no sign-up (new
-          people ask for access below). /login/reset sets or resets a password. /login/review (not linked here) is the
+      {/* Two ways in: Google, or email and password. /login/sign-up makes a password account and /login/reset sets or
+          resets a password. An account is not access: either way in, only invited or approved people get into the app,
+          and anyone else is listed as a request (lib/auth/access-requests.ts). /login/review (not linked here) is the
           password form on its own, for app reviewers. */}
       <GoogleButton next={next} />
       <div aria-hidden="true" className="h-px bg-gray-200" />
       <div className="flex flex-col gap-3">
         <PasswordForm next={next} />
-        <p className="text-center text-sm text-gray-600">
+        <p className="flex justify-center gap-6 text-sm text-gray-600">
           <Link href={RESET_PATH} className={TEXT_LINK}>
             Forgot password?
+          </Link>
+          <Link href={SIGN_UP_PATH} className={TEXT_LINK}>
+            Create an account
           </Link>
         </p>
       </div>

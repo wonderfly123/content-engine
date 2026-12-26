@@ -21,15 +21,20 @@ export const LINK_FAILED = "That link didn't work. Ask for a new one and open it
 
 export const resetSchema = z.object({ email: z.string().trim().max(254).email() });
 
-export const newPasswordSchema = z
-  .object({
-    password: z
-      .string()
-      .min(MIN_PASSWORD, `Use at least ${MIN_PASSWORD} characters.`)
-      .max(MAX_PASSWORD, `Use at most ${MAX_PASSWORD} characters.`),
-    confirm: z.string(),
-  })
-  .refine((v) => v.password === v.confirm, { message: "Those passwords don't match.", path: ["confirm"] });
+/** A new password and its second box, shared with sign-up (./sign-up). */
+export const passwordFields = z.object({
+  password: z
+    .string()
+    .min(MIN_PASSWORD, `Use at least ${MIN_PASSWORD} characters.`)
+    .max(MAX_PASSWORD, `Use at most ${MAX_PASSWORD} characters.`),
+  confirm: z.string(),
+});
+export const passwordsMatch = (v: { password: string; confirm: string }): boolean => v.password === v.confirm;
+export const MISMATCH = { message: "Those passwords don't match.", path: ["confirm"] };
+
+export const newPasswordSchema = passwordFields.refine(passwordsMatch, MISMATCH);
+
+export const WEAK_PASSWORD = "That password is too easy to guess. Choose a stronger one.";
 
 /**
  * What to show when asking for a link returns an error: null means show RESET_SENT all the same.
@@ -43,7 +48,7 @@ export function resetFailure(error: { status?: number } | null): string | null {
 /** What to show when Supabase refuses the new password. The person is signed in, so it can be specific. */
 export function updateFailure(error: { status?: number; code?: string }): string {
   if (error.code === "same_password") return "Choose a password you haven't used here before.";
-  if (error.code === "weak_password") return "That password is too easy to guess. Choose a stronger one.";
+  if (error.code === "weak_password") return WEAK_PASSWORD;
   if (error.status === 401 || error.status === 403 || error.code === "reauthentication_needed") return "Your session has expired. Ask for a new link.";
   return "Couldn't save your password. Please try again.";
 }

@@ -6,7 +6,7 @@ import { NO_MATCH, reviewSignInSchema, SIGN_IN_FAILED, signInFailure } from "@/l
 import { createClient } from "@/lib/supabase/browser";
 import { FIELD, LABEL, PRIMARY_BUTTON } from "./form-styles";
 
-/** Email and password sign-in for an account that already exists (/login and /login/review). There is no sign-up. */
+/** Email and password sign-in for an account that already exists (/login and /login/review). New accounts: ./sign-up. */
 export function PasswordForm({ next = "/dashboard" }: { next?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
