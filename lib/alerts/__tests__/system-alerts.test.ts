@@ -26,12 +26,14 @@ function makeDb(seed: {
   edits?: Row[];
   clips?: Row[];
   tagging?: Row[];
+  comments?: Row[];
 }): { select: () => unknown } {
   return {
     select(cols: Record<string, unknown> = {}) {
       // Detect source by a column key unique to each branch.
       let bucket: Row[];
-      if ("describeStatus" in cols || ("label" in cols && "error" in cols)) bucket = seed.tagging ?? [];
+      if ("waiting" in cols) bucket = seed.comments ?? [];
+      else if ("describeStatus" in cols || ("label" in cols && "error" in cols)) bucket = seed.tagging ?? [];
       else if ("editError" in cols) bucket = seed.edits ?? [];
       else if ("optimizeError" in cols) bucket = seed.clips ?? [];
       else if ("lastError" in cols) bucket = seed.jobs;
@@ -41,6 +43,8 @@ function makeDb(seed: {
       const builder = {
         from: () => builder,
         where: () => builder,
+        innerJoin: () => builder,
+        groupBy: () => builder,
         orderBy: () => builder,
         limit: async () => bucket,
       };

@@ -1,15 +1,16 @@
 "use client";
 
-import { AlertTriangle, PlugZap, RotateCw, XCircle } from "lucide-react";
+import { AlertTriangle, MessageCircle, PlugZap, RotateCw, XCircle } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/empty-state";
+import { useOpenComments } from "@/components/alerts/use-open-comments";
 import { useChatsEnabledFor } from "@/lib/stores/brand-store";
 
 export interface SystemAlertDTO {
   id: string;
-  kind: "job_failed" | "channel_disconnected" | "post_failed" | "edit_failed" | "clip_not_shrunk";
+  kind: "job_failed" | "channel_disconnected" | "post_failed" | "edit_failed" | "clip_not_shrunk" | "comments_waiting";
   brandId: string | null;
   title: string;
   detail: string;
@@ -31,6 +32,8 @@ function iconFor(kind: SystemAlertDTO["kind"]) {
       return PlugZap;
     case "post_failed":
       return XCircle;
+    case "comments_waiting":
+      return MessageCircle;
     default:
       return AlertTriangle;
   }
@@ -88,6 +91,7 @@ export function AlertList({ alerts, loading }: AlertListProps) {
 
 function AlertAction({ alert }: { alert: SystemAlertDTO }) {
   const chatsOn = useChatsEnabledFor(alert.brandId);
+  const openComments = useOpenComments();
   switch (alert.kind) {
     case "edit_failed":
     case "clip_not_shrunk":
@@ -113,6 +117,14 @@ function AlertAction({ alert }: { alert: SystemAlertDTO }) {
         <Button asChild size="sm" variant="outline">
           <Link href="/calendar" aria-label="Review failed post">
             Review
+          </Link>
+        </Button>
+      );
+    case "comments_waiting":
+      return (
+        <Button asChild size="sm" variant="outline">
+          <Link href="/comments" onClick={() => openComments(alert.brandId)}>
+            Open comments
           </Link>
         </Button>
       );

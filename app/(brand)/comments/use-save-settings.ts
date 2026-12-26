@@ -33,6 +33,7 @@ export function useSaveSettings(brandId: string) {
         list && { ...list, brands: list.brands.map((b) => (b.id === brandId ? { ...b, commentRepliesEnabled: next.settings.enabled } : b)) },
       );
       void qc.invalidateQueries({ queryKey: ["brands"] });
+      void qc.invalidateQueries({ queryKey: ["alerts"] });
     },
     onError: (e, _change, context) => {
       if (context?.previous) patch(context.previous);

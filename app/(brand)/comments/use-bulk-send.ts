@@ -36,7 +36,10 @@ export function useBulkSend(brandId: string) {
     },
     onSuccess: (tally) => setResult(bulkSummary(tally)),
     onError: (e) => toast.error((e as Error).message),
-    onSettled: () => qc.invalidateQueries({ queryKey: commentRepliesKey(brandId) }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: commentRepliesKey(brandId) });
+      void qc.invalidateQueries({ queryKey: ["alerts"] });
+    },
   });
 
   return { send: send.mutate, sending: send.isPending, progress, result };

@@ -48,6 +48,7 @@ export function ActivityRow({ brandId, item, canEdit, now, select, locked }: Pro
       qc.setQueryData<CommentPages>(key, (old) => old && withRow(old, next));
       setText(null);
       qc.invalidateQueries({ queryKey: key });
+      qc.invalidateQueries({ queryKey: ["alerts"] });
     },
     onError: (e) => toast.error((e as Error).message),
   });

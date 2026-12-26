@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, PlugZap, RotateCw, XCircle } from "lucide-react";
+import { AlertTriangle, MessageCircle, PlugZap, RotateCw, XCircle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -13,6 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SystemAlertDTO } from "@/components/alerts/alert-list";
+import { useOpenComments } from "@/components/alerts/use-open-comments";
 import { useChatsEnabledFor } from "@/lib/stores/brand-store";
 
 const MAX_ALERTS = 4;
@@ -35,6 +36,8 @@ function iconFor(kind: SystemAlertDTO["kind"]) {
       return PlugZap;
     case "post_failed":
       return XCircle;
+    case "comments_waiting":
+      return MessageCircle;
     default:
       return AlertTriangle;
   }
@@ -50,6 +53,8 @@ function hrefFor(kind: SystemAlertDTO["kind"], entityId: string | undefined, cha
       return "/settings?tab=social-accounts";
     case "post_failed":
       return "/calendar";
+    case "comments_waiting":
+      return "/comments";
     default:
       return null;
   }
@@ -57,6 +62,7 @@ function hrefFor(kind: SystemAlertDTO["kind"], entityId: string | undefined, cha
 
 export function AlertsCard({ brandId }: { brandId: string }) {
   const chatsOn = useChatsEnabledFor(brandId);
+  const openComments = useOpenComments();
   const { data, isLoading, isError } = useQuery({
     queryKey: ["alerts", brandId],
     queryFn: () => fetchAlerts(brandId),
@@ -70,7 +76,7 @@ export function AlertsCard({ brandId }: { brandId: string }) {
       <CardHeader>
         <CardTitle className="text-base">Alerts</CardTitle>
         <CardDescription>
-          Failed publishes, expired tokens, failed jobs
+          Failed publishes, expired tokens, failed jobs, waiting comments
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -115,7 +121,7 @@ export function AlertsCard({ brandId }: { brandId: string }) {
               return (
                 <li key={a.id}>
                   {href ? (
-                    <Link href={href} className="block hover:bg-accent/50">
+                    <Link href={href} className="block hover:bg-accent/50" onClick={a.kind === "comments_waiting" ? () => openComments(a.brandId) : undefined}>
                       {body}
                     </Link>
                   ) : (
