@@ -5,6 +5,7 @@ import { brandHasComments, useBrandStore } from "@/lib/stores/brand-store";
 import type { CommentRepliesPage } from "@/lib/comment-replies/types";
 import { commentRepliesPage, commentRepliesRequest } from "./api";
 import { mergePages } from "./cache";
+import { pinnedComment } from "./pinned";
 
 export const commentRepliesKey = (brandId: string | undefined) => ["comment-replies", brandId];
 
@@ -15,7 +16,7 @@ export const commentRepliesKey = (brandId: string | undefined) => ["comment-repl
 export function useCommentReplies(brandId: string | undefined, { enabled = true, poll = false } = {}) {
   return useInfiniteQuery({
     queryKey: commentRepliesKey(brandId),
-    queryFn: ({ pageParam }): Promise<CommentRepliesPage> => (pageParam ? commentRepliesPage(brandId!, pageParam) : commentRepliesRequest(brandId!)),
+    queryFn: ({ pageParam }): Promise<CommentRepliesPage> => (pageParam ? commentRepliesPage(brandId!, pageParam) : commentRepliesRequest(brandId!, undefined, pinnedComment(brandId!))),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     select: mergePages,

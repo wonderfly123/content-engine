@@ -19,7 +19,9 @@
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import { db as defaultDb, schema } from "@/lib/db";
 import type { Channel } from "@/lib/db/enums";
+import { PREVIEW_COUNT, type WaitingCommentPreview } from "@/lib/comment-replies/types";
 import { EXTERNAL_MODEL } from "@/lib/editor/external-marks";
+import { previewText } from "./kinds";
 
 export type DbOrTx = typeof defaultDb;
 
@@ -39,6 +41,9 @@ export interface SystemAlert {
   /** Optional channel (for post_failed / channel_disconnected). */
   channel?: Channel;
   at: Date;
+  /** comments_waiting only: how many comments wait, and the newest of them (at most PREVIEW_COUNT). */
+  waiting?: number;
+  comments?: WaitingCommentPreview[];
 }
 
 export interface ListAlertsOptions {
@@ -277,6 +282,12 @@ export async function listSystemAlerts(
       .limit(limit);
     for (const r of rows) {
       const n = Number(r.waiting);
+      const newest = await db
+        .select({ id: replies.id, username: replies.fromUsername, text: replies.commentText, status: replies.status })
+        .from(replies)
+        .where(and(eq(replies.brandId, r.brandId), inArray(replies.status, ["drafted", "held"])))
+        .orderBy(desc(replies.commentAt), desc(replies.id))
+        .limit(PREVIEW_COUNT);
       out.push({
         id: `comments_waiting:${r.brandId}`,
         kind: "comments_waiting",
@@ -285,6 +296,8 @@ export async function listSystemAlerts(
         detail: "Open Comments to send, edit or dismiss them.",
         entityId: r.brandId,
         at: r.newest ?? new Date(),
+        waiting: n,
+        comments: newest.map((c) => ({ id: c.id, username: c.username ?? "", text: previewText(c.text), status: c.status === "held" ? "held" : "drafted" })),
       });
     }
   }

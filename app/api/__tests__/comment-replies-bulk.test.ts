@@ -199,3 +199,35 @@ describe("bulk send", () => {
     expect(await statusOf(ids[0]!)).toBe("drafted");
   });
 });
+
+describe("a first page that reaches a linked comment", () => {
+  const through = async (id: string) =>
+    (await (await GET(new NextRequest(`http://localhost/x?through=${encodeURIComponent(id)}`), ctx(brandId))).json()) as CommentRepliesResponse;
+
+  it("goes down to it, with the rest after", async () => {
+    const ids = await seed(130);
+    // ids[0] is the oldest: ids[49] is the 81st newest.
+    const page = await through(ids[49]!);
+    expect(page.activity).toHaveLength(81);
+    expect(page.activity.at(-1)!.id).toBe(ids[49]);
+    const next = (await (await list(page.nextCursor!)).json()) as CommentRepliesPage;
+    expect(next.activity.map((a) => a.id)).toEqual(ids.slice(0, 49).reverse());
+    expect((await through(ids[129]!)).activity).toHaveLength(50);
+    expect(await through(ids[0]!)).toMatchObject({ nextCursor: null });
+  });
+
+  it("is a normal first page for another brand's id, a missing one or nonsense", async () => {
+    await seed(60);
+    const [theirs] = await seed(1, () => ({ commentAt: new Date("2025-01-01T00:00:00Z") }), otherId);
+    for (const id of [theirs!, "00000000-0000-4000-8000-0000000000ff", "nonsense"]) {
+      const page = await through(id);
+      expect(page.activity).toHaveLength(50);
+      expect(page.activity.map((a) => a.id)).not.toContain(theirs);
+    }
+  });
+
+  it("stops at 500", async () => {
+    const ids = await seed(520);
+    expect((await through(ids[0]!)).activity).toHaveLength(500);
+  });
+});

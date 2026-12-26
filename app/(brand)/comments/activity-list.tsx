@@ -8,6 +8,7 @@ import { BulkBar } from "./bulk-bar";
 import { LoadMore, type MoreComments } from "./load-more";
 import { groupActivity } from "./status";
 import { useBulkSend } from "./use-bulk-send";
+import type { CommentFocus } from "./use-focus-comment";
 
 interface Props {
   brandId: string;
@@ -19,10 +20,12 @@ interface Props {
   /** When the list was last fetched: times ago are counted from it. */
   now: number;
   more: MoreComments;
+  /** The comment a link led to. */
+  focus: CommentFocus | null;
 }
 
 /** The brand's comments, the ones waiting for a person first. */
-export function ActivityList({ brandId, activity, canEdit, ready, asOf, now, more }: Props) {
+export function ActivityList({ brandId, activity, canEdit, ready, asOf, now, more, focus }: Props) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const bulk = useBulkSend(brandId);
   const { waiting, earlier } = groupActivity(activity);
@@ -48,6 +51,7 @@ export function ActivityList({ brandId, activity, canEdit, ready, asOf, now, mor
           canEdit={canEdit}
           now={now}
           locked={bulk.sending}
+          focus={focus?.id === item.id ? focus : undefined}
           select={selectable(item) ? { checked: picked.has(item.id), onChange: (on) => pick(item.id, on) } : undefined}
         />
       ))}

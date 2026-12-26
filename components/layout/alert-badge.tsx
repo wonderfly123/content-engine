@@ -55,15 +55,15 @@ export function AlertsSheet({ open, onOpenChange }: { open: boolean; onOpenChang
   const { data, isLoading } = useAlerts();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-md">
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>System alerts</SheetTitle>
+          <SheetTitle>Alerts</SheetTitle>
           <SheetDescription>
-            Failed jobs, expired channel connections, posts that exhausted retries, and comments waiting for a reply.
+            Problems to fix and things waiting for you.
           </SheetDescription>
         </SheetHeader>
-        <div className="mt-4 px-4">
-          <AlertList alerts={data ?? []} loading={isLoading} />
+        <div className="mt-4 px-4 pb-4">
+          <AlertList alerts={data ?? []} loading={isLoading} onNavigate={() => onOpenChange(false)} />
         </div>
       </SheetContent>
     </Sheet>
@@ -95,6 +95,7 @@ export function AlertsBell() {
 
 export function AlertBadge({ collapsed = false }: AlertBadgeProps) {
   const { data, isLoading } = useAlerts();
+  const [open, setOpen] = useState(false);
 
   const count = data?.length ?? 0;
   const label = count > 0 ? `${count} alert${count === 1 ? "" : "s"}` : "No alerts";
@@ -128,7 +129,7 @@ export function AlertBadge({ collapsed = false }: AlertBadgeProps) {
   );
 
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         {collapsed ? (
           <Tooltip>
@@ -139,15 +140,15 @@ export function AlertBadge({ collapsed = false }: AlertBadgeProps) {
           trigger
         )}
       </SheetTrigger>
-      <SheetContent side="right" className="w-full sm:max-w-md">
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>System alerts</SheetTitle>
+          <SheetTitle>Alerts</SheetTitle>
           <SheetDescription>
-            Failed jobs, expired channel connections, posts that exhausted retries, and comments waiting for a reply.
+            Problems to fix and things waiting for you.
           </SheetDescription>
         </SheetHeader>
         <div className="mt-4">
-          <AlertList alerts={data ?? []} loading={isLoading} />
+          <AlertList alerts={data ?? []} loading={isLoading} onNavigate={() => setOpen(false)} />
         </div>
       </SheetContent>
     </Sheet>

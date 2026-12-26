@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,9 @@ import { ActivityList } from "./activity-list";
 import { AutoReplyToggle } from "./auto-reply-toggle";
 import { BlockerNotice } from "./blocker-notice";
 import { firstPageOnly, type CommentPages } from "./cache";
+import { unpinComment } from "./pinned";
 import { commentRepliesKey, useCommentReplies } from "./use-comment-replies";
+import { useFocusComment } from "./use-focus-comment";
 
 /** Comments: what people wrote on the brand's Instagram posts and what Nekter answered. */
 export default function CommentsPage() {
@@ -18,7 +20,12 @@ export default function CommentsPage() {
   const brandsLoaded = useBrandStore((s) => s.loaded);
   if (!brand) return <p className="text-sm text-muted-foreground">{brandsLoaded ? "No brand selected." : "Loading…"}</p>;
   // Keyed so a brand switch drops an open reply editor.
-  return <Comments key={brand.id} brandId={brand.id} brandName={brand.name} />;
+  // Suspense: the page reads ?comment= from the address.
+  return (
+    <Suspense>
+      <Comments key={brand.id} brandId={brand.id} brandName={brand.name} />
+    </Suspense>
+  );
 }
 
 function Comments({ brandId, brandName }: { brandId: string; brandName: string }) {
@@ -28,11 +35,19 @@ function Comments({ brandId, brandName }: { brandId: string; brandName: string }
   const loadMore = useCallback(() => void fetchNextPage({ cancelRefetch: false }), [fetchNextPage]);
   // The sidebar keeps reading this query after the page is left: go back to one page so it does not refresh them all.
   const qc = useQueryClient();
+  const trim = useCallback(() => qc.setQueryData<CommentPages>(commentRepliesKey(brandId), (old) => old && firstPageOnly(old)), [qc, brandId]);
+  // A linked comment that is not loaded: start again from a first page that reaches it.
+  const reload = useCallback(() => {
+    trim();
+    return refetch();
+  }, [trim, refetch]);
+  const focus = useFocusComment(brandId, data?.activity, reload);
   useEffect(
     () => () => {
-      qc.setQueryData<CommentPages>(commentRepliesKey(brandId), (old) => old && firstPageOnly(old));
+      unpinComment(brandId);
+      trim();
     },
-    [qc, brandId],
+    [trim, brandId],
   );
   const settingsHref = `/settings?tab=comment-replies&brandId=${encodeURIComponent(brandId)}`;
 
@@ -83,6 +98,7 @@ function Comments({ brandId, brandName }: { brandId: string; brandName: string }
             ready={data.ready}
             asOf={data.asOf}
             now={dataUpdatedAt}
+            focus={focus}
             more={{ hasMore: hasNextPage, busy: isFetching, loading: isFetchingNextPage, failed: isFetchNextPageError, load: loadMore }}
           />
         </>

@@ -7,7 +7,7 @@ import { instagramAccount } from "./account";
 import { DISMISSED } from "./corrections";
 import { ALREADY_ANSWERED, deliverReply, DELETED, updateReply, type ReplyRow } from "./send";
 import { brandRow, instagramBlocker, replyBlocker, settingsOf } from "./settings";
-import { MAX_REPLY, REPLY_PAGE_SIZE, type CommentRepliesPage, type CommentRepliesResponse, type CommentReplyActivity, type ReplyStatus } from "./types";
+import { isReplyId, MAX_REPLY, REPLY_PAGE_SIZE, THROUGH_MAX, type CommentRepliesPage, type CommentRepliesResponse, type CommentReplyActivity, type ReplyStatus } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONABLE = ["drafted", "held", "failed"] as const;
@@ -67,16 +67,31 @@ function decodeCursor(cursor: string): { at: string; id: string } {
   return { at, id };
 }
 
+/** How many comments a first page needs so that this one is on it; the usual page when it is not the brand's. */
+async function sizeThrough(brandId: string, replyId: string): Promise<number> {
+  if (!isReplyId(replyId)) return REPLY_PAGE_SIZE;
+  const [row] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(replies)
+    .where(
+      and(
+        eq(replies.brandId, brandId),
+        sql`(${replies.commentAt}, ${replies.id}) >= (select r.comment_at, r.id from ${replies} r where r.id = ${replyId}::uuid and r.brand_id = ${brandId}::uuid)`,
+      ),
+    );
+  return Math.min(Math.max(row?.n ?? 0, REPLY_PAGE_SIZE), THROUGH_MAX);
+}
+
 /** One page of the brand's comments, newest first; the id settles comments that arrived at the same moment. */
-export async function listReplyActivity(brandId: string, cursor?: string | null): Promise<CommentRepliesPage> {
+export async function listReplyActivity(brandId: string, cursor?: string | null, size: number = REPLY_PAGE_SIZE): Promise<CommentRepliesPage> {
   const after = cursor === undefined || cursor === null ? null : decodeCursor(cursor);
   const found = await db
     .select({ ...getTableColumns(replies), cursorAt: CURSOR_AT })
     .from(replies)
     .where(and(eq(replies.brandId, brandId), after ? sql`(${replies.commentAt}, ${replies.id}) < (${after.at}::timestamptz, ${after.id}::uuid)` : undefined))
     .orderBy(desc(replies.commentAt), desc(replies.id))
-    .limit(REPLY_PAGE_SIZE + 1);
-  const rows = found.slice(0, REPLY_PAGE_SIZE);
+    .limit(size + 1);
+  const rows = found.slice(0, size);
   const last = rows.at(-1);
   return { activity: await toActivity(brandId, rows), nextCursor: found.length > rows.length && last ? encodeCursor(last.cursorAt, last.id) : null };
 }
@@ -95,12 +110,13 @@ async function replyCounts(brandId: string): Promise<{ waiting: number; ready: n
   return row!;
 }
 
-export async function commentRepliesResponse(brandId: string, canEdit: boolean): Promise<CommentRepliesResponse> {
+/** `through`: a comment a link points at, which the first page then reaches down to. */
+export async function commentRepliesResponse(brandId: string, canEdit: boolean, through?: string | null): Promise<CommentRepliesResponse> {
   const brand = await brandRow(brandId);
   if (!brand) throw new ReplyActionError("Not found.", 404);
   const { enabled, mode, guidance } = settingsOf(brand);
   const asOf = new Date().toISOString();
-  const [blocker, page, counts] = await Promise.all([replyBlocker(brand), listReplyActivity(brandId), replyCounts(brandId)]);
+  const [blocker, page, counts] = await Promise.all([replyBlocker(brand), (through ? sizeThrough(brandId, through) : Promise.resolve(REPLY_PAGE_SIZE)).then((size) => listReplyActivity(brandId, null, size)), replyCounts(brandId)]);
   return { settings: { enabled, mode, guidance }, canEdit, blocker, ...page, ...counts, asOf };
 }
 
