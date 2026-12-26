@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildBodies } from "../alert-mail";
 import { inviteEmail, oneLine, sendInviteEmail, SIGN_IN_LINK } from "../invite-mail";
 
 describe("the invitation email", () => {
@@ -10,23 +9,33 @@ describe("the invitation email", () => {
     expect(mail.subject).toBe("Jordan Millhausen invited you to Windandsea on Nekter");
   });
 
-  it("says who invited them, to sign in with Google using that address, the sign-in link, and that it only works for that account", () => {
-    expect(mail.lines).toEqual([
-      "Jordan Millhausen invited you to join Windandsea on Nekter as a Brand admin.",
-      "Brand admin: Settings, social accounts, approving and posting for their brands.",
-      "",
-      "Sign in with Google using this address (guest@example.test):",
-      "https://app.nekter.io/login",
-      "",
-      "This invitation only works for that Google account.",
-    ]);
+  it("says who invited them, their role, the button to the sign-in page, and either way to sign in with that address", () => {
+    expect(mail.text).toBe(
+      [
+        "You're invited to Windandsea",
+        "Jordan Millhausen invited you to join Windandsea on Nekter as a Brand admin.",
+        "Brand admin: Settings, social accounts, approving and posting for their brands.",
+        "Accept invitation: https://app.nekter.io/login",
+        "Sign in with Google or with an email and password, using this address (guest@example.test). The invitation only works for that address.",
+      ].join("\n\n"),
+    );
+    expect(mail.html).toContain('<a href="https://app.nekter.io/login"');
+    expect(mail.html).toContain(">Accept invitation</a>");
+    expect(mail.text).not.toContain("Google account");
+    expect(mail.html).not.toContain("Google account");
     expect(SIGN_IN_LINK).toBe("https://app.nekter.io/login");
   });
 
-  it("is plain text with a plain link: no token, no query, no tracking", () => {
-    const { text } = buildBodies(mail);
-    expect(text).not.toMatch(/[?&=]|token/i);
-    expect(text.match(/https?:\/\/\S+/g)).toEqual(["https://app.nekter.io/login"]);
+  it("carries a plain link: no token, no query, no tracking", () => {
+    expect(mail.text).not.toMatch(/[?&=]|token/i);
+    expect(mail.text!.match(/https?:\/\/\S+/g)).toEqual(["https://app.nekter.io/login"]);
+    expect(mail.html).not.toMatch(/href="[^"]*[?&]/);
+  });
+
+  it("escapes what people typed", () => {
+    const { html } = inviteEmail({ email: "g@example.test", inviter: "<b>Eve</b>", workspaceName: 'A"><script>', role: "editor" });
+    expect(html).not.toMatch(/<script>|<b>/);
+    expect(html).toContain("&lt;b&gt;Eve&lt;/b&gt;");
   });
 
   it("puts names on one line, at most 80 characters, so nothing can break the subject", () => {

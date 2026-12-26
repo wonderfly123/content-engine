@@ -7,11 +7,13 @@
  * before). A newcomer is let in only with a VERIFIED email that has an open invite or an approved request.
  * Everyone who is not a newcomer is left to `provisionUser`, unchanged.
  *
- * Emails are stored trimmed and lowercased. No email is sent from here.
+ * Emails are stored trimmed and lowercased. A newly listed address is emailed once that it is on the list;
+ * the "you're in" email goes from the Support route after an approval (lib/mail/access-mail.ts).
  */
 import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, schema } from "@/lib/db";
+import { sendRequestReceivedEmail } from "@/lib/mail/access-mail";
 import { STATUS_KEY } from "./access";
 import { hasOpenInvite, isEmailVerified, normalizeEmail } from "./invites";
 import { MemberError } from "./members";
@@ -86,16 +88,16 @@ export function normalizeInstagram(raw: string | null | undefined): string | nul
 /**
  * Saves a request. An email already listed keeps its status and source; its count and time move on. From the
  * form, anything filled in replaces what was there; a Google sign-in only fills in a missing name. A blank
- * never wipes a value.
+ * never wipes a value. `inserted` is true only when this listed the address for the first time.
  */
-export async function upsertRequest(input: RequestInput, now: Date = new Date()): Promise<void> {
+export async function upsertRequest(input: RequestInput, now: Date = new Date()): Promise<{ inserted: boolean }> {
   const email = normalizeEmail(input.email);
-  if (!email) return;
+  if (!email) return { inserted: false };
   const name = input.name?.trim().slice(0, 200) || null;
   const instagram = input.instagram || null;
   const reason = input.reason?.trim() || null;
   const newer = (column: AnyPgColumn) => sql`coalesce(excluded.${sql.identifier(column.name)}, ${column})`;
-  await db
+  const [row] = await db
     .insert(accessRequests)
     .values({ email, name, instagram, reason, source: input.source, createdAt: now, lastRequestedAt: now })
     .onConflictDoUpdate({
@@ -107,7 +109,22 @@ export async function upsertRequest(input: RequestInput, now: Date = new Date())
         instagram: newer(accessRequests.instagram),
         reason: newer(accessRequests.reason),
       },
-    });
+    })
+    .returning({ requestCount: accessRequests.requestCount });
+  // A new row starts at 1; the conflict path has always counted past it.
+  return { inserted: row.requestCount === 1 };
+}
+
+/** Records a request and, the first time only, emails that they are on the list. A mail failure is logged, never thrown. */
+async function listAndNotify(input: RequestInput, now: Date): Promise<void> {
+  const { inserted } = await upsertRequest(input, now);
+  if (!inserted) return;
+  try {
+    const result = await sendRequestReceivedEmail({ email: normalizeEmail(input.email), name: input.name });
+    if (!result.sent) console.warn(`[access-requests] "on the list" email not sent: ${result.reason}`);
+  } catch (err) {
+    console.error("could not send the \"on the list\" email:", err);
+  }
 }
 
 async function isApproved(email: string): Promise<boolean> {
@@ -134,7 +151,7 @@ async function turnAway(user: SignedInUser, admin: GateAdmin, signOut: () => Pro
   let to: typeof REQUESTED_PATH | typeof SETUP_FAILED_PATH = REQUESTED_PATH;
   const fullName = user.user_metadata?.full_name;
   try {
-    await upsertRequest({ email: user.email ?? "", name: typeof fullName === "string" ? fullName : null, source: "google" }, now);
+    await listAndNotify({ email: user.email ?? "", name: typeof fullName === "string" ? fullName : null, source: "google" }, now);
   } catch (err) {
     console.error("could not save the access request:", err);
     to = SETUP_FAILED_PATH; // Do not tell them they are on the list when they are not.
@@ -186,7 +203,7 @@ export async function submitFormRequest(input: Omit<RequestInput, "source">, dep
     .where(and(eq(accessRequests.source, "form"), gte(accessRequests.createdAt, new Date(now.getTime() - 3_600_000))));
   if (n > MAX_FORM_ROWS_PER_HOUR) return;
   if (await deps.findUserIdByEmail(email)) return;
-  await upsertRequest({ ...input, email, source: "form" }, now);
+  await listAndNotify({ ...input, email, source: "form" }, now);
 }
 
 /** How many requests have each status (one grouped query). */
@@ -225,16 +242,28 @@ export async function listRequestEmails(status: RequestStatus, limit: number = M
   return rows.map((r) => r.email);
 }
 
-/** Approve, decline or reopen a request. A joined one cannot be changed (409). */
-export async function decideRequest(id: string, action: RequestDecision, decidedBy: string, now: Date = new Date()): Promise<void> {
+/**
+ * Approve, decline or reopen a request. A joined one cannot be changed (409). `newlyApproved` is the address
+ * when this call is what moved it to approved, so the caller knows to email it; otherwise null.
+ */
+export async function decideRequest(id: string, action: RequestDecision, decidedBy: string, now: Date = new Date()): Promise<{ newlyApproved: string | null }> {
   const status: RequestStatus = action === "approve" ? "approved" : action === "decline" ? "declined" : "new";
   const decided = action === "reopen" ? { decidedAt: null, decidedBy: null } : { decidedAt: now, decidedBy };
+  if (action === "approve") {
+    // One statement, so two approvals at once cannot both count as the change.
+    const [changed] = await db
+      .update(accessRequests)
+      .set({ status, ...decided })
+      .where(and(eq(accessRequests.id, id), ne(accessRequests.status, "joined"), ne(accessRequests.status, "approved")))
+      .returning({ email: accessRequests.email });
+    if (changed) return { newlyApproved: changed.email };
+  }
   const rows = await db
     .update(accessRequests)
     .set({ status, ...decided })
     .where(and(eq(accessRequests.id, id), ne(accessRequests.status, "joined")))
     .returning({ id: accessRequests.id });
-  if (rows.length > 0) return;
+  if (rows.length > 0) return { newlyApproved: null };
   const [existing] = await db.select({ id: accessRequests.id }).from(accessRequests).where(eq(accessRequests.id, id)).limit(1);
   if (!existing) throw new AccessError(404, "Not found.");
   throw new MemberError(409, ALREADY_JOINED);
