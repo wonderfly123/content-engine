@@ -4,10 +4,8 @@
  * the key: it names one user, works for SKILL_LINK_TTL_MS, and opens nothing but the skill archive.
  *
  * Token: base64url(user id (16 bytes) | expiry, unix seconds (4 bytes) | HMAC-SHA256 of the first 20
- * bytes, truncated to 12 bytes) — 43 characters, built the same way as the upload links in
- * lib/conversations/upload-link.ts. The HMAC key is derived from TOKEN_ENCRYPTION_KEY (the same
- * secret those links use) with a label of its own, so a skill token is never valid as an upload or
- * watch link and no new environment variable is needed.
+ * bytes, truncated to 12 bytes) — 43 characters. The HMAC key is derived from TOKEN_ENCRYPTION_KEY
+ * with a label of its own, so no new environment variable is needed.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";

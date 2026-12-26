@@ -61,7 +61,7 @@ struct ChatView: View {
         .onChange(of: uploader.busy) {
             guard !uploader.busy, uploader.unsent > 0 else { return }
             Task {
-                await uploader.send(description: "", seconds: nil)
+                await uploader.send()
                 if let failure = uploader.sendError { error = failure }
                 await load()
             }

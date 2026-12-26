@@ -4,7 +4,7 @@
  *   POST   { when: "now" | "tonight" | ISO date-time } -> schedules it (approving it first if needed)
  *   DELETE -> unschedules it
  * Scheduling and unscheduling are a brand admin's (403 for editors); reading is for anyone who reaches the thread.
- * Each step is posted in the thread, so texts and the app show the same history.
+ * Each step is posted in the thread, so its history is all there.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -47,8 +47,8 @@ export const POST = guard(async (req: NextRequest, ctx: { params: Promise<{ id: 
     return NextResponse.json({ error: `Couldn't schedule it: ${(err as Error).message}` }, { status: 409 });
   }
   if (!done) return NextResponse.json({ error: "There's no cut to schedule." }, { status: 409 });
-  await addMessage({ conversationId: access.conversation.id, direction: "in", channel: "app", body: time.now ? "Post now" : `Post ${raw}`, authorUserId: access.user.userId });
-  await addMessage({ conversationId: access.conversation.id, direction: "out", channel: "app", body: done.line });
+  await addMessage({ conversationId: access.conversation.id, direction: "in", body: time.now ? "Post now" : `Post ${raw}`, authorUserId: access.user.userId });
+  await addMessage({ conversationId: access.conversation.id, direction: "out", body: done.line });
   return NextResponse.json(await view(access.conversation.id));
 });
 
@@ -56,7 +56,7 @@ export const DELETE = guard(async (_req: NextRequest, ctx: { params: Promise<{ i
   const { id } = await ctx.params;
   const access = await requireConversationBrandAdmin(id);
   if (!(await unscheduleCurrentCut(access))) return NextResponse.json({ error: "It isn't scheduled, or it's already posting." }, { status: 409 });
-  await addMessage({ conversationId: access.conversation.id, direction: "in", channel: "app", body: "Unschedule", authorUserId: access.user.userId });
-  await addMessage({ conversationId: access.conversation.id, direction: "out", channel: "app", body: `Unscheduled. ${ASK_WHEN}` });
+  await addMessage({ conversationId: access.conversation.id, direction: "in", body: "Unschedule", authorUserId: access.user.userId });
+  await addMessage({ conversationId: access.conversation.id, direction: "out", body: `Unscheduled. ${ASK_WHEN}` });
   return NextResponse.json(await view(access.conversation.id));
 });

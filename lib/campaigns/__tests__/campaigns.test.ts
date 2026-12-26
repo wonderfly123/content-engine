@@ -141,15 +141,6 @@ describe("starting a campaign", () => {
   });
 });
 
-describe("texts", () => {
-  it("never land in a campaign chat, even the most recent one", async () => {
-    await say("hello"); // the campaign is now the newest activity
-    const { handleInbound } = await import("@/lib/conversations/handle");
-    const res = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "make it shorter" });
-    expect(res.conversationId).toBe(a.conversationId);
-  });
-});
-
 describe("brainstorm -> plan", () => {
   it("talks first: the top model with the workspace's key and the brand's library, and writes no plan", async () => {
     claude({ reply: "Who is it for?", action: "chat", plan: emptyPlan });

@@ -19,8 +19,8 @@
  *     with a message in the thread after 65 minutes, and the one-active-job index counts; `failed` is
  *     touched by neither, and `retryOnce` (callback.ts) needs a trigger message, which this job has
  *     none of. The failed-edit alert skips model `external` (lib/alerts/system-alerts.ts).
- *   - the thread is `closed` with reason `upload_pending`, so texts never find it (they look for open
- *     threads) and the thread list leaves it out (conversations/store.ts listThreads).
+ *   - the thread is `closed` with reason `upload_pending`, so no message can be added to it, and the thread
+ *     list leaves it out (conversations/store.ts listThreads).
  * An upload that is never finished stays like that: two small hidden rows and, if the file was sent,
  * one unreferenced object under the job's own preview prefix. Existing cleanup does not cover them
  * (the retention cron only deletes raw clips that have a row), and the file does not count against
@@ -34,7 +34,7 @@ import { z } from "zod";
 import { requireChats, CHATS_DISABLED } from "@/lib/auth/chats";
 import { AccessError } from "@/lib/auth/workspace";
 import { addMessage } from "@/lib/conversations/store";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { db, schema } from "@/lib/db";
 import { storageRoom } from "@/lib/limits/storage";
 import { SITE } from "@/lib/site";
@@ -243,7 +243,7 @@ export async function finishExternalCut(access: BrandAccess, input: { conversati
     };
     await tx.update(editorJobs).set({ manifest }).where(eq(editorJobs.id, job.id));
     await tx.update(conversations).set({ status: "open", closedReason: null, closedAt: null, updatedAt: now }).where(eq(conversations.id, job.conversationId));
-    await addMessage({ conversationId: job.conversationId, direction: "out", channel: "app", body: READY_MESSAGE, editorJobId: job.id }, tx);
+    await addMessage({ conversationId: job.conversationId, direction: "out", body: READY_MESSAGE, editorJobId: job.id }, tx);
   });
   return result;
 }

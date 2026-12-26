@@ -1,7 +1,6 @@
 /**
  * Reading and writing threads and their messages. No access checks here: callers have already
- * proved who is asking (`requireConversation` / `requireBrand` in the app, a confirmed phone number
- * for texts). Every query is scoped by the workspace the caller was checked against.
+ * proved who is asking (`requireConversation` / `requireBrand`). Every query is scoped by the workspace the caller was checked against.
  */
 import { and, asc, desc, eq, gt, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -17,8 +16,6 @@ export type Exec = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[
 export type ConversationRow = typeof conversations.$inferSelect;
 export type MessageRow = typeof conversationMessages.$inferSelect;
 
-export type CloseReason = "new_thread" | "published" | "brand_texting_off" | "cancelled";
-
 /** The workspace's active brands, for "use the only one" and "Which brand?". */
 export async function activeBrands(workspaceId: string, exec: Exec = db): Promise<BrandRef[]> {
   return exec
@@ -26,40 +23,6 @@ export async function activeBrands(workspaceId: string, exec: Exec = db): Promis
     .from(brands)
     .where(and(eq(brands.workspaceId, workspaceId), eq(brands.status, "active")))
     .orderBy(asc(brands.name));
-}
-
-/**
- * The person's open threads in this workspace, the one they last heard about first: ordered by
- * the newest message in each (the editor's replies count), then by when the thread started.
- */
-export async function findOpenThreads(workspaceId: string, userId: string, exec: Exec = db): Promise<ConversationRow[]> {
-  const rows = await exec
-    .select()
-    .from(conversations)
-    .where(and(eq(conversations.workspaceId, workspaceId), eq(conversations.startedBy, userId), eq(conversations.status, "open")));
-  if (rows.length <= 1) return rows;
-  const latest = await exec
-    .select({ conversationId: conversationMessages.conversationId, at: sql<Date>`max(${conversationMessages.createdAt})` })
-    .from(conversationMessages)
-    .where(inArray(conversationMessages.conversationId, rows.map((r) => r.id)))
-    .groupBy(conversationMessages.conversationId);
-  const at = new Map(latest.map((l) => [l.conversationId, new Date(l.at).getTime()]));
-  return rows.sort((a, b) => (at.get(b.id) ?? b.createdAt.getTime()) - (at.get(a.id) ?? a.createdAt.getTime()));
-}
-
-/** Closes one thread. */
-export async function closeThread(id: string, reason: CloseReason, exec: Exec = db): Promise<void> {
-  const now = new Date();
-  await exec.update(conversations).set({ status: "closed", closedReason: reason, closedAt: now, updatedAt: now }).where(and(eq(conversations.id, id), eq(conversations.status, "open")));
-}
-
-export async function findOpenThread(workspaceId: string, userId: string, exec: Exec = db): Promise<ConversationRow | null> {
-  const [row] = await exec
-    .select()
-    .from(conversations)
-    .where(and(eq(conversations.workspaceId, workspaceId), eq(conversations.startedBy, userId), eq(conversations.status, "open")))
-    .limit(1);
-  return row ?? null;
 }
 
 /** One thread, only if it belongs to the given workspace. */
@@ -75,7 +38,6 @@ export async function getThread(id: string, workspaceId: string, exec: Exec = db
 export interface NewThread {
   workspaceId: string;
   userId: string;
-  startedVia: MessageChannel;
   kind: ConversationKind | null;
   brandId: string | null;
 }
@@ -86,21 +48,12 @@ export async function createThread(input: NewThread, exec: Exec = db): Promise<C
     .values({
       workspaceId: input.workspaceId,
       startedBy: input.userId,
-      startedVia: input.startedVia,
+      startedVia: "app",
       kind: input.kind,
       brandId: input.brandId,
     })
     .returning();
   return row;
-}
-
-/** Closes the person's open thread in this workspace, if there is one. */
-export async function closeOpenThreadFor(workspaceId: string, userId: string, reason: CloseReason, exec: Exec = db): Promise<void> {
-  const now = new Date();
-  await exec
-    .update(conversations)
-    .set({ status: "closed", closedReason: reason, closedAt: now, updatedAt: now })
-    .where(and(eq(conversations.workspaceId, workspaceId), eq(conversations.startedBy, userId), eq(conversations.status, "open")));
 }
 
 /**
@@ -131,10 +84,8 @@ export async function updateThread(
 export interface NewMessage {
   conversationId: string;
   direction: MessageDirection;
-  channel: MessageChannel;
   body: string;
   authorUserId?: string | null;
-  providerMessageId?: string | null;
   /** The editor job whose cuts this reply carries (lib/editor). */
   editorJobId?: string | null;
 }
@@ -145,10 +96,9 @@ export async function addMessage(input: NewMessage, exec: Exec = db): Promise<Me
     .values({
       conversationId: input.conversationId,
       direction: input.direction,
-      channel: input.channel,
+      channel: "app",
       body: input.body,
       authorUserId: input.authorUserId ?? null,
-      providerMessageId: input.providerMessageId ?? null,
       editorJobId: input.editorJobId ?? null,
     })
     .returning();
@@ -170,32 +120,6 @@ export async function hasAskedBrand(conversationId: string, exec: Exec = db): Pr
     )
     .limit(1);
   return Boolean(row);
-}
-
-export async function findMessageByProviderId(providerMessageId: string, exec: Exec = db): Promise<MessageRow | null> {
-  const [row] = await exec
-    .select()
-    .from(conversationMessages)
-    .where(eq(conversationMessages.providerMessageId, providerMessageId))
-    .limit(1);
-  return row ?? null;
-}
-
-/** The reply that followed a message (for answering a retried webhook the same way). */
-export async function replyAfter(message: MessageRow, exec: Exec = db): Promise<string | null> {
-  const [row] = await exec
-    .select({ body: conversationMessages.body })
-    .from(conversationMessages)
-    .where(
-      and(
-        eq(conversationMessages.conversationId, message.conversationId),
-        eq(conversationMessages.direction, "out"),
-        or(gt(conversationMessages.createdAt, message.createdAt), eq(conversationMessages.createdAt, message.createdAt)),
-      ),
-    )
-    .orderBy(asc(conversationMessages.createdAt))
-    .limit(1);
-  return row?.body ?? null;
 }
 
 export interface ThreadSummary {

@@ -16,7 +16,7 @@ import { and, asc, desc, eq, isNull, lte } from "drizzle-orm";
 import { chatsEnabled, CHATS_OFF_MESSAGE } from "@/lib/brands/chats";
 import { EDITOR_NOT_CONNECTED, listBrands } from "@/lib/conversations/router";
 import { activeBrands } from "@/lib/conversations/store";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { getCredential } from "@/lib/credentials/store";
 import { db, schema } from "@/lib/db";
 import type { EditorJobKind } from "@/lib/db/enums";

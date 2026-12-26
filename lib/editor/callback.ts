@@ -17,7 +17,7 @@ import { addEpidemicTrack, usableTracks } from "@/lib/music/library";
 import { headObject } from "@/lib/storage/r2";
 import { getJob, type EditorJobRow } from "./jobs";
 import { callbackSchema, type EditorCallback, type EditorManifest, type EditorUsage, type WorkerManifest, type WorkerNewTrack } from "./manifest";
-import { lastInbound, postEditorMessage, textMember, watchLink } from "./notify";
+import { postEditorMessage } from "./notify";
 import { startEditorJob } from "./submit";
 
 const { conversations, editorJobs, mediaObjects } = schema;
@@ -232,7 +232,6 @@ export async function applyEditorResult(payload: unknown): Promise<CallbackOutco
 
   const [thread] = await db.select().from(conversations).where(and(eq(conversations.id, job.conversationId), eq(conversations.workspaceId, job.workspaceId))).limit(1);
   if (!thread) return { status: 404, body: { error: "unknown_job" } };
-  const last = await lastInbound(thread.id);
   const body = replyText(r, Boolean(r.manifest));
   const newKeys = [...checked.sizes.keys()];
 
@@ -286,7 +285,7 @@ export async function applyEditorResult(payload: unknown): Promise<CallbackOutco
         .where(and(eq(editorJobs.id, job.id), eq(editorJobs.status, "running")))
         .returning({ id: editorJobs.id });
       if (!done) throw new AlreadyHandled();
-      await addMessage({ conversationId: thread.id, direction: "out", channel: last.channel, body, editorJobId: job.id }, tx);
+      await addMessage({ conversationId: thread.id, direction: "out", body, editorJobId: job.id }, tx);
     });
   } catch (err) {
     // A duplicate callback racing this one loses on the job's status or on the unique preview keys.
@@ -294,15 +293,5 @@ export async function applyEditorResult(payload: unknown): Promise<CallbackOutco
     throw err;
   }
 
-  if (last.channel === "sms" && r.manifest?.cuts.length) {
-    // The cut is ready: what it is, then exactly what to do next.
-    const text =
-      `${thread.title ? `[${thread.title}] ` : ""}${body}\n\n` +
-      `Watch, download or approve it: ${watchLink(thread.id)}\n` +
-      `Or reply YES to approve, or tell me what to change.`;
-    await textMember(last.authorUserId ?? thread.startedBy, text, thread.brandId);
-  } else if (last.channel === "sms") {
-    await textMember(last.authorUserId ?? thread.startedBy, `${thread.title ? `[${thread.title}] ` : ""}${body}`, thread.brandId);
-  }
   return { status: 200, body: { applied: true, cuts: r.manifest?.cuts.length ?? 0 } };
 }

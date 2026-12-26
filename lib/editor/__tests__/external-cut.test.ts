@@ -75,7 +75,7 @@ describe("starting an upload", () => {
     expect(Date.parse(r.expiresAt)).toBeGreaterThan(Date.now());
 
     const { thread, job } = await rowsOf(r.conversationId);
-    // Parked: not queued or running (nothing sweeps it), not open (texts and the list skip it).
+    // Parked: not queued or running (nothing sweeps it), not open (the list skips it).
     expect(job).toMatchObject({ status: "failed", model: "external", kind: "first_cut", brandId: a.brandId });
     expect(thread).toMatchObject({ status: "closed", closedReason: "upload_pending", kind: "reel", startedVia: "app", title: "Cider stand opening" });
     expect((await listThreads(a.workspaceId, a.brandId, a.user.userId)).map((t) => t.id)).not.toContain(r.conversationId);

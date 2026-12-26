@@ -220,7 +220,6 @@ export async function proposeStyleTweak(
   await addMessage({
     conversationId: job.conversationId,
     direction: "out",
-    channel: "app",
     body: `Suggested a style tweak for ${sectionDef(proposal.section).title}: "${proposal.change}". Accept or dismiss it in Settings > Editor style.`,
   });
   return row;

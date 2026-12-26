@@ -88,7 +88,7 @@ export const acceptCutTool = defineTool({
     const editable = hasCloudClips(cut) && Boolean(cut.preview) && renderTarget() !== null;
     const stored = isPictureKind(cut.kind) ? "" : editable ? (cut.hook ?? cut.hookBurned ?? "").trim() : cut.hookBurned ?? "";
     try {
-      // No origin: the render's callback address comes from APP_URL or the Vercel production address (lib/conversations/texting.ts).
+      // No origin: the render's callback address comes from APP_URL or the Vercel production address (lib/app-url.ts).
       const view = await acceptCut(scope, args.cut_ref, { keep: null, voice: false, hook: given ?? stored, placement: null, style: null, audio: null }, false, { by: ctx.user.userId, origin: null, check });
       const finishing = Boolean(view.rendering || view.finishing);
       return {

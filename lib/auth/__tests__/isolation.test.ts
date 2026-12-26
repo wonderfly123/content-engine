@@ -12,8 +12,8 @@
  * skip list below with its reason. Add a route and this fails until you add an attack for it in
  * app/api/__tests__/separation/attacks-*.ts or a skip entry with a one-line reason.
  *
- * Routes the suite attacks only with a forged or missing key (upload links under /api/u, watch links under
- * /api/w, worker callbacks under /api/media and /api/editor, the connector /api/mcp, the Salesmsg webhook) and
+ * Routes the suite attacks only with a forged or missing key (worker callbacks under /api/media and /api/editor,
+ * the connector /api/mcp, Meta's webhook) and
  * the Nekter Support routes under /api/support count as attacked: their attacks must be refused for a signed-in
  * member, and they are listed with their reason in those files.
  */

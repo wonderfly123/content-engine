@@ -1,6 +1,6 @@
 /**
- * POST /api/conversations/[id]/messages { body } — a message typed in the app. Same routing rules
- * as a text; the reply comes back in the app (never by text). A campaign chat has its own rules
+ * POST /api/conversations/[id]/messages { body } — a message typed in the app, answered with the
+ * editor's reply. A campaign chat has its own rules
  * (lib/campaigns/chat.ts), and its brainstorm is a Claude call that can take a minute.
  */
 import { NextResponse, type NextRequest } from "next/server";
@@ -28,7 +28,6 @@ export const POST = guard(async (req: NextRequest, ctx: { params: Promise<{ id: 
     const result = await handleInbound({
       workspaceId: access.workspaceId,
       userId: access.user.userId,
-      channel: "app",
       body: parsed.data.body,
       threadId: access.conversation.id,
       origin: req.nextUrl.origin,

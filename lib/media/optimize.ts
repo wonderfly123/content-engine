@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gt, inArray, isNotNull, isNull, like, lt } from "drizzle-orm";
 import { z } from "zod";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { startFirstCutIfClipsReady } from "@/lib/editor/clips-ready";
 import { db, schema } from "@/lib/db";
 import { buildMediaKey, buildOptimizedKey, isWorkspaceKey } from "@/lib/storage/keys";

@@ -19,14 +19,13 @@ export default function PrivacyPage() {
         <li><strong>Brand details:</strong> what you tell us about each brand, such as its description, audience and voice.</li>
         <li><strong>Connected accounts:</strong> when you connect Instagram or Facebook, the access granted to post and read results for that account. Access keys are stored encrypted.</li>
         <li><strong>Keys you add:</strong> any service keys you add are stored encrypted and never shown again.</li>
-        <li><strong>Mobile number:</strong> if you turn on texting, your mobile number and the messages you send and receive.</li>
         <li><strong>Usage:</strong> basic records of what happens in your account, such as posts scheduled and published, and the results Instagram and Facebook report for them.</li>
       </ul>
 
       <h2>How we use it</h2>
       <p>
         To run the service for you: edit and render your videos, draft text, publish what you approve, show you results,
-        answer your requests by text or in the app, keep your account secure, and fix problems.
+        answer your requests in the app, keep your account secure, and fix problems.
       </p>
 
       <h2>Who we share it with</h2>
@@ -34,17 +33,9 @@ export default function PrivacyPage() {
       <ul>
         <li>hosting, database and file storage providers;</li>
         <li>the AI provider that processes your content to make edits and draft text;</li>
-        <li>our texting provider, to send and receive texts if you turn texting on;</li>
         <li>Meta (Instagram and Facebook), to publish what you approve and read its results.</li>
       </ul>
       <p>We may also disclose information when the law requires it.</p>
-
-      <h2>Mobile numbers and texting</h2>
-      <p>
-        No mobile information will be shared with third parties or affiliates for marketing or promotional purposes.
-        Text messaging sign-up data and consent will not be shared with any third parties. We use your number only to
-        send the messages described in the texting terms.
-      </p>
 
       <h2>Keeping and deleting it</h2>
       <p>

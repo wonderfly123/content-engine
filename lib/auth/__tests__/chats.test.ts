@@ -123,11 +123,11 @@ describe("routes with Chats off", () => {
   });
 });
 
-describe("texting with Chats off", () => {
+describe("messages with Chats off", () => {
   it("says it is off and starts nothing", async () => {
     await setChats(false);
     const before = await db.select().from(schema.conversations);
-    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "new reel", allowedBrandIds: [a.brandId] });
+    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, body: "new reel" });
     expect(result).toEqual({ conversationId: null, reply: "Chats are turned off for this brand." });
     expect(await db.select().from(schema.conversations)).toHaveLength(before.length);
   });
@@ -136,7 +136,7 @@ describe("texting with Chats off", () => {
     await db.update(schema.conversations).set({ brandId: a.brandId, kind: "reel" }).where(eq(schema.conversations.id, a.conversationId));
     await setChats(false);
     const before = await db.select().from(schema.conversationMessages);
-    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "sms", body: "make it shorter" });
+    const result = await handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, body: "make it shorter" });
     expect(result.reply).toBe("Chats are turned off for this brand.");
     expect(await db.select().from(schema.conversationMessages)).toHaveLength(before.length);
     const [thread] = await db.select().from(schema.conversations).where(eq(schema.conversations.id, a.conversationId));

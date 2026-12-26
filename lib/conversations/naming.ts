@@ -42,7 +42,7 @@ export async function nameThread(
   const key = resolved?.key;
   if (!key) return fallback;
   const prompt =
-    `Name this short ${input.kind ?? "video"}${input.brandName ? ` for ${input.brandName}` : ""} so its maker recognises it in a text message.\n` +
+    `Name this short ${input.kind ?? "video"}${input.brandName ? ` for ${input.brandName}` : ""} so its maker recognises it.\n` +
     `What they said it's about: """${description.slice(0, 1500)}"""\n\n` +
     `Answer with JSON only: {"title": "2 to 5 words, Title Case, no quotes or emoji", "summary": "one plain sentence, under 120 characters, saying what the video shows"}`;
   try {

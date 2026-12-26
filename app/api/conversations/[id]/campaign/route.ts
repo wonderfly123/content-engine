@@ -37,19 +37,19 @@ export const POST = guard(async (req: NextRequest, ctx: { params: Promise<{ id: 
   const campaign = await campaignFor(thread);
   if (!campaign) return NextResponse.json({ error: "This isn't a campaign." }, { status: 409 });
 
-  const say = (body: string) => addMessage({ conversationId: thread.id, direction: "in", channel: "app", body, authorUserId: access.user.userId });
+  const say = (body: string) => addMessage({ conversationId: thread.id, direction: "in", body, authorUserId: access.user.userId });
   if (parsed.data.action === "approve_plan") {
     if (!atLeast(access.role, "brand_admin")) throw new AccessError(403, BRAND_ADMIN_ONLY);
     if ((await planItems(campaign.id)).length === 0) return NextResponse.json({ error: "There's no plan to approve yet." }, { status: 409 });
     await say("Approve the plan and calendar");
     await approveCalendar(campaign);
     const reply = "Plan and calendar approved. Say go (or tap Make next video) when you want the first one.";
-    await addMessage({ conversationId: thread.id, direction: "out", channel: "app", body: reply });
+    await addMessage({ conversationId: thread.id, direction: "out", body: reply });
     return NextResponse.json({ campaign: await campaignView(thread), reply });
   }
 
   const message = await say("Make next video");
   const started = await startNextItem(thread, message.id, req.nextUrl.origin);
-  await addMessage({ conversationId: thread.id, direction: "out", channel: "app", body: started.reply });
+  await addMessage({ conversationId: thread.id, direction: "out", body: started.reply });
   return NextResponse.json({ campaign: await campaignView(thread), queued: started.queued, reply: started.reply });
 });

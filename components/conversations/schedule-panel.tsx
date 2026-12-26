@@ -15,7 +15,7 @@ interface View {
 
 /**
  * After a cut is approved: when it posts (Now / Tonight / a time), then Unschedule until it's live.
- * The same step the watch page and a text take (lib/editor/approval.ts).
+ * The same step a time typed in the chat takes (lib/editor/approval.ts).
  */
 export function SchedulePanel({ conversationId, onChange }: { conversationId: string; onChange: () => void }) {
   const qc = useQueryClient();

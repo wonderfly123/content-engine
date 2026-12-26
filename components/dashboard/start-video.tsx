@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Clapperboard, Film, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { kindLabel, type Kind } from "@/components/conversations/shared";
-import { TextEditorBanner, type TextingInfo } from "@/components/conversations/text-editor-banner";
 import { ThreadView } from "@/components/conversations/thread-view";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,11 +19,11 @@ interface OpenThread {
   lastMessage: { body: string } | null;
 }
 
-async function fetchThreads(brandId: string): Promise<{ threads: OpenThread[] } & TextingInfo> {
+async function fetchThreads(brandId: string): Promise<{ threads: OpenThread[] }> {
   const res = await fetch(`/api/conversations?${new URLSearchParams({ brandId })}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = (await res.json()) as { threads?: OpenThread[] } & TextingInfo;
-  return { ...json, threads: json.threads ?? [] };
+  const json = (await res.json()) as { threads?: OpenThread[] };
+  return { threads: json.threads ?? [] };
 }
 
 const TILES = [
@@ -34,7 +33,7 @@ const TILES = [
 
 /**
  * The "start here" card at the top of the dashboard: start a reel or story, or pick up the one in
- * progress. Opens the same conversation a text would, in a side panel.
+ * progress. Opens the conversation in a side panel.
  */
 export function StartVideo({ brandId }: { brandId: string }) {
   const canEdit = useCan("edit", brandId);
@@ -97,8 +96,6 @@ export function StartVideo({ brandId }: { brandId: string }) {
             ))}
           </div>
 
-          {data && <TextEditorBanner info={data} brandId={brandId} />}
-
           {current && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-background/70 p-4">
               <div className="min-w-0">
@@ -118,7 +115,7 @@ export function StartVideo({ brandId }: { brandId: string }) {
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
           <SheetHeader>
             <SheetTitle>Talk to the editor</SheetTitle>
-            <SheetDescription>Same chat as texting. It is saved under Chats.</SheetDescription>
+            <SheetDescription>This chat is saved under Chats.</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-6">{openId && <ThreadView id={openId} compact onSwitch={setOpenId} />}</div>
         </SheetContent>

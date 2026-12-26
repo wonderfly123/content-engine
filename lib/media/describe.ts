@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { cloudflareFramesTarget, decideVideoFrames, framesTarget, modalFramesTarget, NO_FRAMES, useModalForTagging } from "@/lib/assets/frames-plan";
 import { ffmpegAvailable, prepareVideo } from "@/lib/assets/local-media";
 import { HEIC_TOO_LARGE, isHeicFile } from "@/lib/assets/heic";

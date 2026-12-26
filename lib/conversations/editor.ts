@@ -2,10 +2,10 @@
  * The seam where the AI video editor plugs in.
  *
  * Every inbound message that is not a control message (new reel / new story, an answer to
- * "Reel or story?" or "Which brand?", "yes", carrier keywords) is handed to `handOffToEditor`, and
+ * "Reel or story?" or "Which brand?", "yes") is handed to `handOffToEditor`, and
  * so is the app's "Added N clips" line. It starts a job on the editor worker (lib/editor/submit.ts)
- * and returns what to say back; the caller stores and delivers that reply (TwiML for a text, the
- * API response in the app). The worker's result arrives later through its signed callback
+ * and returns what to say back; the caller stores that reply and returns it in the API response.
+ * The worker's result arrives later through its signed callback
  * (lib/editor/callback.ts), which posts the cuts into the thread.
  *
  * `approvePendingPreview` is the other half: "yes" (or the Approve button) approves only that

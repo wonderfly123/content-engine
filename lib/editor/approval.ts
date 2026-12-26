@@ -1,10 +1,10 @@
 /**
- * After a cut is ready: approve it, then say when it posts. The same steps for a text ("yes", then
- * "tonight"), the watch page (app/w) and the app's thread view, so all three stay in step.
+ * After a cut is ready: approve it, then say when it posts. The same steps for a typed message ("yes", then
+ * "tonight") and the thread view's buttons, so both stay in step.
  *
  *   ready (job done) -> approved (job approved, no post) -> scheduled (queued post) -> posted
  *
- * Unscheduling (UNDO; never "cancel", which carriers treat as an opt-out) takes it back to approved.
+ * Unscheduling (UNDO) takes it back to approved.
  */
 import type { ConversationAccess } from "@/lib/conversations/access";
 import { describePostTime } from "@/lib/conversations/post-time";
@@ -57,7 +57,7 @@ export async function scheduleCurrentCut(access: ConversationAccess, when: Date,
   if (current.stage === "ready") await approveCut(access.conversation.id);
   // Trial reel by default (shown to non-followers first), like the montage skill.
   const done = await scheduleEditorCut({ access, jobId: current.jobId, cutId: current.cut.id, when });
-  const line = now ? "Posting now. I'll text you the link when it's live." : `Scheduled for ${describePostTime(done.when)}.`;
+  const line = now ? "Posting now. I'll post the link here when it's live." : `Scheduled for ${describePostTime(done.when)}.`;
   return { postId: done.postId, when: done.when, line };
 }
 

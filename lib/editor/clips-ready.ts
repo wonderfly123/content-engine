@@ -31,7 +31,7 @@ export async function startFirstCutIfClipsReady(conversationId: string | null): 
       .limit(1);
     if (pending || (await hasAnyJob(thread.id))) return false;
     // Only once the person has sent the batch: its own message ("Added N clips"), with no clip added since.
-    // Clips are ready the moment they finish uploading, long before Send on an upload link.
+    // Clips are ready the moment they finish uploading, long before the batch is sent.
     const [trigger] = await db
       .select({ id: conversationMessages.id, createdAt: conversationMessages.createdAt })
       .from(conversationMessages)

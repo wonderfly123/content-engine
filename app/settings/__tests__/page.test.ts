@@ -20,9 +20,7 @@ vi.mock("@/lib/db", () => {
   return { db: { select: query } };
 });
 vi.mock("@/lib/credentials/view", () => ({ connectionsForCaller: async () => null }));
-vi.mock("@/lib/conversations/phones", () => ({ phoneForCaller: async () => null }));
 vi.mock("@/components/settings/connections-card", () => ({ ConnectionsCard: () => null }));
-vi.mock("@/components/settings/phone-card", () => ({ PhoneCard: () => null }));
 vi.mock("@/app/onboarding/[brandId]/steps/3-review-profile", () => ({ Step3ReviewProfile: () => null }));
 vi.mock("@/app/onboarding/[brandId]/steps/4-icps", () => ({ Step4Icps: () => null }));
 vi.mock("@/app/onboarding/[brandId]/steps/6-channels", () => ({ Step6Channels: () => null }));

@@ -19,7 +19,6 @@ export function Logo({ dark = false }: { dark?: boolean }) {
 const NAV = [
   { label: "How it works", href: "/#how" },
   { label: "Features", href: "/#features" },
-  { label: "Texting", href: "/#texting" },
   { label: "FAQ", href: "/#faq" },
 ];
 
@@ -70,7 +69,6 @@ const FOOTER_LINKS: Record<string, Array<{ label: string; href: string }>> = {
   Legal: [
     { label: "Privacy policy", href: "/privacy" },
     { label: "Terms of service", href: "/terms" },
-    { label: "Texting terms", href: "/texting" },
     { label: "Data deletion", href: "/data-deletion" },
   ],
   Contact: [{ label: SITE.supportEmail, href: `mailto:${SITE.supportEmail}` }],

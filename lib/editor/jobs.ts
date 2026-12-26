@@ -1,6 +1,6 @@
 /**
  * Reading and moving editor jobs. No access checks here: callers have already proved who is asking
- * (requireConversation in the app, a confirmed phone for texts, the worker's secret for callbacks),
+ * (requireConversation in the app, the worker's secret for callbacks),
  * and every query is scoped by the conversation (and workspace) that check returned.
  */
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";

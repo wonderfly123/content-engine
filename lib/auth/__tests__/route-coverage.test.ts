@@ -15,16 +15,11 @@ const CHECKS = /\b(requireUser|requireWorkspace|requireOrganizationAdmin|require
 
 /**
  * Routes that can never carry a session, so they prove the caller another way. Each one is held to
- * exactly that way below; add to this list only with the same care. *  - Salesmsg's webhook: Salesmsg calls it with a shared secret in ?token=. The handler is wrapped in
- *    `withSalesmsgToken` (lib/conversations/texting.ts), which refuses with 403, before any database
- *    work, unless the token matches SALESMSG_WEBHOOK_SECRET (and refuses everything when it is not set).
+ * exactly that way below; add to this list only with the same care.
  *  - Meta's Instagram webhook: Meta calls it with our verify token (the GET handshake) and signs every POST with an
  *    HMAC-SHA256 of the raw body under META_APP_SECRET. Both methods are wrapped in `withMetaSignature`
  *    (lib/instagram-messages/webhook.ts), which refuses with 403, before any database work, unless that proof holds
  *    (and refuses everything while the secret or token is not set).
- *  - Upload links (app/api/u/[token]/uploads/...): the signed token in the path is the key. Each
- *    handler is wrapped in `withUploadLink` (lib/conversations/upload-link.ts), which refuses with
- *    403, before any other work, unless the token verifies, then opens only the thread it names.
  *  - The optimizer worker's callback (workers/optimize on Modal): the worker signs the raw body
  *    with an HMAC-SHA256 of MODAL_OPTIMIZE_SECRET. The handler is wrapped in `withWorkerSignature`
  *    (lib/media/worker-signature.ts), which refuses with 403, before any database work, unless the
@@ -46,14 +41,7 @@ const CHECKS = /\b(requireUser|requireWorkspace|requireOrganizationAdmin|require
 const SIGNED_BY_PROVIDER: Record<string, { wrapper: string; module: string; verifier: string }> = {
   "app/api/mcp/route.ts": { wrapper: "withMcpBearer", module: "lib/mcp/auth.ts", verifier: "getAccess" },
   "app/api/mcp/skill/route.ts": { wrapper: "withSkillToken", module: "lib/mcp/skill-token.ts", verifier: "verifySkillToken" },
-  "app/api/salesmsg/sms/route.ts": { wrapper: "withSalesmsgToken", module: "lib/conversations/texting.ts", verifier: "isValidWebhookToken" },
   "app/api/webhooks/instagram/route.ts": { wrapper: "withMetaSignature", module: "lib/instagram-messages/webhook.ts", verifier: "isValidMetaSignature" },
-  "app/api/w/[token]/route.ts": { wrapper: "withWatchLink", module: "lib/conversations/upload-link.ts", verifier: "verifyWatchToken" },
-  "app/api/u/[token]/uploads/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
-  "app/api/u/[token]/uploads/[mediaId]/parts/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
-  "app/api/u/[token]/uploads/[mediaId]/complete/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
-  "app/api/u/[token]/uploads/[mediaId]/abort/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
-  "app/api/u/[token]/uploads/done/route.ts": { wrapper: "withUploadLink", module: "lib/conversations/upload-link.ts", verifier: "verifyUploadToken" },
   "app/api/media/optimized/route.ts": { wrapper: "withWorkerSignature", module: "lib/media/worker-signature.ts", verifier: "isValidWorkerSignature" },
   "app/api/media/frames/route.ts": { wrapper: "withWorkerSignature", module: "lib/media/worker-signature.ts", verifier: "isValidWorkerSignature" },
   "app/api/media/render/route.ts": { wrapper: "withRenderSignature", module: "lib/media/render-worker.ts", verifier: "renderSignatureValid" },
@@ -173,7 +161,6 @@ const BRAND_ADMIN_ROUTES = [
   "app/api/conversations/[id]/approve/route.ts",
   "app/api/conversations/[id]/schedule/route.ts",
   "app/api/conversations/[id]/campaign/route.ts",
-  "app/api/w/[token]/route.ts",
 ];
 
 const BRAND_ADMIN_CHECK = /\b(requireBrandAdmin|requireOwnedBrandAdmin|requireConversationBrandAdmin)\s*\(|\batLeast\s*\(\s*[\w.]+\s*,\s*"brand_admin"/;
@@ -193,9 +180,7 @@ describe("routes above Editor name their minimum role", () => {
 const ACTION_WRITE_GUARD = /\b(tryBrandWrite|tryOwnedWrite|tryWorkspaceWrite|tryOrganizationAdmin)\s*\(|\batLeast\s*\(/;
 
 /** Actions that do not write organization content, each with the reason. */
-const ACTION_READ_ONLY: Record<string, string> = {
-  "app/settings/phone-actions.ts#removePhone": "removes only the caller's own mobile number (personal data, no organization content); every role may, so a person who was made a Viewer can still take their number off",
-};
+const ACTION_READ_ONLY: Record<string, string> = {};
 
 const actionFiles = everySource.filter((f) => /^\s*["']use server["']/.test(read(f)));
 
@@ -207,7 +192,7 @@ function actionsOf(file: string): { name: string; body: string }[] {
 
 describe("every server action that writes checks the person's role", () => {
   it("finds the server action files", () => {
-    expect(actionFiles.length).toBeGreaterThanOrEqual(4);
+    expect(actionFiles.length).toBeGreaterThanOrEqual(3);
   });
   it("every allow-listed read-only action still exists", () => {
     for (const key of Object.keys(ACTION_READ_ONLY)) {

@@ -33,8 +33,7 @@ let db: TestDb;
 let a: Seeded;
 let fetchMock: ReturnType<typeof vi.fn>;
 
-const send = (body: string, id: string) =>
-  handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, channel: "app", body, threadId: a.conversationId, providerMessageId: id });
+const send = (body: string) => handleInbound({ workspaceId: a.workspaceId, userId: a.user.userId, body, threadId: a.conversationId });
 const jobs = () => db.select().from(schema.editorJobs).where(eq(schema.editorJobs.conversationId, a.conversationId));
 const external = () => db.update(schema.editorJobs).set({ model: EXTERNAL_MODEL }).where(eq(schema.editorJobs.conversationId, a.conversationId));
 /** The seeded thread starts with one raw clip; an uploaded cut has none of its own. */
@@ -63,7 +62,7 @@ describe("a note on a cut uploaded from someone's computer", () => {
   it("is saved, answered once with the fixed reply, and starts no job", async () => {
     await external();
     await dropClips();
-    const result = await send("make the hook shorter", "n1");
+    const result = await send("make the hook shorter");
     expect(result.reply).toBe(EXTERNAL_NOTE_REPLY);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await jobs()).toHaveLength(1);
@@ -76,28 +75,28 @@ describe("a note on a cut uploaded from someone's computer", () => {
   it("still approves with yes", async () => {
     await external();
     await dropClips();
-    const result = await send("yes", "n2");
+    const result = await send("yes");
     expect(result.reply).toBe("Approved. Pick when it posts below the cut.");
     expect((await jobs())[0].status).toBe("approved");
   });
 
   it("goes to the cloud editor when the thread has clips of its own", async () => {
     await external();
-    const result = await send("make the hook shorter", "n3");
+    const result = await send("make the hook shorter");
     expect(result.reply).not.toBe(EXTERNAL_NOTE_REPLY);
   });
 });
 
 describe("a note on a normal cloud thread", () => {
   it("is still sent to the editor", async () => {
-    const result = await send("make the hook shorter", "n4");
+    const result = await send("make the hook shorter");
     expect(result.reply).not.toBe(EXTERNAL_NOTE_REPLY);
     expect(await jobs()).toHaveLength(2);
   });
 
   it("with no clips still gets the need-clips reply", async () => {
     await dropClips();
-    const result = await send("make the hook shorter", "n5");
+    const result = await send("make the hook shorter");
     expect(result.reply).toBe(REPLIES.needClips);
   });
 });

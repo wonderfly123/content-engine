@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PolicyPage } from "@/components/public/public-shell";
 import { SITE } from "@/lib/site";
 
@@ -36,9 +35,6 @@ export default function TermsPage() {
 
       <h2>Limits</h2>
       <p>Accounts have limits on storage and on the number of videos made each month. We will show you your usage in the app.</p>
-
-      <h2>Texting</h2>
-      <p>Text messages are covered by the <Link href="/texting">texting terms</Link>.</p>
 
       <h2>Ending your account</h2>
       <p>You can stop using the service at any time. We may suspend accounts that break these terms.</p>

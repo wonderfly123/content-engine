@@ -1,5 +1,5 @@
 /**
- * One message in a campaign chat (app only; texts never reach a campaign):
+ * One message in a campaign chat:
  *
  *  - A video is ready: "yes" approves and schedules it; anything else is a change to it.
  *  - The editor asked about the video in progress: the message answers it (a revision).
@@ -28,9 +28,9 @@ export const isGo = (body: string) => GO_WORDS.has(normalize(body));
 /** "New campaign": a chat of kind campaign for this brand, with its campaign row and the editor's first question. */
 export async function createCampaign(input: { workspaceId: string; userId: string; brandId: string }): Promise<ConversationRow> {
   return db.transaction(async (tx) => {
-    const thread = await createThread({ workspaceId: input.workspaceId, userId: input.userId, startedVia: "app", kind: "campaign", brandId: input.brandId }, tx);
+    const thread = await createThread({ workspaceId: input.workspaceId, userId: input.userId, kind: "campaign", brandId: input.brandId }, tx);
     await tx.insert(schema.campaigns).values({ workspaceId: input.workspaceId, brandId: input.brandId, conversationId: thread.id });
-    await addMessage({ conversationId: thread.id, direction: "out", channel: "app", body: CAMPAIGN_OPENER }, tx);
+    await addMessage({ conversationId: thread.id, direction: "out", body: CAMPAIGN_OPENER }, tx);
     return thread;
   });
 }
@@ -45,9 +45,9 @@ export interface CampaignMessageInput {
 export async function handleCampaignMessage(input: CampaignMessageInput): Promise<{ conversationId: string; reply: string }> {
   const { access, body, origin } = input;
   const thread = access.conversation;
-  const inbound = await addMessage({ conversationId: thread.id, direction: "in", channel: "app", body, authorUserId: access.user.userId });
+  const inbound = await addMessage({ conversationId: thread.id, direction: "in", body, authorUserId: access.user.userId });
   const reply = await decideReply(access, body, inbound.id, origin);
-  await addMessage({ conversationId: thread.id, direction: "out", channel: "app", body: reply });
+  await addMessage({ conversationId: thread.id, direction: "out", body: reply });
   return { conversationId: thread.id, reply };
 }
 

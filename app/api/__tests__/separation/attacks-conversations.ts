@@ -1,4 +1,3 @@
-import { createUploadToken } from "@/lib/conversations/upload-link";
 import type { RouteAttack } from "./attacks";
 import type { Seeded } from "./world";
 
@@ -10,41 +9,8 @@ const STORAGE_OFF = "owner reaches storage";
 const clip = (v: Seeded, mediaId = v.uploadingMediaId) => ({ id: v.conversationId, mediaId });
 const UPLOADS = "app/api/conversations/[id]/uploads";
 
-/**
- * A token naming the victim's thread with a forged signature: the shape of a real upload link, but
- * not signed with the server's key. The link is the only key to these routes, so a session does nothing.
- */
-const forged = (v: Seeded) => {
-  const raw = Buffer.alloc(32);
-  Buffer.from(v.conversationId.replace(/-/g, ""), "hex").copy(raw, 0);
-  raw.writeUInt32BE(Math.floor(Date.now() / 1000) + 3600, 16);
-  return raw.toString("base64url");
-};
-const LINK = "app/api/u/[token]/uploads";
-const LINK_KEY = "the upload link is the only key (no session works); valid links are tested in lib/conversations/__tests__/upload-link.test.ts";
-
 /** Conversations with the editor: threads reach their workspace directly (requireConversation). */
 export const routes: RouteAttack[] = [
-  { route: "app/api/w/[token]/route.ts", method: "POST", name: "forged watch link", build: (v) => ({ params: { token: forged(v) }, body: { action: "approve" } }), skipOwnerControl: LINK_KEY },
-  {
-    route: "app/api/w/[token]/route.ts",
-    method: "POST",
-    name: "their upload link used as a watch link",
-    build: (v) => ({ params: { token: createUploadToken(v.conversationId) }, body: { action: "approve" } }),
-    skipOwnerControl: LINK_KEY,
-  },
-  { route: `${LINK}/route.ts`, method: "POST", name: "forged link", build: (v) => ({ params: { token: forged(v) }, body: { filename: "clip.mov", size: 1000, contentType: "video/quicktime" } }), skipOwnerControl: LINK_KEY },
-  { route: `${LINK}/[mediaId]/parts/route.ts`, method: "POST", name: "forged link", build: (v) => ({ params: { token: forged(v), mediaId: v.uploadingMediaId }, body: { partNumbers: [1] } }), skipOwnerControl: LINK_KEY },
-  {
-    route: `${LINK}/[mediaId]/parts/route.ts`,
-    method: "POST",
-    name: "own link, their clip",
-    build: (v, a) => ({ params: { token: createUploadToken(a.conversationId), mediaId: v.uploadingMediaId }, body: { partNumbers: [1] } }),
-    skipOwnerControl: MIXED,
-  },
-  { route: `${LINK}/[mediaId]/complete/route.ts`, method: "POST", name: "forged link", build: (v) => ({ params: { token: forged(v), mediaId: v.uploadingMediaId }, body: { parts: [{ partNumber: 1, etag: '"e"' }] } }), skipOwnerControl: LINK_KEY },
-  { route: `${LINK}/[mediaId]/abort/route.ts`, method: "POST", name: "forged link", build: (v) => ({ params: { token: forged(v), mediaId: v.uploadingMediaId } }), skipOwnerControl: LINK_KEY },
-  { route: `${LINK}/done/route.ts`, method: "POST", name: "forged link", build: (v) => ({ params: { token: forged(v) }, body: { mediaIds: [v.mediaId] } }), skipOwnerControl: LINK_KEY },
   { route: "app/api/conversations/[id]/schedule/route.ts", method: "GET", build: (v) => ({ params: { id: v.conversationId } }) },
   { route: "app/api/conversations/[id]/schedule/route.ts", method: "POST", build: (v) => ({ params: { id: v.conversationId }, body: { when: "tonight" } }) },
   { route: "app/api/conversations/[id]/schedule/route.ts", method: "DELETE", build: (v) => ({ params: { id: v.conversationId } }) },
@@ -174,14 +140,6 @@ export const routes: RouteAttack[] = [
     skipOwnerControl: "the editor worker signs every callback; a signed-in user is not a way in (tested in lib/editor/__tests__/callback.test.ts)",
   },
 
-  {
-    route: "app/api/salesmsg/sms/route.ts",
-    method: "POST",
-    name: "text from their number without the webhook token",
-    // No session can open this route: without Salesmsg's webhook token it is refused for everyone.
-    build: (v) => ({ body: { message: { id: "SMplanted", status: "received", body: "new reel", received_at: "2026-11-17 10:00:00" }, contact: { number: v.phone }, inbox: { id: 1 } } }),
-    skipOwnerControl: "Salesmsg calls with a shared secret; a signed-in user is not a way in (token-carrying requests are tested in lib/conversations/__tests__/webhook.test.ts)",
-  },
   {
     route: "app/api/webhooks/instagram/route.ts",
     method: "GET",

@@ -4,7 +4,6 @@ import { vi } from "vitest";
 vi.mock("@/lib/auth/session", () => ({ getAccess: async () => null }));
 vi.mock("@/lib/db", () => ({ db: {}, schema: {} }));
 import { describe, expect, it } from "vitest";
-import { createUploadToken, verifyUploadToken } from "@/lib/conversations/upload-link";
 import { createSkillToken, SKILL_LINK_TTL_MS, SKILL_PAGE_LINK_TTL_MS, verifySkillToken, withSkillToken } from "../skill-token";
 
 const env = { TOKEN_ENCRYPTION_KEY: "k".repeat(64) };
@@ -48,13 +47,6 @@ describe("skill download token", () => {
     for (const bad of [undefined, null, 5, "", "abc", token + "A", token.slice(1), `${token.slice(0, 42)}!`, "a".repeat(43)]) {
       expect(verifySkillToken(bad, now, env).ok, String(bad)).toBe(false);
     }
-  });
-  it("is not interchangeable with upload or watch links", () => {
-    const upload = createUploadToken(user, now, env);
-    expect(verifySkillToken(upload, now, env).ok).toBe(false);
-    const { token } = createSkillToken(user, now, env);
-    expect(verifyUploadToken(token, now, env).ok).toBe(false);
-    expect(verifyUploadToken(token, now, env, "watch").ok).toBe(false);
   });
   it("refuses to make a token for something that is not a user id", () => {
     expect(() => createSkillToken("not-a-uuid", now, env)).toThrow();

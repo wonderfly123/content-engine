@@ -18,8 +18,6 @@ import { Step4Icps } from "@/app/onboarding/[brandId]/steps/4-icps";
 import { Step6Channels } from "@/app/onboarding/[brandId]/steps/6-channels";
 import { ConnectionsCard } from "@/components/settings/connections-card";
 import { connectionsForCaller } from "@/lib/credentials/view";
-import { PhoneCard } from "@/components/settings/phone-card";
-import { phoneForCaller } from "@/lib/conversations/phones";
 import { Suspense } from "react";
 import { AppColorsCard } from "./app-colors/app-colors-card";
 import { SettingsBrandContent, SettingsBrandSync } from "./brand-sync";
@@ -28,7 +26,6 @@ import { EditorStyle } from "./editor-style/editor-style";
 import { MusicLibrary } from "./music/music-library";
 import { StorageSettings } from "./storage/storage-settings";
 import { PeopleSettings } from "./people/people-settings";
-import { chatsEnabled } from "@/lib/brands/chats";
 import { metaConnectMessage } from "@/lib/connections/meta-messages";
 import { resolveSettingsTab } from "./tabs";
 import { cn } from "@/lib/utils";
@@ -88,19 +85,13 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
   // The organization's own keys (statuses only), and whether the caller runs the platform.
   const connections = await connectionsForCaller().catch(() => null);
-  // The caller's own mobile number, and whether it texts for this brand.
-  const phone = activeBrand ? await phoneForCaller(activeBrand.id).catch(() => null) : null;
-
   // The organization's name for the Organization group: the active brand's organization, else the caller's own.
   const organizationId = activeBrand?.workspaceId ?? workspace?.workspaceId;
   const organizationName = organizationId
     ? ((await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, organizationId)).limit(1).catch(() => []))[0]?.name ?? null)
     : null;
 
-  // Chats holds the texting card, so it is there only while Nekter Support has Chats on for the brand.
-  const textingPhone = activeBrand && chatsEnabled(activeBrand.settingsJson) ? phone : null;
-
-  const defaultTab = resolveSettingsTab(sp.tab, { hasBrand: Boolean(activeBrand), brandAdmin, organizationAdmin: homeOwner, chats: Boolean(textingPhone) });
+  const defaultTab = resolveSettingsTab(sp.tab, { hasBrand: Boolean(activeBrand), brandAdmin, organizationAdmin: homeOwner });
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -154,7 +145,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <TabsTrigger className={triggerClass} value="comment-replies" disabled={!activeBrand}>Comment replies</TabsTrigger>
               {brandAdmin && <TabsTrigger className={triggerClass} value="music">Music</TabsTrigger>}
               {brandAdmin && <TabsTrigger className={triggerClass} value="storage">Storage</TabsTrigger>}
-              {textingPhone && <TabsTrigger className={triggerClass} value="chats">Chats</TabsTrigger>}
               <TabsTrigger className={triggerClass} value="social-accounts" disabled={!activeBrand}>Social accounts</TabsTrigger>
             </TabsList>
           </div>
@@ -191,18 +181,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             <TabsContent value="storage" className="pt-4">
               {brandAdmin ? <StorageSettings key={activeBrand.id} brandId={activeBrand.id} /> : brandAdminOnly}
             </TabsContent>
-
-            {textingPhone && (
-              <TabsContent value="chats" className="space-y-4 pt-4">
-                <PhoneCard
-                  brandId={activeBrand.id}
-                  brandName={activeBrand.name}
-                  status={textingPhone.status}
-                  textingEnabled={textingPhone.textingEnabled}
-                  onForBrand={textingPhone.onForBrand}
-                />
-              </TabsContent>
-            )}
 
             <TabsContent value="social-accounts" className="space-y-4 pt-4">
               {brandAdmin ? <Step6Channels brand={activeBrand} notice={metaConnectMessage(sp.metaError)} justConnected={sp.connected === "1"} /> : brandAdminOnly}

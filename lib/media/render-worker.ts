@@ -47,7 +47,7 @@
 import { createHmac } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { appUrl } from "@/lib/conversations/texting";
+import { appUrl } from "@/lib/app-url";
 import { isValidWorkerSignature } from "@/lib/media/worker-signature";
 
 type Env = Record<string, string | undefined>;
