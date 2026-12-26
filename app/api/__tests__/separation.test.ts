@@ -17,7 +17,7 @@ import type { Access } from "@/lib/auth/access";
 import * as schema from "@/lib/db/schema";
 import { callRoute } from "./separation/call";
 import { ACTION_ATTACKS, ROUTE_ATTACKS } from "./separation/index";
-import { seedCloudReelCut, seedEditorJob, seedInvite, seedReelCut, seedStyleVersion, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
+import { seedCloudReelCut, seedCommentReply, seedEditorJob, seedInvite, seedReelCut, seedStyleVersion, seedWorkspace, snapshot, tableNames, victimStrings, type Seeded, type TestDb } from "./separation/world";
 
 const state = vi.hoisted(() => {
   process.env.DATABASE_URL ??= "postgres://test:test@localhost/test";
@@ -107,6 +107,8 @@ beforeEach(async () => {
   await seedCloudReelCut(db, victim, "VICTIMDATA");
   await seedStyleVersion(db, attacker, "Attacker");
   await seedStyleVersion(db, victim, "VICTIMDATA");
+  await seedCommentReply(db, attacker, "Attacker");
+  await seedCommentReply(db, victim, "VICTIMDATA");
 });
 
 describe("coverage", () => {

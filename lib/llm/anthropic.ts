@@ -28,9 +28,12 @@ import type {
   Brief,
   BriefDraft,
   BriefInput,
+  Completion,
+  CompletionRequest,
   Draft,
   LLMProvider,
   PersonaDraft,
+  TextCompleter,
 } from './types';
 import { LLMError } from './types';
 
@@ -51,6 +54,12 @@ export interface AnthropicLike {
       messages: Array<{ role: 'user' | 'assistant'; content: string }>;
     }): Promise<{
       content: Array<{ type: string; text?: string }>;
+      usage?: {
+        input_tokens?: number;
+        output_tokens?: number;
+        cache_creation_input_tokens?: number | null;
+        cache_read_input_tokens?: number | null;
+      };
     }>;
   };
 }
@@ -125,7 +134,7 @@ const personaSchema = z.object({
 
 const imagePromptsSchema = z.array(z.string());
 
-export class AnthropicProvider implements LLMProvider {
+export class AnthropicProvider implements LLMProvider, TextCompleter {
   private readonly client: AnthropicLike;
   private readonly defaultModel: string;
   private readonly nuancedModel: string;
@@ -216,6 +225,21 @@ export class AnthropicProvider implements LLMProvider {
         'api_error',
         err,
       );
+    }
+  }
+
+  async complete({ model, system, user, maxTokens }: CompletionRequest): Promise<Completion> {
+    try {
+      const res = await this.client.messages.create({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] });
+      const u = res.usage;
+      return {
+        text: this.extractText(res),
+        inputTokens: (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0),
+        outputTokens: u?.output_tokens ?? 0,
+      };
+    } catch (err) {
+      if (err instanceof LLMError) throw err;
+      throw new LLMError(`Anthropic API error: ${(err as Error).message}`, 'api_error', err);
     }
   }
 

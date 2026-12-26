@@ -23,6 +23,7 @@ import { phoneForCaller } from "@/lib/conversations/phones";
 import { Suspense } from "react";
 import { AppColorsCard } from "./app-colors/app-colors-card";
 import { SettingsBrandContent, SettingsBrandSync } from "./brand-sync";
+import { CommentReplies } from "./comment-replies/comment-replies";
 import { EditorStyle } from "./editor-style/editor-style";
 import { MusicLibrary } from "./music/music-library";
 import { StorageSettings } from "./storage/storage-settings";
@@ -150,6 +151,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               </TabsTrigger>
               <TabsTrigger className={triggerClass} value="icps" disabled={!activeBrand}>ICPs</TabsTrigger>
               <TabsTrigger className={triggerClass} value="editor-style" disabled={!activeBrand}>Editor style</TabsTrigger>
+              <TabsTrigger className={triggerClass} value="comment-replies" disabled={!activeBrand}>Comment replies</TabsTrigger>
               {brandAdmin && <TabsTrigger className={triggerClass} value="music">Music</TabsTrigger>}
               {brandAdmin && <TabsTrigger className={triggerClass} value="storage">Storage</TabsTrigger>}
               {textingPhone && <TabsTrigger className={triggerClass} value="chats">Chats</TabsTrigger>}
@@ -176,6 +178,10 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
             <TabsContent value="editor-style" className="pt-4">
               <EditorStyle key={activeBrand.id} brandId={activeBrand.id} brandName={activeBrand.name} />
+            </TabsContent>
+
+            <TabsContent value="comment-replies" className="pt-4">
+              <CommentReplies key={activeBrand.id} brandId={activeBrand.id} brandName={activeBrand.name} />
             </TabsContent>
 
             <TabsContent value="music" className="pt-4">

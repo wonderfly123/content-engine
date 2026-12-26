@@ -1,6 +1,6 @@
 /**
  * Read-only Instagram Graph calls: the comments on the brand's own posts and the posts that tag the
- * brand (for the connector's engagement tools), and the username behind a direct message (for the
+ * brand (for the connector's engagement tools and the comment replies sweep), and the username behind a direct message (for the
  * webhook). Kept apart from lib/publishing on purpose: nothing in this file can post, schedule, reply
  * or change anything on Instagram.
  */
@@ -48,7 +48,9 @@ export interface InstagramComment {
   text: string;
   timestamp: string;
   likeCount: number;
-  replies: Array<{ id: string; username: string; text: string; timestamp: string }>;
+  /** The author's Instagram id, when Instagram gives it. */
+  fromId?: string;
+  replies: Array<{ id: string; username: string; text: string; timestamp: string; fromId?: string }>;
 }
 
 interface RawComment {
@@ -57,6 +59,7 @@ interface RawComment {
   text?: string;
   timestamp?: string;
   like_count?: number;
+  from?: { id?: string; username?: string };
   replies?: { data?: RawComment[] };
 }
 
@@ -68,7 +71,7 @@ export async function listInstagramComments(args: { mediaId: string; accessToken
   const max = args.maxItems ?? 100;
   const out: InstagramComment[] = [];
   let url: string | undefined = withParams(`/${args.mediaId}/comments`, {
-    fields: "id,username,text,timestamp,like_count,replies{id,username,text,timestamp}",
+    fields: "id,username,text,timestamp,like_count,from{id,username},replies{id,username,text,timestamp,from{id,username}}",
     limit: "50",
     access_token: args.accessToken,
   });
@@ -77,11 +80,18 @@ export async function listInstagramComments(args: { mediaId: string; accessToken
     for (const c of page.data ?? []) {
       out.push({
         id: c.id,
-        username: c.username ?? "",
+        username: c.username ?? c.from?.username ?? "",
         text: c.text ?? "",
         timestamp: c.timestamp ?? "",
         likeCount: c.like_count ?? 0,
-        replies: (c.replies?.data ?? []).map((r) => ({ id: r.id, username: r.username ?? "", text: r.text ?? "", timestamp: r.timestamp ?? "" })),
+        ...(c.from?.id ? { fromId: c.from.id } : {}),
+        replies: (c.replies?.data ?? []).map((r) => ({
+          id: r.id,
+          username: r.username ?? r.from?.username ?? "",
+          text: r.text ?? "",
+          timestamp: r.timestamp ?? "",
+          ...(r.from?.id ? { fromId: r.from.id } : {}),
+        })),
       });
     }
     url = page.paging?.next;

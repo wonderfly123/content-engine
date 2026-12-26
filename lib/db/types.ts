@@ -5,6 +5,7 @@
 
 
 import type { AppColors } from "../brands/app-colors";
+import type { StoredCommentReplySettings } from "../comment-replies/types";
 
 // ---- brands.persona_json --------------------------------------------------
 export interface Persona {
@@ -74,6 +75,8 @@ export interface BrandSettings {
   textColor?: string;
   /** The brand's own accent colours in the app, not in videos (lib/brands/app-colors.ts). Absent = Nekter's regular colours. */
   appColors?: AppColors;
+  /** Comment replies: whether Nekter answers Instagram comments for this brand, and how (lib/comment-replies/settings.ts). Absent = off. */
+  commentReplies?: StoredCommentReplySettings;
   [key: string]: unknown;
 }
 

@@ -33,7 +33,7 @@ Facebook Pages or read Page insights, so there is nothing to record for them.
 | Permission | Why it waits |
 |---|---|
 | `ads_read`, `business_management` | Only the Paid section uses them, and `business_management` is the one Meta refuses most often. Switch: `NEXT_PUBLIC_META_ADS_SCOPE`. |
-| `instagram_manage_comments` | Used by the Claude connector to read comments and tagged posts; there is no screen in the app to record. Switch: `NEXT_PUBLIC_META_COMMENTS_SCOPE`. |
+| `instagram_manage_comments` | Also used by the Claude connector to read comments and tagged posts. It has a screen: Settings > Comment replies (reading comments and posting the brand's replies). Switch: `NEXT_PUBLIC_META_COMMENTS_SCOPE`. |
 | `instagram_manage_messages`, `pages_manage_metadata` | Used by the Claude connector to read direct messages; same problem. Switch: `NEXT_PUBLIC_META_MESSAGES_SCOPE`. |
 | `instagram_business_*`, `instagram_manage_contents`, `pages_read_user_content`, `pages_manage_engagement`, Page Mentions | Nekter's code never asks for these. |
 

@@ -1,6 +1,7 @@
 /**
  * Instagram comments, mentions and story insights as Meta pushes them to the webhook (app/api/webhooks/instagram).
- * Re-exported from ./schema. Saved only; nothing reads them yet, and nothing is backfilled. One row per brand, scoped
+ * Re-exported from ./schema. Comment replies reads the comments
+ * (lib/comment-replies), and its sweep adds any recent comment whose delivery never arrived; nothing else is backfilled. One row per brand, scoped
  * by `brand_id`. drizzle/0038.
  */
 import { sql } from "drizzle-orm";

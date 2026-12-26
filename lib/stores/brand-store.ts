@@ -12,6 +12,8 @@ export interface Brand {
   slug: string;
   /** Chats on for this brand. Missing (an older saved brand) counts as on; the server enforces it either way. */
   chatsEnabled?: boolean;
+  /** Comment replies on for this brand: the Comments section exists only then. */
+  commentRepliesEnabled?: boolean;
   /** The brand's own accent colours in the app; absent or null = Nekter's regular colours. */
   appColors?: AppColors | null;
   /** The caller's role in this brand's organization. Only hides controls; the server enforces it either way. */
@@ -27,6 +29,9 @@ export const useChatsEnabled = (): boolean => useBrandStore((s) => brandHasChats
 /** Chats on or off for one brand by id (a brand not in the list counts as on; the server enforces it either way). */
 export const useChatsEnabledFor = (brandId: string | null | undefined): boolean =>
   useBrandStore((s) => brandHasChats(s.brands.find((b) => b.id === brandId) ?? (s.active?.id === brandId ? s.active : null)));
+
+/** Whether the brand has the Comments section. */
+export const brandHasComments = (brand: Brand | null | undefined): boolean => brand?.commentRepliesEnabled === true;
 
 /** Whether the caller is a brand admin or above for this brand (permanent delete and other brand admin controls are hidden otherwise; the server enforces them). */
 export const useIsBrandAdmin = (brandId: string | null | undefined): boolean =>

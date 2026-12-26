@@ -33,6 +33,7 @@ interface ApiBrandRow {
   slug: string;
   status: "draft" | "active" | "archived";
   chatsEnabled?: boolean;
+  commentRepliesEnabled?: boolean;
   appColors?: AppColors | null;
   role?: OrganizationRole;
 }
@@ -69,15 +70,15 @@ export function BrandSwitcher({ collapsed = false }: BrandSwitcherProps) {
     if (!data) return;
     const activeOnly = data.brands
       .filter((b) => b.status === "active")
-      .map((b) => ({ id: b.id, name: b.name, slug: b.slug, chatsEnabled: b.chatsEnabled === true, appColors: b.appColors ?? null, role: b.role }));
+      .map((b) => ({ id: b.id, name: b.name, slug: b.slug, chatsEnabled: b.chatsEnabled === true, commentRepliesEnabled: b.commentRepliesEnabled === true, appColors: b.appColors ?? null, role: b.role }));
     const next = activeOnly;
     setBrands(next, data.role);
     // A saved brand (ce.brand) the caller can no longer see is dropped for one they can.
     const current = active ? next.find((b) => b.id === active.id) : undefined;
     if (!current) {
       setActive(next.find((b) => b.slug === DEFAULT_BRAND_SLUG) ?? next[0] ?? null);
-    } else if (current.name !== active!.name || current.slug !== active!.slug || current.chatsEnabled !== active!.chatsEnabled || current.role !== active!.role || JSON.stringify(current.appColors ?? null) !== JSON.stringify(active!.appColors ?? null)) {
-      // The brand was renamed, had Chats switched or its colours or the caller's role changed: use the new values, not the ones saved in this browser.
+    } else if (current.name !== active!.name || current.slug !== active!.slug || current.chatsEnabled !== active!.chatsEnabled || current.commentRepliesEnabled !== active!.commentRepliesEnabled || current.role !== active!.role || JSON.stringify(current.appColors ?? null) !== JSON.stringify(active!.appColors ?? null)) {
+      // The brand was renamed, had Chats or comment replies switched, or its colours or the caller's role changed: use the new values, not the ones saved in this browser.
       setActive(current);
     }
   }, [data, active, setActive, setBrands]);

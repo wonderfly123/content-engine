@@ -3,7 +3,8 @@
  * other accounts tag the brand, and the brand's direct message conversations. Comments and tags are
  * asked of Instagram directly on each call, through the brand's own connection, and not stored.
  * Direct messages are read from what Meta has pushed to Nekter's webhook (lib/instagram-messages).
- * No tool replies, likes, follows or messages: people do that.
+ * No tool replies, likes, follows or messages. (Replying to comments is a
+ * separate feature a brand switches on: lib/comment-replies.)
  *
  * Comments and tags need the instagram_manage_comments permission on the brand's Instagram
  * connection (see lib/connections/meta-scopes.ts). Without it a tool answers with a plain

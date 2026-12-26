@@ -18,6 +18,18 @@ export interface NavLinkProps {
   disabled?: boolean;
   disabledReason?: string;
   exact?: boolean;
+  /** Things waiting there; nothing is shown for zero. */
+  count?: number;
+}
+
+/** The small count on a navigation item, styled like the alert bell's. */
+export function NavCount({ count, className }: { count: number; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span aria-hidden="true" className={cn("flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground", className)}>
+      {count > 9 ? "9+" : count}
+    </span>
+  );
 }
 
 export function NavLink({
@@ -28,12 +40,15 @@ export function NavLink({
   disabled = false,
   disabledReason = "Coming soon",
   exact = false,
+  count = 0,
 }: NavLinkProps) {
   const pathname = usePathname();
   const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
+  const name = count > 0 ? `${label}, ${count} waiting` : label;
+
   const base = cn(
-    "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+    "relative flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
     collapsed && "justify-center px-2",
     active && !disabled && "bg-brand-tint text-brand-ink font-medium",
     !active && !disabled && "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
@@ -44,6 +59,7 @@ export function NavLink({
     <>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       {!collapsed && <span className="truncate">{label}</span>}
+      <NavCount count={count} className={collapsed ? "absolute right-1 top-0.5" : "ml-auto"} />
     </>
   );
 
@@ -74,18 +90,18 @@ export function NavLink({
             href={href}
             className={base}
             aria-current={active ? "page" : undefined}
-            aria-label={label}
+            aria-label={name}
           >
             {content}
           </Link>
         </TooltipTrigger>
-        <TooltipContent side="right">{label}</TooltipContent>
+        <TooltipContent side="right">{name}</TooltipContent>
       </Tooltip>
     );
   }
 
   return (
-    <Link href={href} className={base} aria-current={active ? "page" : undefined}>
+    <Link href={href} className={base} aria-current={active ? "page" : undefined} aria-label={count > 0 ? name : undefined}>
       {content}
     </Link>
   );

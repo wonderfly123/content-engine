@@ -11,6 +11,12 @@ describe("resolveSettingsTab", () => {
     expect(resolveSettingsTab("team", full)).toBe("team");
   });
 
+  it("opens Comment replies for every member of a brand", () => {
+    expect(resolveSettingsTab("comment-replies", full)).toBe("comment-replies");
+    expect(resolveSettingsTab("comment-replies", { ...full, brandAdmin: false, organizationAdmin: false })).toBe("comment-replies");
+    expect(resolveSettingsTab("comment-replies", { hasBrand: false, brandAdmin: false, organizationAdmin: true })).toBe("ai-keys");
+  });
+
   it("opens Chats only while it has something to show", () => {
     expect(resolveSettingsTab("chats", { ...full, chats: true })).toBe("chats");
     expect(resolveSettingsTab("chats", full)).toBe("persona");
